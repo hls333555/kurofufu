@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       macos_only:
-        description: 'Only build macOS Universal (10.15+) packages'
+        description: 'Only build macOS Apple Silicon (11+) packages'
         type: boolean
         default: false
       release_tag:
@@ -81,10 +81,10 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Setup Rust stable (Apple Silicon + Intel Universal)
+      - name: Setup Rust stable (Apple Silicon)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -94,10 +94,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Tauri Universal macOS .app
-        run: npm run tauri -- build --target universal-apple-darwin --bundles app
+      - name: Build Tauri macOS .app for Apple Silicon
+        run: npm run tauri -- build --target aarch64-apple-darwin --bundles app
 
-      - name: Sign, package and verify Universal macOS .dmg and .app.tar.gz
+      - name: Sign, package and verify Apple Silicon macOS .dmg and .app.tar.gz
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           # Optional. Without these secrets the app is signed ad hoc and the release still succeeds,
@@ -114,34 +114,33 @@ jobs:
               TAG="v$(node -p "require('./package.json').version")"
             fi
           fi
-          APP_PATH="src-tauri/target/universal-apple-darwin/release/bundle/macos/KuroFufu.app"
+          APP_PATH="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/KuroFufu.app"
           test -d "$APP_PATH"
-          echo "=== Verify macOS minimum version & Universal slices ==="
+          echo "=== Verify Apple Silicon architecture and minimum version ==="
           plutil -p "$APP_PATH/Contents/Info.plist" | grep -i MinimumSystemVersion || true
-          lipo -info "$APP_PATH/Contents/MacOS/KuroFufu"
-          otool -arch x86_64 -l "$APP_PATH/Contents/MacOS/KuroFufu" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
+          test "$(lipo -archs "$APP_PATH/Contents/MacOS/KuroFufu")" = arm64
           otool -arch arm64 -l "$APP_PATH/Contents/MacOS/KuroFufu" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
-          echo "=== Sign every architecture with a stable identity ==="
+          echo "=== Sign the macOS app ==="
           scripts/macos-codesign.sh sign "$APP_PATH"
           REQUIREMENT="$(scripts/macos-codesign.sh requirement "$APP_PATH")"
           mkdir -p dmg_staging
           cp -R "$APP_PATH" dmg_staging/
           ln -s /Applications dmg_staging/Applications
-          hdiutil create -volname "KuroFufu" -srcfolder dmg_staging -ov -format UDZO "KuroFufu-${TAG}-macos-universal.dmg"
-          tar -czf "KuroFufu-${TAG}-macos-universal.app.tar.gz" -C "src-tauri/target/universal-apple-darwin/release/bundle/macos" "KuroFufu.app"
-          ls -lh "KuroFufu-${TAG}-macos-universal.dmg" "KuroFufu-${TAG}-macos-universal.app.tar.gz"
+          hdiutil create -volname "KuroFufu" -srcfolder dmg_staging -ov -format UDZO "KuroFufu-${TAG}-macos-arm64.dmg"
+          tar -czf "KuroFufu-${TAG}-macos-arm64.app.tar.gz" -C "src-tauri/target/aarch64-apple-darwin/release/bundle/macos" "KuroFufu.app"
+          ls -lh "KuroFufu-${TAG}-macos-arm64.dmg" "KuroFufu-${TAG}-macos-arm64.app.tar.gz"
           echo "=== Verify the app inside each release artifact ==="
-          scripts/macos-codesign.sh verify-artifact "KuroFufu-${TAG}-macos-universal.dmg" "$REQUIREMENT"
-          scripts/macos-codesign.sh verify-artifact "KuroFufu-${TAG}-macos-universal.app.tar.gz" "$REQUIREMENT"
+          scripts/macos-codesign.sh verify-artifact "KuroFufu-${TAG}-macos-arm64.dmg" "$REQUIREMENT"
+          scripts/macos-codesign.sh verify-artifact "KuroFufu-${TAG}-macos-arm64.app.tar.gz" "$REQUIREMENT"
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kurofufu-macos-universal
+          name: kurofufu-macos-arm64
           if-no-files-found: error
           path: |
-            KuroFufu-*-macos-universal.dmg
-            KuroFufu-*-macos-universal.app.tar.gz
+            KuroFufu-*-macos-arm64.dmg
+            KuroFufu-*-macos-arm64.app.tar.gz
 
   build-linux:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.macos_only) }}
@@ -269,8 +268,8 @@ jobs:
         run: |
           TAG="$GITHUB_REF_NAME"
           test -s "release-assets/KuroFufu-${TAG#v}-x64-setup.exe"
-          test -s "release-assets/KuroFufu-${TAG}-macos-universal.dmg"
-          test -s "release-assets/KuroFufu-${TAG}-macos-universal.app.tar.gz"
+          test -s "release-assets/KuroFufu-${TAG}-macos-arm64.dmg"
+          test -s "release-assets/KuroFufu-${TAG}-macos-arm64.app.tar.gz"
           test -s "release-assets/KuroFufu-${TAG}-linux-amd64.deb"
           test -s "release-assets/KuroFufu-${TAG}-linux-arm64.deb"
 

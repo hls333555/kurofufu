@@ -31,7 +31,7 @@ Find installers and release notes in [KuroFufu Releases](https://github.com/hls3
 | Platform | Artifacts from the current release workflow |
 | --- | --- |
 | Windows x64 | NSIS installer `KuroFufu-*-x64-setup.exe` |
-| macOS Apple silicon and Intel | Universal `.dmg` and `.app.tar.gz`. |
+| macOS Apple silicon (macOS 11 or later) | ARM64 `.dmg` and `.app.tar.gz`. |
 | Linux x86_64 and ARM64 | `.deb` and, when its build succeeds, `.AppImage`. Global input prefers X11. The evdev fallback needs permission to read input devices. |
 
 On macOS, grant Accessibility and Input Monitoring in System Settings → Privacy & Security for global keyboard and mouse reactions. macOS may ask for those permissions again after replacing an ad hoc signed build. [Desktop release workflow](.github/workflows/release.yml)
@@ -134,7 +134,7 @@ Open the `/kurofufu/` address printed in the terminal. Run `npm run build:web` f
 
 ### macOS release signing
 
-The workflow builds a Universal app and verifies the signature inside the DMG and `.app.tar.gz`. Maintainers can use the [macOS signing script](scripts/macos-codesign.sh) to generate a certificate outside the repository, then store the Base64 P12 and its password in `MACOS_SIGNING_CERT_P12_BASE64` and `MACOS_SIGNING_CERT_PASSWORD`. The workflow uses ad hoc signing when the secrets are absent. Apple notarization is a separate step.
+The workflow builds an ARM64 app and verifies the signature inside the DMG and `.app.tar.gz`. Maintainers can use the [macOS signing script](scripts/macos-codesign.sh) to generate a certificate outside the repository, then store the Base64 P12 and its password in `MACOS_SIGNING_CERT_P12_BASE64` and `MACOS_SIGNING_CERT_PASSWORD`. The workflow uses ad hoc signing when the secrets are absent. Apple notarization is a separate step.
 
 ```bash
 scripts/macos-codesign.sh create-cert /path/outside/repo/kurofufu-signing

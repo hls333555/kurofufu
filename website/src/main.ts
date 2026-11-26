@@ -211,7 +211,7 @@ async function syncGithubMetadata(): Promise<void> {
         const defaults = buildDefaultAssets();
         const find = (pred: (n: string) => boolean) => ghAssets.find((a) => pred(a.name));
         const a65 = find((n) => n.endsWith('-x64-setup.exe') && !n.includes('108key'));
-        const aMac = find((n) => n.endsWith('-macos-universal.dmg')) ?? find((n) => n.endsWith('-macos-arm64.dmg'));
+        const aMac = find((n) => n.endsWith('-macos-arm64.dmg'));
 
         const updated: ReleaseAssetMap = {
           win65: a65

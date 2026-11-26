@@ -31,7 +31,7 @@ KuroFufu は、初音ミク Fufu が登場する背景透過のデスクトッ�
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
 | Windows x64 | NSIS インストーラー `KuroFufu-*-x64-setup.exe` |
-| macOS Apple シリコン／Intel | Universal 版の `.dmg` と `.app.tar.gz`。手元で検証したビルドは Apple シリコン版です。 |
+| macOS Apple シリコン（macOS 11 以降） | ARM64 版の `.dmg` と `.app.tar.gz`。 |
 | Linux x86_64／ARM64 | `.deb` と、ビルドできた場合の `.AppImage`。グローバル入力は X11 を優先し、evdev への切り替えには入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
@@ -134,7 +134,7 @@ npm run dev -- --config vite.web.config.ts
 
 ### macOS リリース署名
 
-ワークフローは Universal 版をビルドし、DMG と `.app.tar.gz` 内の署名を検証します。メンテナーは [macOS 署名スクリプト](scripts/macos-codesign.sh) でリポジトリ外に証明書を生成し、P12 の Base64 データとパスワードをそれぞれ `MACOS_SIGNING_CERT_P12_BASE64`、`MACOS_SIGNING_CERT_PASSWORD` に登録できます。未設定の場合はアドホック署名を使用します。Apple の公証は別途必要です。
+ワークフローは ARM64 版をビルドし、DMG と `.app.tar.gz` 内の署名を検証します。メンテナーは [macOS 署名スクリプト](scripts/macos-codesign.sh) でリポジトリ外に証明書を生成し、P12 の Base64 データとパスワードをそれぞれ `MACOS_SIGNING_CERT_P12_BASE64`、`MACOS_SIGNING_CERT_PASSWORD` に登録できます。未設定の場合はアドホック署名を使用します。Apple の公証は別途必要です。
 
 ```bash
 scripts/macos-codesign.sh create-cert /path/outside/repo/kurofufu-signing

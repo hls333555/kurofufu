@@ -157,8 +157,8 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'dl.winTag': '推荐',
       'dl.primaryBtn': '高速直链下载',
       'dl.ghBtn': 'GitHub 官方源 ›',
-      'dl.macName': 'macOS 通用版（M 芯片 & Intel）',
-      'dl.macSub': 'macOS 10.15+ (Catalina 及以上) Universal DMG',
+      'dl.macName': 'macOS Apple 芯片版',
+      'dl.macSub': 'macOS 11 及以上 · ARM64 DMG',
       'dl.tipWinTitle': '🛡️ Windows 浏览器提示「通常不会下载 .exe / 保护你的电脑」怎么办？',
       'dl.tipMacTitle': '🍎 macOS 首次打开说明（仅需一次 · 无需开着终端）',
       'dl.copyCmd': '复制命令',
@@ -207,7 +207,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'dl.winDesc':
         'Windows x64 安装包，带开始菜单和系统卸载入口。右键菜单可切换 <strong>65% 键盘朝向</strong>、自定义双马尾按键和检查更新。',
       'dl.macDesc':
-        '通用安装镜像支持 Apple Silicon 和 Intel Mac（macOS 10.15 及以上）。打开 <code>.dmg</code> 后，将 KuroFufu 拖入「应用程序」。',
+        '适用于运行 macOS 11 或更新版本的 Apple 芯片 Mac。打开 <code>.dmg</code> 后，将 KuroFufu 拖入「应用程序」。',
       'dl.tipWinBody':
         '由于本项目为免费开源软件、未购买商业 EV 代码签名证书，Edge 浏览器在下载新版本 <code>.exe</code> 时可能会弹出「通常不会下载」提示（全部源码已在 GitHub 公开，可放心使用）：<br /><strong>① Edge 浏览器保留步骤</strong>：鼠标移到下载记录上 → 点右侧<strong>三个点 <code>···</code></strong> → 点<strong>「保留」</strong> → 弹窗显示「删除」按钮时，点击旁边的<strong>下箭头 <code>▾</code>（显示更多）</strong> → 选择<strong>「仍然保留」</strong>即可下载完成（Chrome 请按 <code>Ctrl + J</code> 打开下载页 → 点「保留危险文件」→「仍然保留」）。<br /><strong>② 双击安装若弹出蓝框「Windows 已保护你的电脑」</strong>：点击<strong>「更多信息」</strong> → 点击<strong>「仍要运行」</strong>即可完成安装。',
       'dl.tipMacBody':
@@ -303,7 +303,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     fmt: {
       latestVersion: (tag) => `最新版本 ${tag}`,
       heroDownloadWin: (size) => `免费下载 Windows 版（${size}）`,
-      heroDownloadMac: (size) => `免费下载 macOS 通用版（${size}）`,
+      heroDownloadMac: (size) => `免费下载 macOS Apple 芯片版（${size}）`,
       layout: (id) => (id === '108' ? '108 全尺寸' : '65% 紧凑'),
       orient: (o) => (o === 'viewer' ? '面向观众' : '面向 Fufu'),
       twinTailPickerBtn: (open, count) =>
@@ -402,8 +402,8 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'dl.winTag': 'Recommended',
       'dl.primaryBtn': 'Fast Direct Download',
       'dl.ghBtn': 'GitHub Official Mirror ›',
-      'dl.macName': 'macOS Universal (Apple Silicon & Intel)',
-      'dl.macSub': 'macOS 10.15+ (Catalina or later) Universal DMG',
+      'dl.macName': 'macOS (Apple silicon)',
+      'dl.macSub': 'macOS 11 or later · ARM64 DMG',
       'dl.tipWinTitle': '🛡️ Browser says "isn\'t commonly downloaded" or Windows SmartScreen pops up?',
       'dl.tipMacTitle': '🍎 macOS First-Launch Guide (One-Time Setup)',
       'dl.copyCmd': 'Copy Command',
@@ -452,7 +452,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'dl.winDesc':
         'Windows x64 installer with Start Menu and uninstall entries. Use the context menu to change the <strong>compact keyboard orientation</strong>, assign ponytail keys, and check for updates.',
       'dl.macDesc':
-        'Universal DMG for Apple Silicon and Intel Macs (macOS 10.15 or newer). Open the <code>.dmg</code> and drag KuroFufu into Applications.',
+        'ARM64 DMG for Apple silicon Macs running macOS 11 or later. Open the <code>.dmg</code> and drag KuroFufu into Applications.',
       'dl.tipWinBody':
         'Because KuroFufu is free open-source software without a commercial EV code-signing certificate, Edge/Chrome may show a download warning (100% source code is public on GitHub):<br /><strong>① Edge</strong>: Hover the download → click <strong><code>···</code></strong> → <strong>Keep</strong> → click the down arrow <strong><code>▾</code> (Show more)</strong> → <strong>Keep anyway</strong> (Chrome: press <code>Ctrl + J</code> → Keep dangerous file → Keep anyway).<br /><strong>② Windows SmartScreen</strong>: Click <strong>More info</strong> → <strong>Run anyway</strong>.',
       'dl.tipMacBody':
@@ -548,7 +548,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     fmt: {
       latestVersion: (tag) => `Latest ${tag}`,
       heroDownloadWin: (size) => `Download for Windows (${size})`,
-      heroDownloadMac: (size) => `Download for macOS (${size})`,
+      heroDownloadMac: (size) => `Download for macOS Apple silicon (${size})`,
       layout: (id) => (id === '108' ? '108 Full-Size' : '65% Compact'),
       orient: (o) => (o === 'viewer' ? 'Viewer View' : 'Fufu View'),
       twinTailPickerBtn: (open, count) =>
@@ -647,8 +647,8 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'dl.winTag': 'おすすめ',
       'dl.primaryBtn': '高速ダイレクトDL',
       'dl.ghBtn': 'GitHub 公式ミラー ›',
-      'dl.macName': 'macOS ユニバーサル版（M チップ & Intel）',
-      'dl.macSub': 'macOS 10.15+ (Catalina 以降) Universal DMG',
+      'dl.macName': 'macOS Apple シリコン版',
+      'dl.macSub': 'macOS 11 以降 · ARM64 DMG',
       'dl.tipWinTitle': '🛡️ ブラウザのダウンロード警告や SmartScreen が表示されたら？',
       'dl.tipMacTitle': '🍎 macOS 初回起動ガイド（初回のみ・常時ターミナル不要）',
       'dl.copyCmd': 'コマンドをコピー',
@@ -697,7 +697,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'dl.winDesc':
         'スタートメニューとアンインストールに対応する Windows x64 インストーラー。右クリックから <strong>65% キーボードの向き</strong>、ツインテールキー、アップデートを設定できます。',
       'dl.macDesc':
-        'Apple Silicon と Intel Mac（macOS 10.15 以降）対応の Universal DMG。<code>.dmg</code> を開いて KuroFufu を「アプリケーション」へドラッグしてください。',
+        'Apple シリコン搭載 Mac（macOS 11 以降）向けの ARM64 DMG。<code>.dmg</code> を開いて KuroFufu を「アプリケーション」へドラッグしてください。',
       'dl.tipWinBody':
         '無料オープンソースで商用コード署名がないため、ダウンロード時に警告が表示される場合があります（全ソースコードは GitHub で公開済み）：<br /><strong>① Edge</strong>：履歴にカーソルを合わせ <strong><code>···</code></strong> → <strong>保存</strong> → <strong><code>▾</code>（詳細表示）</strong> → <strong>保持する</strong>（Chrome は <code>Ctrl + J</code> → 危険なファイルを保存 → 保持）。<br /><strong>② SmartScreen の青い画面</strong>：<strong>詳細情報</strong> → <strong>実行</strong> をクリックしてください。',
       'dl.tipMacBody':
@@ -793,7 +793,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     fmt: {
       latestVersion: (tag) => `最新版 ${tag}`,
       heroDownloadWin: (size) => `Windows 版を無料ダウンロード（${size}）`,
-      heroDownloadMac: (size) => `macOS 版を無料ダウンロード（${size}）`,
+      heroDownloadMac: (size) => `macOS Apple シリコン版を無料ダウンロード（${size}）`,
       layout: (id) => (id === '108' ? '108 フルサイズ' : '65% コンパクト'),
       orient: (o) => (o === 'viewer' ? '視聴者目線' : 'Fufu 側'),
       twinTailPickerBtn: (open, count) =>

@@ -107,7 +107,11 @@ fn detect_install_kind() -> &'static str {
     }
     #[cfg(target_os = "macos")]
     {
-        return "macos-app";
+        return if cfg!(target_arch = "aarch64") {
+            "macos-app"
+        } else {
+            "manual"
+        };
     }
     #[cfg(target_os = "linux")]
     {
@@ -164,11 +168,11 @@ fn select_asset<'a>(assets: &'a [GhAsset], install_kind: &str) -> Option<&'a GhA
         }),
         "macos-app" => assets
             .iter()
-            .find(|a| a.name.to_ascii_lowercase().ends_with("-macos-universal.app.tar.gz"))
+            .find(|a| a.name.to_ascii_lowercase().ends_with("-macos-arm64.app.tar.gz"))
             .or_else(|| {
                 assets
                     .iter()
-                    .find(|a| a.name.to_ascii_lowercase().ends_with("-macos-universal.dmg"))
+                    .find(|a| a.name.to_ascii_lowercase().ends_with("-macos-arm64.dmg"))
             }),
         "linux-deb-arm64" => assets
             .iter()
@@ -951,7 +955,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
     let asset_name = info
         .asset_name
         .as_deref()
-        .unwrap_or("KuroFufu-macos-universal.app.tar.gz");
+        .unwrap_or("KuroFufu-macos-arm64.app.tar.gz");
 
     if !asset_name.to_ascii_lowercase().ends_with(".tar.gz") {
         open_url_in_browser(url);
@@ -1191,8 +1195,13 @@ mod tests {
                     "digest": "sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950"
                 },
                 {
-                    "name": "KuroFufu-9.9.9-macos-universal.app.tar.gz",
-                    "browser_download_url": "https://github.com/hls333555/kurofufu/releases/download/v9.9.9/KuroFufu-9.9.9-macos-universal.app.tar.gz",
+                    "name": "KuroFufu-9.9.9-macos-arm64.dmg",
+                    "browser_download_url": "https://github.com/hls333555/kurofufu/releases/download/v9.9.9/KuroFufu-9.9.9-macos-arm64.dmg",
+                    "size": 3400000
+                },
+                {
+                    "name": "KuroFufu-9.9.9-macos-arm64.app.tar.gz",
+                    "browser_download_url": "https://github.com/hls333555/kurofufu/releases/download/v9.9.9/KuroFufu-9.9.9-macos-arm64.app.tar.gz",
                     "size": 3100000,
                     "digest": "sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950"
                 }
@@ -1210,7 +1219,9 @@ mod tests {
             Some("05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950")
         );
         let mac_asset = select_asset(&rel.assets, "macos-app").expect("select mac tar.gz");
-        assert!(mac_asset.name.ends_with(".app.tar.gz"));
+        assert!(mac_asset.name.ends_with("-macos-arm64.app.tar.gz"));
+        let mac_dmg = select_asset(&rel.assets[..2], "macos-app").expect("select mac DMG");
+        assert!(mac_dmg.name.ends_with("-macos-arm64.dmg"));
     }
 
     #[test]

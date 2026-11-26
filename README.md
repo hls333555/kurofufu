@@ -31,7 +31,7 @@ KuroFufu 是一款透明、可置顶的初音未来 Fufu 桌宠。它会跟随�
 | 平台 | 当前发布工作流的产物 |
 | --- | --- |
 | Windows x64 | NSIS 安装程序 `KuroFufu-*-x64-setup.exe` |
-| macOS Apple 芯片与 Intel | Universal `.dmg` 和 `.app.tar.gz`。 |
+| macOS Apple 芯片（macOS 11 及以上） | ARM64 `.dmg` 和 `.app.tar.gz`。 |
 | Linux x86_64 与 ARM64 | `.deb`，以及成功构建时的 `.AppImage`。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
 
 macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予「辅助功能」和「输入监控」。覆盖安装临时签名的测试包后，macOS 可能要求重新授权。[桌面发布工作流](.github/workflows/release.yml)
@@ -134,7 +134,7 @@ npm run dev -- --config vite.web.config.ts
 
 ### macOS 发布签名
 
-发布工作流会生成 Universal 包，并校验 DMG 和 `.app.tar.gz` 中的签名。维护者可用 [macOS 签名脚本](scripts/macos-codesign.sh) 在仓库外生成证书，再将生成的 P12 Base64 和密码分别存为仓库 Secrets `MACOS_SIGNING_CERT_P12_BASE64`、`MACOS_SIGNING_CERT_PASSWORD`。未配置时使用临时签名。Apple 公证须另行处理。
+发布工作流会生成 ARM64 包，并校验 DMG 和 `.app.tar.gz` 中的签名。维护者可用 [macOS 签名脚本](scripts/macos-codesign.sh) 在仓库外生成证书，再将生成的 P12 Base64 和密码分别存为仓库 Secrets `MACOS_SIGNING_CERT_P12_BASE64`、`MACOS_SIGNING_CERT_PASSWORD`。未配置时使用临时签名。Apple 公证须另行处理。
 
 ```bash
 scripts/macos-codesign.sh create-cert /path/outside/repo/kurofufu-signing
