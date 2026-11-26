@@ -1,1 +1,1 @@
--keep class com.kurocat.pet.** { *; }
+-keep class com.kurofufu.pet.** { *; }

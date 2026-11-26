@@ -554,8 +554,8 @@ main {
     radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.96) 0%, rgba(235, 239, 247, 0.94) 68%, #dfe5f0 100%);
 }
 
-#kurocat-canvas,
-#kurocat-canvas-3d {
+#kurofufu-canvas,
+#kurofufu-canvas-3d {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -563,8 +563,8 @@ main {
   display: block;
 }
 
-#kurocat-canvas.hidden,
-#kurocat-canvas-3d.hidden,
+#kurofufu-canvas.hidden,
+#kurofufu-canvas-3d.hidden,
 #web-collar-row.hidden,
 #btn-web-orbit.hidden {
   display: none;
@@ -582,11 +582,11 @@ main {
   cursor: grab;
 }
 
-.canvas-viewport.tail-key-hover {
+.canvas-viewport.twin-tail-key-hover {
   cursor: pointer;
 }
 
-.web-tail-picker-bar {
+.web-twin-tail-picker-bar {
   position: absolute;
   top: 10px;
   left: 50%;
@@ -604,18 +604,18 @@ main {
   z-index: 5;
 }
 
-.web-tail-picker-bar.hidden {
+.web-twin-tail-picker-bar.hidden {
   display: none;
 }
 
-.web-tail-picker-top {
+.web-twin-tail-picker-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.web-tail-picker-title {
+.web-twin-tail-picker-title {
   font-size: 11.5px;
   font-weight: 600;
   color: #f4f6f8;
@@ -624,7 +624,7 @@ main {
   white-space: nowrap;
 }
 
-.web-tail-done-btn {
+.web-twin-tail-done-btn {
   border: none;
   border-radius: 999px;
   background: var(--lime);
@@ -637,18 +637,18 @@ main {
   flex-shrink: 0;
 }
 
-.web-tail-done-btn:hover {
+.web-twin-tail-done-btn:hover {
   background: var(--lime-hover);
 }
 
-.web-tail-picker-presets {
+.web-twin-tail-picker-presets {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.web-tail-preset {
+.web-twin-tail-preset {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-secondary);
@@ -661,33 +661,33 @@ main {
   transition: all 0.14s ease;
 }
 
-.web-tail-preset:hover {
+.web-twin-tail-preset:hover {
   border-color: rgba(212, 240, 68, 0.55);
   background: rgba(212, 240, 68, 0.14);
   color: #f4ffbc;
 }
 
-.web-tail-preset.danger {
+.web-twin-tail-preset.danger {
   margin-left: auto;
   color: #fca5a5;
   border-color: rgba(255, 110, 110, 0.28);
 }
 
-.web-tail-preset.danger:hover {
+.web-twin-tail-preset.danger:hover {
   background: rgba(255, 92, 92, 0.22);
   border-color: rgba(255, 110, 110, 0.58);
   color: #ffffff;
 }
 
-.tail-pick-chip {
+.twin-tail-pick-chip {
   border-style: dashed;
   border-color: rgba(212, 240, 68, 0.5);
   background: rgba(212, 240, 68, 0.08);
   color: #eef9be;
 }
 
-.tail-pick-chip:hover,
-.tail-pick-chip.active {
+.twin-tail-pick-chip:hover,
+.twin-tail-pick-chip.active {
   border-style: solid;
   border-color: rgba(212, 240, 68, 0.85);
   background: rgba(212, 240, 68, 0.2);
@@ -1283,7 +1283,7 @@ main {
 }
 
 /* Whale Girl 9:16 Vertical Demo Video Card */
-#whale-demo,
+#fufu-demo,
 #features,
 #download,
 #mcp,
@@ -1292,58 +1292,7 @@ main {
   scroll-margin-top: 78px;
 }
 
-.whale-demo-card {
-  border-color: rgba(92, 200, 255, 0.22);
-  background:
-    radial-gradient(620px circle at 84% 48%, rgba(56, 189, 248, 0.11), transparent 60%),
-    radial-gradient(480px circle at 76% 78%, rgba(244, 114, 182, 0.08), transparent 55%),
-    var(--surface);
-}
 
-.whale-split-grid {
-  grid-template-columns: 1.18fr 0.82fr;
-}
-
-.whale-video-stage {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.phone-video-shell {
-  width: min(312px, 100%);
-  aspect-ratio: 9 / 16;
-  border-radius: 26px;
-  overflow: hidden;
-  border: 1.5px solid rgba(140, 205, 255, 0.34);
-  background: #070b16;
-  box-shadow:
-    0 28px 70px rgba(0, 0, 0, 0.68),
-    0 0 0 5px rgba(255, 255, 255, 0.03),
-    0 0 42px rgba(56, 189, 248, 0.16);
-}
-
-.phone-video-shell video {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-  background: #070b16;
-}
-
-.whale-video-bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.whale-video-meta {
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
 
 /* 4-Tile Bento */
 .bento-4 {
@@ -2114,4 +2063,10 @@ footer {
     font-size: 11.5px;
     width: 100%;
   }
+}
+
+.seg-btn:disabled,
+#try-108-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }

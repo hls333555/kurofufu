@@ -1,10 +1,9 @@
-import { KuroCatEngine, type KeyboardOrientation } from './catEngine';
-import { BUILTIN_WEB_CATS } from '../website/src/builtinCats';
-import { catAudio } from './audio';
+import { KuroFufuEngine, type KeyboardOrientation } from './fufuEngine';
+import { FUFU_SKIN } from './fufuSkins';
+import { fufuAudio } from './audio';
 import type { KeyboardLayoutId } from './keyboardLayout';
 
 interface AndroidSettingsPayload {
-  catBreed?: string;
   keyboardLayout?: KeyboardLayoutId;
   keyboardOrientation?: KeyboardOrientation;
   showKeyBubbles?: boolean;
@@ -13,7 +12,8 @@ interface AndroidSettingsPayload {
 }
 
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement;
-const engine = new KuroCatEngine(canvas, { embedded: true });
+const engine = new KuroFufuEngine(canvas, { embedded: true });
+engine.setFufuAppearance(FUFU_SKIN.id, FUFU_SKIN);
 engine.setRenderScale(1.0);
 engine.start();
 
@@ -21,7 +21,7 @@ engine.start();
 // used when Android Accessibility reports IME text-change deltas without physical keycodes.
 const LEFT_HAND_VKS = [0x41, 0x53, 0x44, 0x46, 0x47, 0x51, 0x57, 0x45, 0x52, 0x54, 0x5A, 0x58, 0x43, 0x56];
 const RIGHT_HAND_VKS = [0x48, 0x4A, 0x4B, 0x4C, 0x59, 0x55, 0x49, 0x4F, 0x50, 0x42, 0x4E, 0x4D];
-const TAIL_TAILSLAP_VKS = [0x0D, 0x08, 0x20]; // Enter / Backspace / Space -> triggers BigFish whale tail slap!
+const TWIN_TAIL_DEMO_VKS = [0x0D, 0x08, 0x20]; // Enter / Backspace / Space -> provides punctuation for the twin ponytail demo
 
 let burstStep = 0;
 let petResetTimer: number | null = null;
@@ -38,19 +38,15 @@ function tapVk(vk: number, delayMs: number, holdMs = 82): void {
 
 function applySettings(payload: AndroidSettingsPayload): void {
   if (!payload || typeof payload !== 'object') return;
-  const breedId = payload.catBreed || 'black';
-  const skin = BUILTIN_WEB_CATS.find((c) => c.id === breedId) ?? BUILTIN_WEB_CATS[0];
-  engine.setCatAppearance(skin.id, skin);
-
   const layout: KeyboardLayoutId = payload.keyboardLayout === '108' ? '108' : '65';
-  const orient: KeyboardOrientation = payload.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
+  const orient: KeyboardOrientation = payload.keyboardOrientation === 'viewer' ? 'viewer' : 'fufu';
   engine.setKeyboardConfig(layout, orient);
 
   if (typeof payload.showKeyBubbles === 'boolean') {
     engine.showKeyBubbles = payload.showKeyBubbles;
   }
   if (typeof payload.soundEnabled === 'boolean') {
-    catAudio.setEnabled(payload.soundEnabled);
+    fufuAudio.setEnabled(payload.soundEnabled);
   }
   if (typeof payload.privacyMode === 'boolean') {
     engine.setPrivacyMode(payload.privacyMode);
@@ -59,7 +55,7 @@ function applySettings(payload: AndroidSettingsPayload): void {
 }
 
 function triggerPetBurst(): void {
-  // Smooth synthetic back-and-forth rub across cat forehead so tapping the pet's head
+  // Smooth synthetic back-and-forth rub across fufu forehead so tapping the pet's head
   // immediately triggers blissful squinting eyes + gentle Web Audio purr!
   if (petAnimRaf !== null) {
     cancelAnimationFrame(petAnimRaf);
@@ -118,7 +114,7 @@ const bridge = {
         burstStep++;
         // Every 6th stroke tap Enter/Space/Backspace so BigFish also splashes her whale tail naturally!
         if (burstStep % 7 === 0) {
-          vk = TAIL_TAILSLAP_VKS[burstStep % TAIL_TAILSLAP_VKS.length];
+          vk = TWIN_TAIL_DEMO_VKS[burstStep % TWIN_TAIL_DEMO_VKS.length];
         } else if (burstStep % 2 === 0) {
           vk = LEFT_HAND_VKS[(burstStep * 3) % LEFT_HAND_VKS.length];
         } else {

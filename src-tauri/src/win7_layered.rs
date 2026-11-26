@@ -45,7 +45,7 @@ struct Win7LayeredHub {
     visible: AtomicBool,
     always_on_top: AtomicBool,
     click_through: AtomicBool,
-    over_cat: AtomicBool,
+    over_fufu: AtomicBool,
     dragging: AtomicBool,
     overlay_active: AtomicBool,
     present_queued: AtomicBool,
@@ -63,7 +63,7 @@ fn hub() -> &'static Win7LayeredHub {
         visible: AtomicBool::new(true),
         always_on_top: AtomicBool::new(true),
         click_through: AtomicBool::new(false),
-        over_cat: AtomicBool::new(false),
+        over_fufu: AtomicBool::new(false),
         dragging: AtomicBool::new(false),
         overlay_active: AtomicBool::new(false),
         present_queued: AtomicBool::new(false),
@@ -298,7 +298,7 @@ fn present_latest_on_thread(hwnd: HWND) {
         let count = h.presented_frames.fetch_add(1, Ordering::Relaxed) + 1;
         // Optional diagnostic frame dump for automated visual verification (only when env var set)
         if count >= 6 && !h.dumped_once.load(Ordering::Relaxed) {
-            if let Ok(dump_path) = std::env::var("KUROCAT_WIN7_ULW_DUMP") {
+            if let Ok(dump_path) = std::env::var("KUROFUFU_WIN7_ULW_DUMP") {
                 if !dump_path.trim().is_empty()
                     && !h.dumped_once.swap(true, Ordering::AcqRel)
                 {
@@ -460,7 +460,7 @@ unsafe extern "system" fn ulw_wnd_proc(
         }
         WM_SETCURSOR => {
             if (lparam & 0xffff) == HTCLIENT as isize {
-                let want_hand = hub().over_cat.load(Ordering::Relaxed)
+                let want_hand = hub().over_fufu.load(Ordering::Relaxed)
                     && !hub().click_through.load(Ordering::Relaxed);
                 let cursor_id = if want_hand { IDC_HAND } else { IDC_ARROW };
                 let hcur = LoadCursorW(std::ptr::null_mut(), cursor_id);
@@ -558,10 +558,10 @@ pub fn init(app: AppHandle, x: i32, y: i32, w: u32, h: u32, always_on_top: bool)
 
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<bool>();
     let _ = std::thread::Builder::new()
-        .name("kurocat-win7-ulw".to_string())
+        .name("kurofufu-win7-ulw".to_string())
         .spawn(move || {
-            let class_name: Vec<u16> = "KuroCatWin7LayeredClass\0".encode_utf16().collect();
-            let title: Vec<u16> = "KuroCat\0".encode_utf16().collect();
+            let class_name: Vec<u16> = "KuroFufuWin7LayeredClass\0".encode_utf16().collect();
+            let title: Vec<u16> = "KuroFufu\0".encode_utf16().collect();
             unsafe {
                 let hinst = GetModuleHandleW(std::ptr::null());
                 let wc = WNDCLASSEXW {
@@ -715,8 +715,8 @@ pub fn is_click_through() -> Option<bool> {
     Some((ex & (WS_EX_TRANSPARENT as isize)) != 0)
 }
 
-pub fn set_over_cat(over: bool) {
-    hub().over_cat.store(over, Ordering::Relaxed);
+pub fn set_over_fufu(over: bool) {
+    hub().over_fufu.store(over, Ordering::Relaxed);
 }
 
 pub fn set_overlay_active(active: bool) {
@@ -790,7 +790,7 @@ mod tests {
     #[test]
     fn dib_presenter_updates_real_win32_layered_window_with_ulw_alpha() {
         let class_name: Vec<u16> = "STATIC\0".encode_utf16().collect();
-        let title: Vec<u16> = "KuroCatULWUnitTest\0".encode_utf16().collect();
+        let title: Vec<u16> = "KuroFufuULWUnitTest\0".encode_utf16().collect();
         unsafe {
             let hinst = GetModuleHandleW(std::ptr::null());
             let hwnd = CreateWindowExW(

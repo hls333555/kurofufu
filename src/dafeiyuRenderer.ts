@@ -1,3 +1,9 @@
+import {
+  AVATAR_GAZE_HOLD_MS, AVATAR_MOUSE_HOLD_MS, AVATAR_TAIL_HOLD_MS, AVATAR_TAIL_RETURN_MS,
+  AVATAR_TAIL_TRAVEL_MS, AVATAR_TYPING_HOLD_MS, AVATAR_HAND_FOLLOW, AVATAR_PALM_X, AVATAR_PALM_Y,
+  AVATAR_SLEEVE_BEND, avatarBodyClipY, avatarCoverOffset, avatarGazeBlend, avatarGazePixels, avatarRestHand, avatarSleevePaths,
+  avatarTailControl, avatarWagRate, DesktopAvatarBody, DesktopAvatarExpression,
+} from './desktopAvatar';
 import idleUrl from './assets/dafeiyu/notail_idle.png';
 import blinkUrl from './assets/dafeiyu/notail_blink.png';
 import shyUrl from './assets/dafeiyu/notail_shy.png';
@@ -50,7 +56,7 @@ interface FloatingParticle {
 }
 
 /**
- * BigFish (大肥鱼 / 鲸鱼娘) companion renderer for KuroCat.
+ * BigFish (大肥鱼 / 鲸鱼娘) companion renderer for KuroFufu.
  * Uses MIT-licensed `PC2005-cloud/dsh-pet` (via `QCYTSN/dsh-dafeiyu`) armless/tailless sprites
  * with Live2D-style eye gaze tracking toward mouse/keyboard, procedural pure-round chibi hands,
  * plump flared maid sleeves, animated ocean-blue whale tail slapping right-edge keys,
@@ -67,26 +73,13 @@ export class DaFeiYuRenderer {
   private lastKeyPtX = 214;
   private lastKeyPtY = 353;
   private lastMouseClickAt = -10000;
-  private keyTimes: number[] = [];
-  private typingHeat = 0;
-  private blushLevel = 0;
-  private moodTier: 0 | 1 | 2 = 0;
-  private moodChangedAt = -10000;
-  private nextBlinkAt = performance.now() + 3600 + Math.random() * 2600;
-  private blinkUntil = 0;
+  private readonly expression = new DesktopAvatarExpression(performance.now());
 
   // Live2D eye gaze offset in native 224x278 sprite pixel coordinates
   private eyeGazeX = 0;
   private eyeGazeY = 0;
 
-  private bodyShiftX = 0;
-  private bodyShiftVel = 0;
-  private bodyShiftTarget = 0;
-  private bodyTilt = 0;
-  private bodyTiltVel = 0;
-  private bodyTiltTarget = 0;
-  private bodyDiveY = 0;
-  private bodyBob = 0;
+  private readonly body = new DesktopAvatarBody();
 
   private leftHand: HandState = {
     x: 155,
@@ -124,7 +117,7 @@ export class DaFeiYuRenderer {
   private particles: FloatingParticle[] = [];
 
   constructor() {
-    // Sprites are lazy-loaded on first render so default cat skins never decode 4 PNGs into RAM.
+    // Sprites are lazy-loaded on first render so default fufu skins never decode 4 PNGs into RAM.
   }
 
   private ensureSprites(): Record<'idle' | 'blink' | 'shy' | 'happy', HTMLImageElement> {
@@ -170,7 +163,7 @@ export class DaFeiYuRenderer {
   }
 
   public onPrivacyTyping(): void {
-    this.bodyBob = Math.min(0.65, this.bodyBob + 0.42);
+    this.body.privacyTyping();
   }
 
   public resetLeftHandForMouse(): void {
@@ -199,10 +192,8 @@ export class DaFeiYuRenderer {
     this.tail.slapTargetX = pt.x;
     this.tail.slapTargetY = pt.y;
     this.tail.squash = 1;
-    this.bodyBob = Math.min(1.0, this.bodyBob + 0.55);
     const normX = Math.max(-1, Math.min(1, (pt.x - layout.kbCenterX) / (layout.kbWidth * 0.46)));
-    this.bodyTiltTarget = normX * 0.065;
-    this.bodyShiftTarget = normX * 8;
+    this.body.preview(normX);
     this.ripples.push({ x: pt.x, y: pt.y, r: 6, life: 1 });
     this.ripples.push({ x: pt.x, y: pt.y, r: 2, life: 0.85 });
     this.spawnParticles(pt.x, pt.y - 8, 3, true);
@@ -221,13 +212,13 @@ export class DaFeiYuRenderer {
     this.lastKeyGazeAt = now;
     this.lastKeyPtX = pt.x;
     this.lastKeyPtY = pt.y;
-    this.keyTimes.push(now);
-    this.bodyBob = Math.min(1.1, this.bodyBob + 0.72);
+    this.expression.keyDown(now);
 
     const charX = layout.is108 ? 268 : 192;
     const normX = Math.max(-1, Math.min(1, (pt.x - layout.kbCenterX) / (layout.kbWidth * 0.46)));
-    const mouseBusy = layout.mouseLeft || layout.mouseRight || now - layout.mouseActiveAt < 900;
+    const mouseBusy = layout.mouseLeft || layout.mouseRight || now - layout.mouseActiveAt < AVATAR_MOUSE_HOLD_MS;
     const isLeftSide = pt.x < layout.kbCenterX - 2;
+    this.body.type(normX, layout.is108, mouseBusy, useTail);
 
     if (useTail) {
       // Animated ocean-blue whale tail slap onto any configured/smart key!
@@ -237,10 +228,6 @@ export class DaFeiYuRenderer {
       this.tail.slapTargetX = pt.x;
       this.tail.slapTargetY = pt.y;
       this.tail.squash = 1;
-      if (!mouseBusy) {
-        this.bodyTiltTarget = normX >= 0 ? -0.075 : 0.055;
-        this.bodyShiftTarget = normX >= 0 ? -7 : 8;
-      }
       this.ripples.push({ x: pt.x, y: pt.y, r: 6, life: 1 });
       this.ripples.push({ x: pt.x, y: pt.y, r: 2, life: 0.85 });
       this.spawnParticles(pt.x, pt.y - 8, 3, true);
@@ -257,11 +244,10 @@ export class DaFeiYuRenderer {
       this.rightHand.heldVks.add(vk);
     } else {
       // Cozy two-handed typing with gentle micro-sway (±5.5°)
-      this.bodyTiltTarget = normX * 0.095;
-      this.bodyShiftTarget = normX * (layout.is108 ? 22 : 13);
+      const shift = normX * (layout.is108 ? 22 : 13);
       const comfortX =
         charX +
-        this.bodyShiftTarget +
+        shift +
         Math.max(-76, Math.min(76, (pt.x - charX) * 0.78));
       const comfortY = Math.min(layout.kbCenterY + 10, pt.y);
       if (isLeftSide) {
@@ -306,115 +292,40 @@ export class DaFeiYuRenderer {
   }
 
   public update(dt: number, now: number, layout: DaFeiYuLayout): void {
-    this.bodyBob *= Math.exp(-12 * dt);
-
     const isHappy = !layout.privacyMode && layout.petEnergy > 0.25;
     const isTyping =
       !layout.privacyMode &&
-      (now - this.lastKeyAt < 550 ||
+      (now - this.lastKeyAt < AVATAR_TYPING_HOLD_MS ||
         this.tail.heldVks.size > 0 ||
         this.leftHand.heldVks.size > 0 ||
         this.rightHand.heldVks.size > 0);
     const mouseMode =
       !layout.privacyMode &&
       !isHappy &&
-      (layout.mouseLeft || layout.mouseRight || now - layout.mouseActiveAt < 900);
+      (layout.mouseLeft || layout.mouseRight || now - layout.mouseActiveAt < AVATAR_MOUSE_HOLD_MS);
 
-    // 1) Calm 2.8s typing-speed window + hysteresis-locked blush mood (min 2.2s dwell, zero flicker!)
-    while (this.keyTimes.length && now - this.keyTimes[0] > 2800) {
-      this.keyTimes.shift();
-    }
-    const typingCPS = this.keyTimes.length / 2.8;
-    const heatTarget = layout.privacyMode
-      ? 0
-      : Math.min(1, Math.max(0, (typingCPS - 2.4) / 5.4));
-    if (heatTarget > this.typingHeat) {
-      this.typingHeat += (heatTarget - this.typingHeat) * (1 - Math.exp(-2.2 * dt));
-    } else {
-      this.typingHeat += (heatTarget - this.typingHeat) * (1 - Math.exp(-0.65 * dt));
-    }
-
-    const dwell = now - this.moodChangedAt;
-    if (this.moodTier === 0) {
-      if (this.typingHeat >= 0.40 && dwell >= 1400) {
-        this.moodTier = 1;
-        this.moodChangedAt = now;
-      }
-    } else if (this.moodTier === 1) {
-      if (this.typingHeat >= 0.78 && dwell >= 1800) {
-        this.moodTier = 2;
-        this.moodChangedAt = now;
-      } else if (this.typingHeat < 0.22 && dwell >= 2200) {
-        this.moodTier = 0;
-        this.moodChangedAt = now;
-      }
-    } else if (this.moodTier === 2) {
-      if (this.typingHeat < 0.55 && dwell >= 2200) {
-        this.moodTier = 1;
-        this.moodChangedAt = now;
-      }
-    }
-
-    const targetBlush = Math.max(
-      this.typingHeat * 0.92,
-      isHappy ? 0.45 : 0,
-      layout.privacyMode ? 0.46 : 0,
-      this.moodTier === 1 ? 0.55 : this.moodTier === 2 ? 0.85 : 0,
-    );
-    this.blushLevel += (targetBlush - this.blushLevel) * (1 - Math.exp(-3.2 * dt));
-
-    // Natural calm blinking every 4.5 - 7.2s
-    if (now >= this.nextBlinkAt) {
-      this.blinkUntil = now + 135;
-      this.nextBlinkAt = now + 4500 + Math.random() * 2700;
-    }
+    this.expression.update(dt, now, isHappy, layout.privacyMode);
 
     const charX = layout.is108 ? 268 : 192;
     if (isHappy && Math.random() < 0.06) {
-      this.spawnParticles(charX + this.bodyShiftX, 120, 1, false);
-    } else if (!layout.privacyMode && this.moodTier === 2 && Math.random() < 0.025) {
-      this.spawnParticles(charX + this.bodyShiftX, 124, 1, false);
+      this.spawnParticles(charX + this.body.shift, 120, 1, false);
+    } else if (!layout.privacyMode && this.expression.mood === 2 && Math.random() < 0.025) {
+      this.spawnParticles(charX + this.body.shift, 124, 1, false);
     }
 
-    // 2) Body spring physics
-    if (layout.privacyMode) {
-      this.bodyShiftTarget = 0;
-      const shySway =
-        Math.sin(now * 0.0042) * 0.032 +
-        (now - layout.privacyTypingAt < 240 ? Math.sin(now * 0.04) * 0.024 : 0);
-      this.bodyTiltTarget = shySway;
-      this.bodyDiveY *= Math.exp(-9 * dt);
-    } else if (mouseMode) {
-      const baseShift = layout.is108 ? -125 : -38;
-      this.bodyShiftTarget = baseShift + (layout.mouseNX - 0.5) * 12;
-      this.bodyTiltTarget = -0.10;
-      this.bodyDiveY += (8 - this.bodyDiveY) * (1 - Math.exp(-10 * dt));
-    } else if (!isTyping) {
-      this.bodyShiftTarget = 0;
-      this.bodyTiltTarget = 0;
-      this.bodyDiveY *= Math.exp(-9 * dt);
-    } else {
-      this.bodyDiveY *= Math.exp(-9 * dt);
-    }
-
-    const shiftAcc = (this.bodyShiftTarget - this.bodyShiftX) * 160 - this.bodyShiftVel * 18;
-    this.bodyShiftVel += shiftAcc * dt;
-    this.bodyShiftX += this.bodyShiftVel * dt;
-
-    const tiltAcc = (this.bodyTiltTarget - this.bodyTilt) * 180 - this.bodyTiltVel * 17;
-    this.bodyTiltVel += tiltAcc * dt;
-    this.bodyTilt += this.bodyTiltVel * dt;
+    this.body.update(dt, now, layout.is108, isTyping, mouseMode, layout.mouseNX,
+      layout.privacyMode, layout.privacyTypingAt);
 
     // 2a) Live2D eye gaze tracking toward active mouse click / keyboard key / whale-tail slap!
     const lastClickTs = Math.max(this.lastMouseClickAt, layout.mouseClickAt || -10000);
     const activeMouseClick =
       !layout.privacyMode &&
       !isHappy &&
-      (layout.mouseLeft || layout.mouseRight || now - lastClickTs < 950);
+      (layout.mouseLeft || layout.mouseRight || now - lastClickTs < AVATAR_GAZE_HOLD_MS);
     const activeKeyGaze =
       !layout.privacyMode &&
       !isHappy &&
-      (now - this.lastKeyGazeAt < 950 ||
+      (now - this.lastKeyGazeAt < AVATAR_GAZE_HOLD_MS ||
         this.leftHand.heldVks.size > 0 ||
         this.rightHand.heldVks.size > 0 ||
         this.tail.heldVks.size > 0);
@@ -444,30 +355,24 @@ export class DaFeiYuRenderer {
       const eyeWorld = g.spritePointToWorld(0.49, 0.495);
       const wdx = targetWX - eyeWorld.x;
       const wdy = targetWY - eyeWorld.y;
-      const c = Math.cos(-this.bodyTilt);
-      const s = Math.sin(-this.bodyTilt);
+      const c = Math.cos(-this.body.tilt);
+      const s = Math.sin(-this.body.tilt);
       const localDx = wdx * c - wdy * s;
       const localDy = wdx * s + wdy * c;
-      gazeTx = Math.max(-4.6, Math.min(4.6, localDx / 21));
-      gazeTy = Math.max(0.0, Math.min(4.3, localDy / 29));
+      const gaze = avatarGazePixels(localDx, localDy);
+      gazeTx = gaze.x;
+      gazeTy = gaze.y;
     }
 
-    const gazeRate = hasActiveLookTarget ? 24 : 8.5;
-    const gazeLerp = 1 - Math.exp(-gazeRate * dt);
+    const gazeLerp = avatarGazeBlend(dt, hasActiveLookTarget);
     this.eyeGazeX += (gazeTx - this.eyeGazeX) * gazeLerp;
     this.eyeGazeY += (gazeTy - this.eyeGazeY) * gazeLerp;
 
     // 2b) Whale tail physics (relative to waist anchor so rapid body shifts NEVER detach the tail!)
     const gTail = this.computeGeom(now, layout);
     const tailRoot = gTail.spritePointToWorld(0.56, 0.785);
-    const wagSpeed = isHappy
-      ? 0.015
-      : this.typingHeat > 0.45
-        ? 0.014
-        : isTyping
-          ? 0.0082
-          : 0.0042;
-    const idleWag = Math.sin(now * wagSpeed) * (isHappy ? 0.34 : 0.16 + this.typingHeat * 0.16);
+    const wagSpeed = avatarWagRate(isHappy, this.expression.heat, isTyping);
+    const idleWag = Math.sin(now * wagSpeed) * (isHappy ? 0.34 : 0.16 + this.expression.heat * 0.16);
     const maxIdleOffX = Math.max(54, Math.min(86, layout.logicalW - 26 - tailRoot.x));
     const idleOffX = maxIdleOffX + Math.sin(now * wagSpeed) * 9;
     const idleOffY = -36 + Math.cos(now * wagSpeed * 1.15) * 7;
@@ -475,14 +380,14 @@ export class DaFeiYuRenderer {
     const tailAge = Math.max(0, now - this.tail.slapAt);
     const holdingSlap =
       !layout.privacyMode &&
-      (this.tail.heldVks.size > 0 || (this.tail.slapAt > 0 && tailAge < 260));
+      (this.tail.heldVks.size > 0 || (this.tail.slapAt > 0 && tailAge < AVATAR_TAIL_HOLD_MS));
     let targetPhase = 0;
     if (holdingSlap) {
-      targetPhase = Math.min(1, tailAge / 65);
+      targetPhase = Math.min(1, tailAge / AVATAR_TAIL_TRAVEL_MS);
     } else if (!layout.privacyMode && this.tail.slapAt > 0) {
-      const holdEnd = Math.max(this.tail.slapAt + 260, this.tail.releaseAt);
+      const holdEnd = Math.max(this.tail.slapAt + AVATAR_TAIL_HOLD_MS, this.tail.releaseAt);
       const retElapsed = Math.max(0, now - holdEnd);
-      targetPhase = Math.max(0, 1 - retElapsed / 220);
+      targetPhase = Math.max(0, 1 - retElapsed / AVATAR_TAIL_RETURN_MS);
     }
     this.tail.phase += (targetPhase - this.tail.phase) * (1 - Math.exp(-34 * dt));
     if (this.tail.phase < 0.002 && targetPhase === 0) this.tail.phase = 0;
@@ -516,8 +421,8 @@ export class DaFeiYuRenderer {
   private computeGeom(now: number, layout: DaFeiYuLayout) {
     const charX = layout.is108 ? 268 : 192;
     const baseCharY = layout.is108 ? 366 : 364;
-    const breath = Math.sin(now * 0.0034) * 2.2 + this.bodyBob * 3.8 + this.bodyDiveY;
-    const charCenterX = charX + this.bodyShiftX;
+    const breath = this.body.breath(now);
+    const charCenterX = charX + this.body.shift;
     const charBaseY = baseCharY + breath;
     const drawW = layout.is108 ? 268 : 262;
     const drawH = drawW * (278 / 224);
@@ -527,8 +432,8 @@ export class DaFeiYuRenderer {
     const spritePointToWorld = (normX: number, normY: number) => {
       const lx = (normX - 0.5) * drawW;
       const ly = normY * drawH - drawH + pivotOff;
-      const c = Math.cos(this.bodyTilt);
-      const s = Math.sin(this.bodyTilt);
+      const c = Math.cos(this.body.tilt);
+      const s = Math.sin(this.body.tilt);
       return {
         x: charCenterX + lx * c - ly * s,
         y: pivotY + lx * s + ly * c,
@@ -774,7 +679,7 @@ export class DaFeiYuRenderer {
   public renderBody(ctx: CanvasRenderingContext2D, now: number, layout: DaFeiYuLayout): void {
     const g = this.computeGeom(now, layout);
     const isHappy = !layout.privacyMode && layout.petEnergy > 0.25;
-    const isBlinking = now < this.blinkUntil;
+    const isBlinking = now < this.expression.blinkUntil;
 
     // Draw whale tail behind body sprite & keyboard so its root emerges naturally from her waist
     // and NEVER floats on top of the keyboard or detaches when shifting left for mouseMode (Fixes #11).
@@ -795,8 +700,8 @@ export class DaFeiYuRenderer {
 
     let exprKey: 'idle' | 'blink' | 'shy' | 'happy' = 'idle';
     if (layout.privacyMode) exprKey = 'blink';
-    else if (isHappy || this.moodTier === 2) exprKey = 'happy';
-    else if (this.moodTier === 1) exprKey = 'shy';
+    else if (isHappy || this.expression.mood === 2) exprKey = 'happy';
+    else if (this.expression.mood === 1) exprKey = 'shy';
     else if (isBlinking) exprKey = 'blink';
 
     const sprites = this.ensureSprites();
@@ -804,11 +709,11 @@ export class DaFeiYuRenderer {
     if (img && img.complete && img.naturalWidth > 0) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(0, 0, layout.logicalW, layout.kbCenterY - layout.kbHeight * 0.36);
+      ctx.rect(0, 0, layout.logicalW, avatarBodyClipY(layout.kbCenterY, layout.kbHeight));
       ctx.clip();
       ctx.translate(g.charCenterX, g.pivotY);
-      ctx.rotate(this.bodyTilt);
-      ctx.scale(1 + this.bodyBob * 0.022, 1 - this.bodyBob * 0.018);
+      ctx.rotate(this.body.tilt);
+      ctx.scale(1 + this.body.bob * 0.022, 1 - this.body.bob * 0.018);
       ctx.drawImage(img, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
 
       // Live2D eye gaze toward mouse/keyboard when eyes are open
@@ -821,25 +726,25 @@ export class DaFeiYuRenderer {
       }
 
       // Soft natural watercolor cheek blush strictly BELOW her eyes
-      if (this.blushLevel > 0.08) {
+      if (this.expression.blush > 0.08) {
         const cheeks = [
           { x: (0.372 - 0.5) * g.drawW, y: 0.562 * g.drawH - g.drawH + g.pivotOff },
           { x: (0.616 - 0.5) * g.drawW, y: 0.562 * g.drawH - g.drawH + g.pivotOff },
         ];
         for (const ch of cheeks) {
-          const rX = 11.5 + this.blushLevel * 4.5;
-          const rY = 6.2 + this.blushLevel * 2.2;
+          const rX = 11.5 + this.expression.blush * 4.5;
+          const rY = 6.2 + this.expression.blush * 2.2;
           const grad = ctx.createRadialGradient(ch.x, ch.y, 1, ch.x, ch.y, rX);
-          grad.addColorStop(0, `rgba(255, 110, 148, ${(this.blushLevel * 0.46).toFixed(3)})`);
-          grad.addColorStop(0.55, `rgba(255, 138, 170, ${(this.blushLevel * 0.22).toFixed(3)})`);
+          grad.addColorStop(0, `rgba(255, 110, 148, ${(this.expression.blush * 0.46).toFixed(3)})`);
+          grad.addColorStop(0.55, `rgba(255, 138, 170, ${(this.expression.blush * 0.22).toFixed(3)})`);
           grad.addColorStop(1, 'rgba(255, 140, 170, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.ellipse(ch.x, ch.y, rX, rY, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          if (this.blushLevel > 0.52) {
-            const lineA = Math.min(1, (this.blushLevel - 0.52) / 0.40) * 0.36;
+          if (this.expression.blush > 0.52) {
+            const lineA = Math.min(1, (this.expression.blush - 0.52) / 0.40) * 0.36;
             ctx.strokeStyle = `rgba(235, 88, 132, ${lineA.toFixed(3)})`;
             ctx.lineWidth = 1.05;
             ctx.lineCap = 'round';
@@ -872,7 +777,7 @@ export class DaFeiYuRenderer {
     const mouseMode =
       !layout.privacyMode &&
       !isHappy &&
-      (layout.mouseLeft || layout.mouseRight || now - layout.mouseActiveAt < 900);
+      (layout.mouseLeft || layout.mouseRight || now - layout.mouseActiveAt < AVATAR_MOUSE_HOLD_MS);
 
     // 1) Water slap ripples on keyboard
     for (const rp of this.ripples) {
@@ -920,17 +825,18 @@ export class DaFeiYuRenderer {
     if (layout.privacyMode) {
       const eyeL = g.spritePointToWorld(0.390, 0.476);
       const eyeR = g.spritePointToWorld(0.598, 0.476);
-      const shyBob = Math.sin(now * 0.008) * 1.4;
+
       lTargetX = eyeL.x;
-      lTargetY = eyeL.y + shyBob;
+      lTargetY = eyeL.y + avatarCoverOffset(now, -1);
       rTargetX = eyeR.x;
-      rTargetY = eyeR.y - shyBob;
+      rTargetY = eyeR.y + avatarCoverOffset(now, 1);
     } else if (isHappy) {
-      const cheer = Math.sin(now * 0.016) * 5.0;
-      lTargetX = shL.x - 14;
-      lTargetY = shL.y + 4 + cheer;
-      rTargetX = shR.x + 14;
-      rTargetY = shR.y + 4 - cheer;
+      const left = avatarRestHand(shL, -1, true, now);
+      const right = avatarRestHand(shR, 1, true, now);
+      lTargetX = left.x;
+      lTargetY = left.y;
+      rTargetX = right.x;
+      rTargetY = right.y;
     } else {
       if (mouseMode) {
         const pressOff = layout.mouseLeft || layout.mouseRight ? 2.5 : 0;
@@ -940,19 +846,21 @@ export class DaFeiYuRenderer {
         lTargetX = this.leftHand.tx;
         lTargetY = this.leftHand.ty;
       } else {
-        lTargetX = shL.x - 15;
-        lTargetY = shL.y + 34;
+        const rest = avatarRestHand(shL, -1, false, now);
+        lTargetX = rest.x;
+        lTargetY = rest.y;
       }
       if (rightTyping) {
         rTargetX = this.rightHand.tx;
         rTargetY = this.rightHand.ty;
       } else {
-        rTargetX = shR.x + 15;
-        rTargetY = shR.y + 34;
+        const rest = avatarRestHand(shR, 1, false, now);
+        rTargetX = rest.x;
+        rTargetY = rest.y;
       }
     }
 
-    const hLerp = 1 - Math.exp(-26 * dt);
+    const hLerp = 1 - Math.exp(-AVATAR_HAND_FOLLOW * dt);
     this.leftHand.x += (lTargetX - this.leftHand.x) * hLerp;
     this.leftHand.y += (lTargetY - this.leftHand.y) * hLerp;
     this.rightHand.x += (rTargetX - this.rightHand.x) * hLerp;
@@ -1003,20 +911,10 @@ export class DaFeiYuRenderer {
     logicalW: number,
     layer: 'back' | 'front',
   ): void {
-    const idleCtrlX = rootX + 52;
-    const idleCtrlY = rootY - 6;
-    // Smoothly wrap around the right hip and sweep over the keyboard deck when slapping far-left keys
-    // so the whale tail never cuts across her torso or face!
-    const crossLeft = Math.max(0, Math.min(1, (rootX + 24 - tipX) / 145));
-    const nearSlapCtrlX = Math.min(logicalW - 18, Math.max(rootX + 94, tipX + 42));
-    const nearSlapCtrlY = Math.min(rootY - 42, (rootY + tipY) * 0.5 - 64);
-    const farSlapCtrlX = Math.min(logicalW - 16, rootX + 104);
-    const farSlapCtrlY = Math.max(rootY + 28, tipY - 14);
-    const slapCtrlX = nearSlapCtrlX + (farSlapCtrlX - nearSlapCtrlX) * crossLeft;
-    const slapCtrlY = nearSlapCtrlY + (farSlapCtrlY - nearSlapCtrlY) * crossLeft;
-
-    const ctrlX = idleCtrlX + (slapCtrlX - idleCtrlX) * slapPhase;
-    const ctrlY = idleCtrlY + (slapCtrlY - idleCtrlY) * slapPhase;
+    // Wrap around the right hip when reaching across the board.
+    const { x: ctrlX, y: ctrlY } = avatarTailControl(
+      { x: rootX, y: rootY }, { x: tipX, y: tipY }, slapPhase, logicalW,
+    );
 
     const steps = 14;
     const pts: Array<{ x: number; y: number; nx: number; ny: number; r: number }> = [];
@@ -1175,8 +1073,6 @@ export class DaFeiYuRenderer {
     const uy = dy / rawLen;
     const px = sx + ux * len;
     const py = sy + uy * len;
-    const nx = -uy;
-    const ny = ux;
     const ang = Math.atan2(dy, dx);
     const sgn = side === 'left' ? -1 : 1;
 
@@ -1185,23 +1081,15 @@ export class DaFeiYuRenderer {
     const wy = sy + uy * wristDist;
     const rSh = 9.2;
     const rCuff = 12.0;
-    const midX = (sx + wx) * 0.5 + nx * (sgn * 2.5);
-    const midY = (sy + wy) * 0.5 + ny * (sgn * 2.5);
+    const sleeve = avatarSleevePaths(sx, sy, wx, wy, rSh, 11.0, rCuff, sgn * AVATAR_SLEEVE_BEND);
 
     ctx.save();
     const grad = ctx.createLinearGradient(sx, sy, wx, wy);
     grad.addColorStop(0, '#1f223b');
     grad.addColorStop(0.65, '#272b4b');
     grad.addColorStop(1, '#31365e');
-
-    ctx.beginPath();
-    ctx.moveTo(sx + nx * rSh, sy + ny * rSh);
-    ctx.quadraticCurveTo(midX + nx * 11.0, midY + ny * 11.0, wx + nx * rCuff, wy + ny * rCuff);
-    ctx.lineTo(wx - nx * rCuff, wy - ny * rCuff);
-    ctx.quadraticCurveTo(midX - nx * 11.0, midY - ny * 11.0, sx - nx * rSh, sy - ny * rSh);
-    ctx.closePath();
     ctx.fillStyle = grad;
-    ctx.fill();
+    ctx.fill(sleeve.fill);
 
     ctx.beginPath();
     ctx.arc(sx, sy, rSh, 0, Math.PI * 2);
@@ -1210,12 +1098,7 @@ export class DaFeiYuRenderer {
     ctx.strokeStyle = '#181a2e';
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(sx + nx * rSh, sy + ny * rSh);
-    ctx.quadraticCurveTo(midX + nx * 11.0, midY + ny * 11.0, wx + nx * rCuff, wy + ny * rCuff);
-    ctx.moveTo(sx - nx * rSh, sy - ny * rSh);
-    ctx.quadraticCurveTo(midX - nx * 11.0, midY - ny * 11.0, wx - nx * rCuff, wy - ny * rCuff);
-    ctx.stroke();
+    ctx.stroke(sleeve.edges);
 
     const trimDist = Math.max(8, wristDist - 5.5);
     ctx.save();
@@ -1258,7 +1141,7 @@ export class DaFeiYuRenderer {
     ctx.strokeStyle = '#3d2c35';
     ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 8.4 * (1 + squash * 0.14), 8.2 * (1 - squash * 0.10), 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, AVATAR_PALM_X * (1 + squash * 0.14), AVATAR_PALM_Y * (1 - squash * 0.10), 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.72)';

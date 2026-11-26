@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.KuroCat" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.KuroFufu" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/accent_lime</item>
         <item name="colorOnPrimary">@color/bg_obsidian</item>
         <item name="colorSecondary">@color/accent_cyan</item>

@@ -1,8 +1,8 @@
 use crate::config::AppSettings;
-use crate::i18n::{platform_click_through_key, t, tf};
+use crate::i18n::{effective_locale, platform_click_through_key, t, tf};
 use crate::{
-    apply_breed_and_save, apply_keyboard_layout_and_save, apply_keyboard_orientation_and_save,
-    apply_scale_and_save, apply_tail_key_mode_and_save, is_pet_visible, reset_window_position,
+    apply_keyboard_layout_and_save, apply_keyboard_orientation_and_save,
+    apply_scale_and_save, apply_twin_tail_key_mode_and_save, is_pet_visible, reset_window_position,
     set_pet_always_on_top, set_pet_visible, shutdown_pet_windows, AppState,
 };
 use std::sync::{Mutex, OnceLock};
@@ -13,6 +13,8 @@ use tauri::{AppHandle, Emitter, Listener, Manager, Wry};
 
 #[derive(Clone)]
 struct TrayCheckHandles {
+    language: String,
+    show_fufu: CheckMenuItem<Wry>,
     pause_guard: CheckMenuItem<Wry>,
     click_through: CheckMenuItem<Wry>,
     key_bubbles: CheckMenuItem<Wry>,
@@ -22,7 +24,6 @@ struct TrayCheckHandles {
     autostart: CheckMenuItem<Wry>,
     obs_toggle: CheckMenuItem<Wry>,
     obs_hide_pet: CheckMenuItem<Wry>,
-    mcp_toggle: CheckMenuItem<Wry>,
     fps_60: CheckMenuItem<Wry>,
     fps_30: CheckMenuItem<Wry>,
     lang_auto: CheckMenuItem<Wry>,
@@ -38,6 +39,16 @@ fn active_handles() -> &'static Mutex<Option<TrayCheckHandles>> {
     HANDLES.get_or_init(|| Mutex::new(None))
 }
 
+fn current_handles() -> Option<TrayCheckHandles> {
+    active_handles().lock().ok()?.clone()
+}
+
+pub(crate) fn sync_visibility_checkmark(visible: bool) {
+    if let Some(h) = current_handles() {
+        let _ = h.show_fufu.set_checked(visible);
+    }
+}
+
 fn default_tray_tooltip(lang: &str) -> String {
     #[cfg(windows)]
     {
@@ -49,26 +60,23 @@ fn default_tray_tooltip(lang: &str) -> String {
 }
 
 fn sync_checkmarks(s: &AppSettings) {
-    if let Ok(guard) = active_handles().lock() {
-        if let Some(h) = guard.as_ref() {
-            let _ = h.click_through.set_checked(s.click_through_locked);
-            let _ = h.key_bubbles.set_checked(s.show_key_bubbles);
-            let _ = h.privacy_guard.set_checked(s.privacy_password_guard);
-            let _ = h.sound_toggle.set_checked(s.sound_enabled);
-            let _ = h.always_on_top.set_checked(s.always_on_top);
-            let _ = h.autostart.set_checked(s.autostart);
-            let _ = h.obs_toggle.set_checked(s.obs_enabled);
-            let _ = h.obs_hide_pet.set_checked(s.obs_enabled && s.obs_hide_pet);
-            let _ = h.mcp_toggle.set_checked(s.mcp_enabled);
-            let _ = h.fps_30.set_checked(s.fps_cap == 30);
-            let _ = h.fps_60.set_checked(s.fps_cap != 30);
-            let _ = h.lang_auto.set_checked(s.language == "auto");
-            let _ = h.lang_zh_cn.set_checked(s.language == "zh-CN");
-            let _ = h.lang_zh_tw.set_checked(s.language == "zh-TW");
-            let _ = h.lang_en_us.set_checked(s.language == "en-US");
-            let _ = h.lang_ja_jp.set_checked(s.language == "ja-JP");
-            let _ = h.lang_ko_kr.set_checked(s.language == "ko-KR");
-        }
+    if let Some(h) = current_handles() {
+        let _ = h.click_through.set_checked(s.click_through_locked);
+        let _ = h.key_bubbles.set_checked(s.show_key_bubbles);
+        let _ = h.privacy_guard.set_checked(s.privacy_password_guard);
+        let _ = h.sound_toggle.set_checked(s.sound_enabled);
+        let _ = h.always_on_top.set_checked(s.always_on_top);
+        let _ = h.autostart.set_checked(s.autostart);
+        let _ = h.obs_toggle.set_checked(s.obs_enabled);
+        let _ = h.obs_hide_pet.set_checked(s.obs_enabled && s.obs_hide_pet);
+        let _ = h.fps_30.set_checked(s.fps_cap == 30);
+        let _ = h.fps_60.set_checked(s.fps_cap != 30);
+        let _ = h.lang_auto.set_checked(s.language == "auto");
+        let _ = h.lang_zh_cn.set_checked(s.language == "zh-CN");
+        let _ = h.lang_zh_tw.set_checked(s.language == "zh-TW");
+        let _ = h.lang_en_us.set_checked(s.language == "en-US");
+        let _ = h.lang_ja_jp.set_checked(s.language == "ja-JP");
+        let _ = h.lang_ko_kr.set_checked(s.language == "ko-KR");
     }
 }
 
@@ -77,14 +85,21 @@ fn build_tray_menu(
     initial: &AppSettings,
     paused: bool,
 ) -> tauri::Result<(Menu<Wry>, TrayCheckHandles)> {
-    let lang = initial.language.as_str();
+    let lang = effective_locale(&initial.language);
 
     #[cfg(windows)]
     let display_menu = crate::windows_display::create_menu(app)?;
     #[cfg(target_os = "macos")]
     let display_menu = crate::macos_window::create_display_menu(app)?;
 
-    let toggle_show = MenuItem::with_id(app, "toggle_show", t(lang, "tray.toggle_show"), true, None::<&str>)?;
+    let show_fufu = CheckMenuItem::with_id(
+        app,
+        "toggle_show",
+        t(lang, "tray.toggle_show"),
+        true,
+        is_pet_visible(app),
+        None::<&str>,
+    )?;
     let pause_guard = CheckMenuItem::with_id(
         app,
         "pause_guard",
@@ -152,14 +167,6 @@ fn build_tray_menu(
         initial.autostart,
         None::<&str>,
     )?;
-    let mcp_toggle = CheckMenuItem::with_id(
-        app,
-        "mcp_toggle",
-        t(lang, "tray.mcp_toggle"),
-        true,
-        initial.mcp_enabled,
-        None::<&str>,
-    )?;
 
     let obs_port = if initial.obs_port == 0 { 27421 } else { initial.obs_port };
     let obs_toggle = CheckMenuItem::with_id(
@@ -192,28 +199,6 @@ fn build_tray_menu(
         &[&obs_toggle, &obs_hide_pet, &obs_open_browser],
     )?;
 
-    let breed_black = MenuItem::with_id(app, "breed_black", t(lang, "breeds.black"), true, None::<&str>)?;
-    let breed_ragdoll = MenuItem::with_id(app, "breed_ragdoll", t(lang, "breeds.ragdoll"), true, None::<&str>)?;
-    let breed_orange = MenuItem::with_id(app, "breed_orange", t(lang, "breeds.orange-tabby"), true, None::<&str>)?;
-    let breed_calico = MenuItem::with_id(app, "breed_calico", t(lang, "breeds.calico"), true, None::<&str>)?;
-    let breed_tuxedo = MenuItem::with_id(app, "breed_tuxedo", t(lang, "breeds.tuxedo"), true, None::<&str>)?;
-    let breed_siamese = MenuItem::with_id(app, "breed_siamese", t(lang, "breeds.siamese"), true, None::<&str>)?;
-    let breed_dafeiyu = MenuItem::with_id(app, "breed_dafeiyu", t(lang, "breeds.dafeiyu"), true, None::<&str>)?;
-    let breed_menu = Submenu::with_items(
-        app,
-        t(lang, "tray.breed_menu"),
-        true,
-        &[
-            &breed_black,
-            &breed_ragdoll,
-            &breed_orange,
-            &breed_calico,
-            &breed_tuxedo,
-            &breed_siamese,
-            &breed_dafeiyu,
-        ],
-    )?;
-
     let scale_25 = MenuItem::with_id(app, "scale_25", t(lang, "tray.scale_25"), true, None::<&str>)?;
     let scale_50 = MenuItem::with_id(app, "scale_50", t(lang, "tray.scale_50"), true, None::<&str>)?;
     let scale_75 = MenuItem::with_id(app, "scale_75", t(lang, "tray.scale_75"), true, None::<&str>)?;
@@ -228,34 +213,34 @@ fn build_tray_menu(
     )?;
 
     let kb_65 = MenuItem::with_id(app, "kb_65", t(lang, "tray.kb_65"), true, None::<&str>)?;
-    let kb_108 = MenuItem::with_id(app, "kb_108", t(lang, "tray.kb_108"), true, None::<&str>)?;
+    let kb_108 = MenuItem::with_id(app, "kb_108", t(lang, "tray.kb_108"), false, None::<&str>)?;
     let kb_sep = PredefinedMenuItem::separator(app)?;
-    let kb_cat = MenuItem::with_id(app, "kb_cat", t(lang, "tray.kb_cat"), true, None::<&str>)?;
+    let kb_fufu = MenuItem::with_id(app, "kb_fufu", t(lang, "tray.kb_fufu"), true, None::<&str>)?;
     let kb_viewer = MenuItem::with_id(app, "kb_viewer", t(lang, "tray.kb_viewer"), true, None::<&str>)?;
     let kb_menu = Submenu::with_items(
         app,
         t(lang, "tray.kb_menu"),
         true,
-        &[&kb_65, &kb_108, &kb_sep, &kb_cat, &kb_viewer],
+        &[&kb_65, &kb_108, &kb_sep, &kb_fufu, &kb_viewer],
     )?;
 
-    let tail_smart = MenuItem::with_id(app, "tail_smart", t(lang, "tray.tail_smart"), true, None::<&str>)?;
-    let tail_custom = MenuItem::with_id(app, "tail_custom", t(lang, "tray.tail_custom"), true, None::<&str>)?;
-    let tail_edge = MenuItem::with_id(app, "tail_edge", t(lang, "tray.tail_edge"), true, None::<&str>)?;
-    let tail_off = MenuItem::with_id(app, "tail_off", t(lang, "tray.tail_off"), true, None::<&str>)?;
-    let tail_sep = PredefinedMenuItem::separator(app)?;
-    let tail_pick = MenuItem::with_id(app, "tail_pick_keys", t(lang, "tray.tail_pick"), true, None::<&str>)?;
-    let tail_menu = Submenu::with_items(
+    let twin_tail_smart = MenuItem::with_id(app, "twin_tail_smart", t(lang, "tray.twin_tail_smart"), true, None::<&str>)?;
+    let twin_tail_custom = MenuItem::with_id(app, "twin_tail_custom", t(lang, "tray.twin_tail_custom"), true, None::<&str>)?;
+    let twin_tail_edge = MenuItem::with_id(app, "twin_tail_edge", t(lang, "tray.twin_tail_edge"), true, None::<&str>)?;
+    let twin_tail_off = MenuItem::with_id(app, "twin_tail_off", t(lang, "tray.twin_tail_off"), true, None::<&str>)?;
+    let twin_tail_sep = PredefinedMenuItem::separator(app)?;
+    let twin_tail_pick = MenuItem::with_id(app, "twin_tail_pick_keys", t(lang, "tray.twin_tail_pick"), true, None::<&str>)?;
+    let twin_tail_menu = Submenu::with_items(
         app,
-        t(lang, "tray.tail_menu"),
+        t(lang, "tray.twin_tail_menu"),
         true,
         &[
-            &tail_smart,
-            &tail_custom,
-            &tail_edge,
-            &tail_off,
-            &tail_sep,
-            &tail_pick,
+            &twin_tail_smart,
+            &twin_tail_custom,
+            &twin_tail_edge,
+            &twin_tail_off,
+            &twin_tail_sep,
+            &twin_tail_pick,
         ],
     )?;
 
@@ -361,7 +346,7 @@ fn build_tray_menu(
     let menu = Menu::with_items(
         app,
         &[
-            &toggle_show,
+            &show_fufu,
             &pause_guard,
             &restart_as_admin,
             &sep1,
@@ -370,9 +355,8 @@ fn build_tray_menu(
             &key_bubbles,
             &sound_toggle,
             &always_on_top,
-            &breed_menu,
             &kb_menu,
-            &tail_menu,
+            &twin_tail_menu,
             &scale_menu,
             &fps_menu,
             &lang_menu,
@@ -381,7 +365,6 @@ fn build_tray_menu(
             &reset_pos,
             &autostart,
             &obs_menu,
-            &mcp_toggle,
             &check_update,
             &sep2,
             &quit,
@@ -392,7 +375,7 @@ fn build_tray_menu(
     let menu = Menu::with_items(
         app,
         &[
-            &toggle_show,
+            &show_fufu,
             &pause_guard,
             &sep1,
             &click_through,
@@ -400,9 +383,8 @@ fn build_tray_menu(
             &key_bubbles,
             &sound_toggle,
             &always_on_top,
-            &breed_menu,
             &kb_menu,
-            &tail_menu,
+            &twin_tail_menu,
             &scale_menu,
             &fps_menu,
             &lang_menu,
@@ -411,7 +393,6 @@ fn build_tray_menu(
             &reset_pos,
             &autostart,
             &obs_menu,
-            &mcp_toggle,
             &check_update,
             &sep2,
             &quit,
@@ -422,7 +403,7 @@ fn build_tray_menu(
     let menu = Menu::with_items(
         app,
         &[
-            &toggle_show,
+            &show_fufu,
             &pause_guard,
             &sep1,
             &click_through,
@@ -430,16 +411,14 @@ fn build_tray_menu(
             &key_bubbles,
             &sound_toggle,
             &always_on_top,
-            &breed_menu,
             &kb_menu,
-            &tail_menu,
+            &twin_tail_menu,
             &scale_menu,
             &fps_menu,
             &lang_menu,
             &reset_pos,
             &autostart,
             &obs_menu,
-            &mcp_toggle,
             &check_update,
             &sep2,
             &quit,
@@ -447,6 +426,8 @@ fn build_tray_menu(
     )?;
 
     let handles = TrayCheckHandles {
+        language: initial.language.clone(),
+        show_fufu,
         pause_guard,
         click_through,
         key_bubbles,
@@ -456,7 +437,6 @@ fn build_tray_menu(
         autostart,
         obs_toggle,
         obs_hide_pet,
-        mcp_toggle,
         fps_60,
         fps_30,
         lang_auto,
@@ -470,18 +450,18 @@ fn build_tray_menu(
     Ok((menu, handles))
 }
 
-pub fn refresh_tray_language(app: &AppHandle) {
+fn refresh_tray_language(app: &AppHandle, settings: &AppSettings) {
     let state = app.state::<AppState>();
-    let settings = state.settings.lock().unwrap().clone();
     let paused = state.paused_guard.load(std::sync::atomic::Ordering::SeqCst);
-    if let Ok((new_menu, new_handles)) = build_tray_menu(app, &settings, paused) {
-        if let Ok(mut guard) = active_handles().lock() {
-            *guard = Some(new_handles);
-        }
-        if let Some(tray) = app.tray_by_id("kuro-tray") {
-            let _ = tray.set_menu(Some(new_menu));
+    if let Some(tray) = app.tray_by_id("kuro-tray") {
+        if let Ok((new_menu, new_handles)) = build_tray_menu(app, settings, paused) {
+            if tray.set_menu(Some(new_menu)).is_err() {
+                return;
+            }
+            let old_handles = active_handles().lock().ok().and_then(|mut guard| guard.replace(new_handles));
+            drop(old_handles);
             let tip = if paused {
-                format!("KuroCat ({})", t(&settings.language, "tray.pause_guard"))
+                format!("KuroFufu ({})", t(&settings.language, "tray.pause_guard"))
             } else {
                 default_tray_tooltip(&settings.language)
             };
@@ -498,7 +478,6 @@ fn apply_language_and_save(app: &AppHandle, raw_lang: &str) {
         crate::config::save_settings(&s);
         s.clone()
     };
-    refresh_tray_language(app);
     let _ = app.emit("kuro-settings", updated);
 }
 
@@ -510,7 +489,6 @@ fn apply_fps_cap_and_save(app: &AppHandle, cap: u16) {
         crate::config::save_settings(&s);
         s.clone()
     };
-    sync_checkmarks(&updated);
     let _ = app.emit("kuro-settings", updated);
 }
 
@@ -520,13 +498,24 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         *guard = Some(handles);
     }
 
+    #[cfg(target_os = "macos")]
+    let icon = Image::from_bytes(include_bytes!("../icons/tray-icon-macos.png"))?;
+    #[cfg(not(target_os = "macos"))]
     let icon = Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?;
 
     // Keep tray checkmarks synchronized when settings change from right-click menu, toast, or MCP.
-    app.listen("kuro-settings", move |ev| {
-        if let Ok(s) = serde_json::from_str::<AppSettings>(ev.payload()) {
-            sync_checkmarks(&s);
-        }
+    let handle = app.clone();
+    app.listen("kuro-settings", move |_| {
+        let handle = handle.clone();
+        // The storage watcher can emit off the UI thread. Native menu calls must not block it.
+        let _ = handle.clone().run_on_main_thread(move || {
+            let s = handle.state::<AppState>().settings.lock().unwrap().clone();
+            if current_handles().is_some_and(|h| h.language != s.language) {
+                refresh_tray_language(&handle, &s);
+            } else {
+                sync_checkmarks(&s);
+            }
+        });
     });
 
     TrayIconBuilder::with_id("kuro-tray")
@@ -535,6 +524,10 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_tray_icon_event(move |tray, event| {
+            // On macOS the click opens the status menu.
+            if cfg!(target_os = "macos") {
+                return;
+            }
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
@@ -548,10 +541,8 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         .paused_guard
                         .store(false, std::sync::atomic::Ordering::SeqCst);
                     crate::input_hook::set_hooks_paused(false);
-                    if let Ok(guard) = active_handles().lock() {
-                        if let Some(h) = guard.as_ref() {
-                            let _ = h.pause_guard.set_checked(false);
-                        }
+                    if let Some(h) = current_handles() {
+                        let _ = h.pause_guard.set_checked(false);
                     }
                     let lang = state.settings.lock().unwrap().language.clone();
                     let _ = tray.set_tooltip(Some(default_tray_tooltip(&lang)));
@@ -571,10 +562,8 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                             .paused_guard
                             .store(false, std::sync::atomic::Ordering::SeqCst);
                         crate::input_hook::set_hooks_paused(false);
-                        if let Ok(guard) = active_handles().lock() {
-                            if let Some(h) = guard.as_ref() {
-                                let _ = h.pause_guard.set_checked(false);
-                            }
+                        if let Some(h) = current_handles() {
+                            let _ = h.pause_guard.set_checked(false);
                         }
                         let lang = state.settings.lock().unwrap().language.clone();
                         if let Some(tray) = app.tray_by_id("kuro-tray") {
@@ -584,12 +573,18 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     } else {
                         let next_vis = !is_pet_visible(app);
                         if next_vis {
-                            let mut s = state.settings.lock().unwrap();
-                            if s.obs_hide_pet {
-                                s.obs_hide_pet = false;
-                                crate::config::save_settings(&s);
-                                sync_checkmarks(&s);
-                                let _ = app.emit("kuro-settings", s.clone());
+                            let updated = {
+                                let mut s = state.settings.lock().unwrap();
+                                if s.obs_hide_pet {
+                                    s.obs_hide_pet = false;
+                                    crate::config::save_settings(&s);
+                                    Some(s.clone())
+                                } else {
+                                    None
+                                }
+                            };
+                            if let Some(updated) = updated {
+                                let _ = app.emit("kuro-settings", updated);
                             }
                         }
                         set_pet_visible(app, next_vis);
@@ -603,15 +598,13 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         .paused_guard
                         .store(next, std::sync::atomic::Ordering::SeqCst);
                     crate::input_hook::set_hooks_paused(next);
-                    if let Ok(guard) = active_handles().lock() {
-                        if let Some(h) = guard.as_ref() {
-                            let _ = h.pause_guard.set_checked(next);
-                        }
+                    if let Some(h) = current_handles() {
+                        let _ = h.pause_guard.set_checked(next);
                     }
                     let lang = state.settings.lock().unwrap().language.clone();
                     if let Some(tray) = app.tray_by_id("kuro-tray") {
                         let tip = if next {
-                            format!("KuroCat ({})", t(&lang, "tray.pause_guard"))
+                            format!("KuroFufu ({})", t(&lang, "tray.pause_guard"))
                         } else {
                             default_tray_tooltip(&lang)
                         };
@@ -632,7 +625,6 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         crate::config::save_settings(&s);
                         s.clone()
                     };
-                    sync_checkmarks(&updated);
                     let _ = app.emit("kuro-settings", updated);
                 }
                 "key_bubbles" => {
@@ -642,7 +634,6 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         crate::config::save_settings(&s);
                         s.clone()
                     };
-                    sync_checkmarks(&updated);
                     let _ = app.emit("kuro-settings", updated);
                 }
                 "privacy_guard" => {
@@ -652,7 +643,6 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         crate::config::save_settings(&s);
                         s.clone()
                     };
-                    sync_checkmarks(&updated);
                     let _ = app.emit("kuro-settings", updated);
                 }
                 "sound_toggle" => {
@@ -662,7 +652,6 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         crate::config::save_settings(&s);
                         s.clone()
                     };
-                    sync_checkmarks(&updated);
                     let _ = app.emit("kuro-settings", updated);
                 }
                 "always_on_top" => {
@@ -673,7 +662,6 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         crate::config::save_settings(&s);
                         (on_top, s.clone())
                     };
-                    sync_checkmarks(&updated);
                     set_pet_always_on_top(app, on_top);
                     let _ = app.emit("kuro-settings", updated);
                 }
@@ -685,7 +673,6 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         crate::config::save_settings(&s);
                         let updated = s.clone();
                         drop(s);
-                        sync_checkmarks(&updated);
                         let _ = app.emit("kuro-settings", updated);
                     }
                 }
@@ -703,7 +690,6 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         (s.obs_enabled, s.obs_port, s.clone())
                     };
                     crate::obs::sync_obs_server(app, enabled, port);
-                    sync_checkmarks(&updated);
                     if !enabled && !state.paused_guard.load(std::sync::atomic::Ordering::Relaxed) {
                         set_pet_visible(app, true);
                     }
@@ -724,7 +710,6 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         (next_hide, s.obs_port, s.clone())
                     };
                     crate::obs::sync_obs_server(app, updated.obs_enabled, port);
-                    sync_checkmarks(&updated);
                     if !state.paused_guard.load(std::sync::atomic::Ordering::Relaxed) {
                         set_pet_visible(app, !hide_now);
                     }
@@ -745,32 +730,10 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     };
                     crate::obs::sync_obs_server(app, true, port);
                     if enabled_changed {
-                        sync_checkmarks(&updated);
                         let _ = app.emit("kuro-settings", updated);
                     }
                     crate::updater::open_url_in_browser(&crate::obs::obs_url(port));
                 }
-                "mcp_toggle" => {
-                    let updated = {
-                        let mut s = state.settings.lock().unwrap();
-                        s.mcp_enabled = !s.mcp_enabled;
-                        let enabled = s.mcp_enabled;
-                        state
-                            .mcp_enabled
-                            .store(enabled, std::sync::atomic::Ordering::Relaxed);
-                        crate::config::save_settings(&s);
-                        s.clone()
-                    };
-                    sync_checkmarks(&updated);
-                    let _ = app.emit("kuro-settings", updated);
-                }
-                "breed_black" => apply_breed_and_save(app, "black"),
-                "breed_ragdoll" => apply_breed_and_save(app, "ragdoll"),
-                "breed_orange" => apply_breed_and_save(app, "orange-tabby"),
-                "breed_calico" => apply_breed_and_save(app, "calico"),
-                "breed_tuxedo" => apply_breed_and_save(app, "tuxedo"),
-                "breed_siamese" => apply_breed_and_save(app, "siamese"),
-                "breed_dafeiyu" => apply_breed_and_save(app, "dafeiyu"),
                 "scale_25" => apply_scale_and_save(app, 0.25),
                 "scale_50" => apply_scale_and_save(app, 0.5),
                 "scale_75" => apply_scale_and_save(app, 0.75),
@@ -779,15 +742,15 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                 "scale_150" => apply_scale_and_save(app, 1.5),
                 "kb_65" => apply_keyboard_layout_and_save(app, "65"),
                 "kb_108" => apply_keyboard_layout_and_save(app, "108"),
-                "kb_cat" => apply_keyboard_orientation_and_save(app, "cat"),
+                "kb_fufu" => apply_keyboard_orientation_and_save(app, "fufu"),
                 "kb_viewer" => apply_keyboard_orientation_and_save(app, "viewer"),
-                "tail_smart" => apply_tail_key_mode_and_save(app, "smart"),
-                "tail_custom" => apply_tail_key_mode_and_save(app, "custom"),
-                "tail_edge" => apply_tail_key_mode_and_save(app, "edge"),
-                "tail_off" => apply_tail_key_mode_and_save(app, "off"),
-                "tail_pick_keys" => {
+                "twin_tail_smart" => apply_twin_tail_key_mode_and_save(app, "smart"),
+                "twin_tail_custom" => apply_twin_tail_key_mode_and_save(app, "custom"),
+                "twin_tail_edge" => apply_twin_tail_key_mode_and_save(app, "edge"),
+                "twin_tail_off" => apply_twin_tail_key_mode_and_save(app, "off"),
+                "twin_tail_pick_keys" => {
                     set_pet_visible(app, true);
-                    let _ = app.emit("kuro-open-tail-picker", ());
+                    let _ = app.emit("kuro-open-twin-tail-picker", ());
                 }
                 "fps_60" => apply_fps_cap_and_save(app, 0),
                 "fps_30" => apply_fps_cap_and_save(app, 30),
@@ -834,7 +797,9 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     );
                     std::thread::spawn(move || match crate::updater::check_latest_update() {
                         Ok(info) => {
-                            let (stage, msg) = if info.has_update {
+                            let (stage, msg) = if info.latest_version.is_empty() {
+                                ("no_release", t(&lang, "toast.no_release"))
+                            } else if info.has_update {
                                 (
                                     "available",
                                     tf(&lang, "toast.available", &[("ver", info.latest_version.clone())]),

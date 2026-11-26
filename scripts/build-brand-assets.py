@@ -1,4 +1,4 @@
-import math
+import argparse
 import os
 import struct
 from io import BytesIO
@@ -7,10 +7,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ICON_DIR = os.path.join(ROOT, "src-tauri", "icons")
 SOURCE_ART = os.path.join(ICON_DIR, "source-artwork.png")
-PREVIEW_OUT = os.path.join(
-    r"C:\Users\admin\.gemini\antigravity\brain\9e28e15f-9987-4dd6-a482-8dfb9574ef80\scratch",
-    "kurocat-icon-preview.png",
-)
+WEB_DIR = os.path.join(ROOT, "website", "public", "assets")
+ANDROID_RES = os.path.join(ROOT, "android", "app", "src", "main", "res")
 
 
 def make_squircle_mask(size: int, box_size: int, power: float = 4.6) -> Image.Image:
@@ -78,7 +76,12 @@ def render_squircle_icon(
     scaled = cropped.resize((box_size, box_size), Image.Resampling.LANCZOS)
 
     tile_layer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    tile_layer.paste(scaled, (margin, margin))
+    draw = ImageDraw.Draw(tile_layer)
+    for row in range(box_size):
+        t = row / max(1, box_size - 1)
+        color = (round(245 - 54 * t), round(255 - 32 * t), round(251 - 24 * t), 255)
+        draw.line((margin, margin + row, margin + box_size, margin + row), fill=color)
+    tile_layer.alpha_composite(scaled, (margin, margin))
 
     mask = make_squircle_mask(canvas_size, box_size, power=4.6)
 
@@ -97,7 +100,7 @@ def render_squircle_icon(
     # Soft drop shadow behind squircle
     result = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
     if shadow_alpha > 0:
-        shadow = Image.new("RGBA", (canvas_size, canvas_size), (24, 18, 12, 0))
+        shadow = Image.new("RGBA", (canvas_size, canvas_size), (18, 36, 42, 0))
         shadow_mask = mask.point(lambda a: int(a * shadow_alpha / 255))
         shadow.putalpha(shadow_mask)
         blur_r = max(1.0, canvas_size * shadow_blur_ratio)
@@ -110,8 +113,8 @@ def render_squircle_icon(
     clipped.paste(tile_layer, (0, 0), mask)
     result.alpha_composite(clipped)
 
-    # Subtle warm hairline rim so icon edges never blend into pure white backgrounds
-    rim_color = Image.new("RGBA", (canvas_size, canvas_size), (212, 198, 180, 165))
+    # Subtle teal hairline rim so icon edges never blend into pure white backgrounds
+    rim_color = Image.new("RGBA", (canvas_size, canvas_size), (135, 183, 181, 182))
     rim_masked = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
     rim_masked.paste(rim_color, (0, 0), border_ring)
     result.alpha_composite(rim_masked)
@@ -223,7 +226,7 @@ def load_font(size: int, bold: bool = False):
     for p in candidates:
         if os.path.exists(p):
             return ImageFont.truetype(p, size)
-    return ImageFont.load_default()
+    return ImageFont.load_default(size=size)
 
 
 def build_nsis_sidebar(win_icon: Image.Image, out_path: str) -> None:
@@ -232,16 +235,16 @@ def build_nsis_sidebar(win_icon: Image.Image, out_path: str) -> None:
     img = Image.new("RGBA", (w, h), (255, 252, 245, 255))
     draw = ImageDraw.Draw(img)
 
-    # Smooth warm cream vertical gradient
+    # Pale teal gradient
     for y in range(h):
         t = y / (h - 1)
-        r = int(round(255 - 12 * t))
-        g = int(round(252 - 17 * t))
-        b = int(round(245 - 23 * t))
+        r = int(round(250 - 36 * t))
+        g = int(round(255 - 20 * t))
+        b = int(round(253 - 15 * t))
         draw.line([(0, y), (w, y)], fill=(r, g, b, 255))
 
     # Subtle vertical right edge divider
-    draw.line([(w - 1, 0), (w - 1, h)], fill=(230, 220, 206, 255))
+    draw.line([(w - 1, 0), (w - 1, h)], fill=(182, 210, 206, 255))
 
     # Brand icon centered in upper portion
     icon_sz = 110
@@ -252,7 +255,7 @@ def build_nsis_sidebar(win_icon: Image.Image, out_path: str) -> None:
     font_title = load_font(22, bold=True)
     font_sub = load_font(11, bold=False)
 
-    title = "KuroCat"
+    title = "KuroFufu"
     tb = draw.textbbox((0, 0), title, font=font_title)
     tw = tb[2] - tb[0]
     draw.text(((w - tw) // 2, 180), title, fill=(24, 25, 32, 255), font=font_title)
@@ -260,11 +263,11 @@ def build_nsis_sidebar(win_icon: Image.Image, out_path: str) -> None:
     sub = "Desktop Companion"
     sb = draw.textbbox((0, 0), sub, font=font_sub)
     sw = sb[2] - sb[0]
-    draw.text(((w - sw) // 2, 210), sub, fill=(116, 108, 98, 255), font=font_sub)
+    draw.text(((w - sw) // 2, 210), sub, fill=(65, 100, 102, 255), font=font_sub)
 
-    # Signature coral-orange & chartreuse minimalist pill bars near bottom
-    draw.rounded_rectangle([54, 244, 94, 250], radius=3, fill=(255, 107, 53, 255))
-    draw.rounded_rectangle([99, 244, 110, 250], radius=3, fill=(184, 228, 36, 255))
+    # Turquoise hair and pink hair-clip accents
+    draw.rounded_rectangle([54, 244, 94, 250], radius=3, fill=(71, 177, 177, 255))
+    draw.rounded_rectangle([99, 244, 110, 250], radius=3, fill=(215, 104, 149, 255))
 
     # Save strictly as 24-bit RGB BMP (NSIS requirement)
     img.convert("RGB").save(out_path, format="BMP")
@@ -283,7 +286,7 @@ def build_nsis_header(win_icon: Image.Image, out_path: str) -> None:
 
     # Subtle brand accent beside icon
     font_brand = load_font(16, bold=True)
-    text = "KuroCat"
+    text = "KuroFufu"
     tb = draw.textbbox((0, 0), text, font=font_brand)
     tw = tb[2] - tb[0]
     th = tb[3] - tb[1]
@@ -318,7 +321,7 @@ def build_preview_sheet(win_icon: Image.Image, mac_icon: Image.Image, tray_icon:
         # Large 200px hero icon
         hero = win_icon.resize((200, 200), Image.Resampling.LANCZOS)
         sheet.alpha_composite(hero, (ox + 48, 76))
-        draw.text((ox + 114, 286), "KuroCat", fill=txt_col, font=f_hdr)
+        draw.text((ox + 114, 286), "KuroFufu", fill=txt_col, font=f_hdr)
 
         # Medium / small desktop & taskbar sizes
         sizes_row = [(64, 280), (48, 364), (32, 428)]
@@ -344,6 +347,9 @@ def build_preview_sheet(win_icon: Image.Image, mac_icon: Image.Image, tray_icon:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Build KuroFufu icons from the shared artwork.")
+    parser.add_argument("--preview", help="Optional path for a PNG preview sheet.")
+    options = parser.parse_args()
     if not os.path.exists(SOURCE_ART):
         raise FileNotFoundError(f"Missing master artwork at {SOURCE_ART}")
 
@@ -355,8 +361,8 @@ def main() -> None:
         art,
         canvas_size=1024,
         box_ratio=0.91,
-        zoom=1.14,
-        y_shift=-0.015,
+        zoom=1.04,
+        y_shift=0,
         shadow_alpha=54,
         shadow_offset_ratio=0.014,
         shadow_blur_ratio=0.020,
@@ -368,26 +374,16 @@ def main() -> None:
         art,
         canvas_size=1024,
         box_ratio=0.824,
-        zoom=1.14,
-        y_shift=-0.015,
+        zoom=1.04,
+        y_shift=0,
         shadow_alpha=76,
         shadow_offset_ratio=0.018,
         shadow_blur_ratio=0.028,
         border_width=5,
     )
 
-    # 3. Bold tight-zoom tray / menu bar icon (96% fill, cat face larger for 16px-32px legibility)
-    tray_master = render_squircle_icon(
-        art,
-        canvas_size=512,
-        box_ratio=0.96,
-        zoom=1.24,
-        y_shift=-0.035,
-        shadow_alpha=0,
-        shadow_offset_ratio=0.0,
-        shadow_blur_ratio=0.0,
-        border_width=6,
-    )
+    # macOS uses its dedicated transparent status icon. Use the same character art for the other trays.
+    tray_master = crop_zoom(art, zoom=1.10, y_shift=0)
 
     # Write Tauri PNGs
     win_master.resize((32, 32), Image.Resampling.LANCZOS).save(os.path.join(ICON_DIR, "32x32.png"))
@@ -407,8 +403,22 @@ def main() -> None:
     build_nsis_sidebar(win_master, os.path.join(ICON_DIR, "nsis-sidebar.bmp"))
     build_nsis_header(win_master, os.path.join(ICON_DIR, "nsis-header.bmp"))
 
-    # Write visual inspection sheet
-    build_preview_sheet(win_master, mac_master, tray_master, PREVIEW_OUT)
+    os.makedirs(WEB_DIR, exist_ok=True)
+    win_master.resize((256, 256), Image.Resampling.LANCZOS).save(os.path.join(WEB_DIR, "kurofufu-icon.png"))
+    win_master.resize((180, 180), Image.Resampling.LANCZOS).save(os.path.join(WEB_DIR, "apple-touch-icon.png"))
+    build_ico(win_master, [16, 32, 48, 256], os.path.join(WEB_DIR, "favicon.ico"))
+
+    android_round = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    ImageDraw.Draw(android_round).ellipse((10, 10, 1013, 1013), fill=(220, 245, 240, 255))
+    round_art = art.resize((900, 900), Image.Resampling.LANCZOS)
+    android_round.alpha_composite(round_art, (62, 62))
+    for density, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+        output = os.path.join(ANDROID_RES, f"mipmap-{density}")
+        win_master.resize((size, size), Image.Resampling.LANCZOS).save(os.path.join(output, "ic_launcher.png"))
+        android_round.resize((size, size), Image.Resampling.LANCZOS).save(os.path.join(output, "ic_launcher_round.png"))
+
+    if options.preview:
+        build_preview_sheet(win_master, mac_master, tray_master, os.path.abspath(options.preview))
 
     print("Brand assets built successfully:")
     for fname in [

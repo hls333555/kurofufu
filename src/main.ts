@@ -1,15 +1,16 @@
+import { FUFU_ID } from './fufuMotion';
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
-  DEFAULT_TAIL_KEY_IDS,
-  KuroCatEngine,
+  DEFAULT_TWIN_TAIL_KEY_IDS,
+  KuroFufuEngine,
   type KeyboardOrientation,
-  type TailKeyMode,
-} from './catEngine';
-import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, type CatSkinConfig } from './catSkins';
+  type TwinTailKeyMode,
+} from './fufuEngine';
+import { fufuAudio } from './audio';
+import { FUFU_SKIN, supports3D, type FufuSkinConfig } from './fufuSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -17,7 +18,7 @@ import {
   type KeyboardLayoutId,
   type KeySpec,
 } from './keyboardLayout';
-import type { CollarColorId, KuroCatEngine3D } from './catEngine3d';
+import type { CollarColorId, KuroFufuEngine3D } from './fufuEngine3d';
 import {
   applyDomTranslations,
   isMacPlatform,
@@ -39,14 +40,14 @@ interface AppSettings {
   showKeyBubbles: boolean;
   soundEnabled: boolean;
   autostart: boolean;
-  catBreed: string;
+  fufuBreed: string;
   mcpEnabled: boolean;
   mcpPort: number;
   keyboardLayout: KeyboardLayoutId;
   keyboardOrientation: KeyboardOrientation;
   privacyPasswordGuard: boolean;
-  tailKeyMode: TailKeyMode;
-  tailKeyIds: string[];
+  twinTailKeyMode: TwinTailKeyMode;
+  twinTailKeyIds: string[];
   obsEnabled?: boolean;
   obsPort?: number;
   obsHidePet?: boolean;
@@ -70,7 +71,7 @@ interface WindowCursorInfo {
   relX: number;
   relY: number;
   insideWindow: boolean;
-  overCat: boolean;
+  overFufu: boolean;
   altOverride?: boolean;
 }
 
@@ -93,11 +94,12 @@ interface UpdateProgressEvent {
   info: UpdateInfo | null;
 }
 
-const DISMISSED_UPDATE_STORAGE_KEY = 'kurocat_dismissed_update_version';
+const DISMISSED_UPDATE_STORAGE_KEY = 'kurofufu_dismissed_update_version';
 
 function loadDismissedVersion(): string | null {
   try {
-    const saved = window.localStorage.getItem(DISMISSED_UPDATE_STORAGE_KEY);
+    const saved = window.localStorage.getItem(DISMISSED_UPDATE_STORAGE_KEY)
+      ?? window.localStorage.getItem('kurocat_dismissed_update_version');
     return saved && saved.trim() ? saved.trim() : null;
   } catch {
     return null;
@@ -112,7 +114,7 @@ function saveDismissedVersion(version: string): void {
   }
 }
 
-let appVersion = '5.1.1';
+let appVersion = '1.0.0';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let dismissedVersion: string | null = loadDismissedVersion();
@@ -122,12 +124,12 @@ let sliderDragging = false;
 let altOverride = false;
 let lastKnownLockState: boolean | null = null;
 let syncWin7OverlayFn: ((focusMenu?: boolean) => void) | null = null;
-let tailPickerOpen = false;
-let tailPickerLoading = false;
-let tailPickerSaving = false;
-let tailPickerSelection = new Set<string>();
-let tailPickerStatusOverride: string | null = null;
-let resolvedBackendLocale: string | null = null;
+let twinTailPickerOpen = false;
+let twinTailPickerLoading = false;
+let twinTailPickerSaving = false;
+let twinTailPickerSelection = new Set<string>();
+let twinTailPickerStatusOverride: string | null = null;
+let systemLocale: string | null = null;
 const ARROW_KEY_IDS = new Set(['up', 'down', 'left', 'right']);
 
 let settings: AppSettings = {
@@ -139,27 +141,25 @@ let settings: AppSettings = {
   showKeyBubbles: true,
   soundEnabled: true,
   autostart: false,
-  catBreed: 'black',
+  fufuBreed: FUFU_ID,
   mcpEnabled: true,
   mcpPort: 27420,
   keyboardLayout: '65',
-  keyboardOrientation: 'cat',
+  keyboardOrientation: 'fufu',
   privacyPasswordGuard: true,
-  tailKeyMode: 'smart',
-  tailKeyIds: [...DEFAULT_TAIL_KEY_IDS],
-  renderMode: '3d',
+  twinTailKeyMode: 'smart',
+  twinTailKeyIds: [...DEFAULT_TWIN_TAIL_KEY_IDS],
+  renderMode: '2d',
   collarColor: 'none',
   headphoneMode: 'off',
   fpsCap: 0,
   language: 'auto',
 };
 
-let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
 
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement;
 const canvas3d = document.getElementById('pet-canvas-3d') as HTMLCanvasElement;
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
-const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
 const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
 const scaleValueEl = document.getElementById('scale-value') as HTMLButtonElement;
 const updateToastEl = document.getElementById('update-toast') as HTMLDivElement;
@@ -168,20 +168,20 @@ const btnToastInstallEl = document.getElementById('btn-toast-install') as HTMLBu
 const btnToastUnlockEl = document.getElementById('btn-toast-unlock') as HTMLButtonElement;
 const btnToastOpenEl = document.getElementById('btn-toast-open') as HTMLButtonElement;
 const btnToastCloseEl = document.getElementById('btn-toast-close') as HTMLButtonElement;
-const tailPickerBarEl = document.getElementById('tail-picker-bar') as HTMLDivElement;
-const tailPickerTitleEl = document.getElementById('tail-picker-title') as HTMLSpanElement;
-const tailPresetButtons = tailPickerBarEl.querySelectorAll<HTMLButtonElement>('.tail-picker-presets [data-tailpreset]');
-const btnTailDoneEl = document.getElementById('btn-tail-done') as HTMLButtonElement;
-const btnTailCancelEl = document.getElementById('btn-tail-cancel') as HTMLButtonElement;
-const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanElement;
-const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
-const engine = new KuroCatEngine(canvas);
+const twinTailPickerBarEl = document.getElementById('twin-tail-picker-bar') as HTMLDivElement;
+const twinTailPickerTitleEl = document.getElementById('twin-tail-picker-title') as HTMLSpanElement;
+const twinTailPresetButtons = twinTailPickerBarEl.querySelectorAll<HTMLButtonElement>('.twin-tail-picker-presets [data-twin-tail-preset]');
+const btnTwinTailDoneEl = document.getElementById('btn-twin-tail-done') as HTMLButtonElement;
+const btnTwinTailCancelEl = document.getElementById('btn-twin-tail-cancel') as HTMLButtonElement;
+const twinTailModeBadgeEl = document.getElementById('twin-tail-mode-badge') as HTMLSpanElement;
+const twinTailKeysCountEl = document.getElementById('twin-tail-keys-count') as HTMLSpanElement;
+const engine = new KuroFufuEngine(canvas);
 engine.onDeepSleep = () => {
   void invoke('trim_idle_memory').catch(() => {});
 };
 
 // Lazy-loaded Three.js 3D engine (NEVER imported when user stays in 2D mode -> +0 MB overhead!)
-let engine3d: KuroCatEngine3D | null = null;
+let engine3d: KuroFufuEngine3D | null = null;
 let loading3dPromise: Promise<void> | null = null;
 let dispose3dTimer: number | null = null;
 const IDLE_3D_DISPOSE_MS = 8000;
@@ -202,10 +202,10 @@ function cancelPending3dDispose(): void {
 
 function schedule3dDisposeIf2D(): void {
   cancelPending3dDispose();
-  if (!engine3d || active3d || tailPickerOpen || wants3DNow()) return;
+  if (!engine3d || active3d || twinTailPickerOpen || wants3DNow()) return;
   dispose3dTimer = window.setTimeout(() => {
     dispose3dTimer = null;
-    if (engine3d && !active3d && !tailPickerOpen && !wants3DNow()) {
+    if (engine3d && !active3d && !twinTailPickerOpen && !wants3DNow()) {
       engine3d.dispose();
       engine3d = null;
       void invoke('trim_idle_memory').catch(() => {});
@@ -214,7 +214,7 @@ function schedule3dDisposeIf2D(): void {
 }
 
 function shouldWearHeadphonesNow(): boolean {
-  if (settings.catBreed === 'dafeiyu') return false;
+  if (settings.fufuBreed === 'dafeiyu' || settings.fufuBreed === FUFU_ID) return false;
   const hm: HeadphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
       ? settings.headphoneMode
@@ -227,8 +227,8 @@ function shouldWearHeadphonesNow(): boolean {
 function wants3DNow(): boolean {
   return (
     settings.renderMode !== '2d' &&
-    settings.catBreed !== 'dafeiyu' &&
-    !tailPickerOpen &&
+    supports3D(FUFU_SKIN.id) &&
+    !twinTailPickerOpen &&
     !isWin7Ulw &&
     !webgl3dUnavailable
   );
@@ -236,16 +236,16 @@ function wants3DNow(): boolean {
 
 function syncEngine3DState(): void {
   if (!engine3d) return;
-  const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
+  const activeFufu = FUFU_SKIN;
   const kbLayout: KeyboardLayoutId = settings.keyboardLayout === '108' ? '108' : '65';
-  const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
-  const tailMode: TailKeyMode =
-    settings.tailKeyMode === 'custom' ||
-    settings.tailKeyMode === 'edge' ||
-    settings.tailKeyMode === 'off'
-      ? settings.tailKeyMode
+  const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'fufu';
+  const twinTailMode: TwinTailKeyMode =
+    settings.twinTailKeyMode === 'custom' ||
+    settings.twinTailKeyMode === 'edge' ||
+    settings.twinTailKeyMode === 'off'
+      ? settings.twinTailKeyMode
       : 'smart';
-  const tailIds = Array.isArray(settings.tailKeyIds) ? settings.tailKeyIds : [...DEFAULT_TAIL_KEY_IDS];
+  const twinTailIds = Array.isArray(settings.twinTailKeyIds) ? settings.twinTailKeyIds : [...DEFAULT_TWIN_TAIL_KEY_IDS];
   const collar: CollarColorId =
     settings.collarColor === 'red' ||
     settings.collarColor === 'blue' ||
@@ -256,14 +256,14 @@ function syncEngine3DState(): void {
 
   engine3d.showKeyBubbles = settings.showKeyBubbles;
   engine3d.setRenderStyle('3d');
-  if (activeCat) {
-    engine3d.setCatSkin(activeCat);
+  if (activeFufu) {
+    engine3d.setFufuSkin(activeFufu);
   }
   engine3d.setCollar(collar);
   engine3d.setHeadphones(shouldWearHeadphonesNow());
   engine3d.setGameActive(gameActive);
   engine3d.setKeyboardConfig(kbLayout, kbOrient);
-  engine3d.setTailKeyConfig(tailMode, tailIds);
+  engine3d.setTwinTailKeyConfig(twinTailMode, twinTailIds);
   engine3d.setPrivacyMode(privacyActive);
   engine3d.setFpsCap(settings.fpsCap === 30 ? 30 : 0);
   engine3d.resize();
@@ -301,9 +301,9 @@ function activateRenderEngine(): void {
   }
 
   if (!loading3dPromise) {
-    loading3dPromise = import('./catEngine3d')
-      .then(({ KuroCatEngine3D }) => {
-        engine3d = new KuroCatEngine3D(canvas3d, { embedded: false });
+    loading3dPromise = import('./fufuEngine3d')
+      .then(({ KuroFufuEngine3D }) => {
+        engine3d = new KuroFufuEngine3D(canvas3d, { embedded: false });
         engine3d.onDeepSleep = () => {
           void invoke('trim_idle_memory').catch(() => {});
         };
@@ -323,37 +323,14 @@ function activateRenderEngine(): void {
   }
 }
 
-function formatBreedPillLabel(cat: CatSkinConfig): string {
-  const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
-  if (cat.emoji) {
-    return displayName.startsWith(cat.emoji) ? displayName : `${cat.emoji} ${displayName}`;
-  }
-  return `🐱 ${displayName}`;
-}
-
-function formatHeaderCatName(cat: CatSkinConfig): string {
-  const emoji = cat.emoji || '🐱';
-  const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
+function formatHeaderFufuName(fufu: FufuSkinConfig): string {
+  const emoji = fufu.emoji || '🐱';
+  const displayName = localizeBreedName(fufu.id, fufu.name, fufu.builtin);
   const bareName =
-    cat.emoji && displayName.startsWith(cat.emoji)
-      ? displayName.slice(cat.emoji.length).trimStart()
+    fufu.emoji && displayName.startsWith(fufu.emoji)
+      ? displayName.slice(fufu.emoji.length).trimStart()
       : displayName;
-  return `${emoji} KuroCat ${bareName}`;
-}
-
-function renderBreedPills(): void {
-  if (!breedPillsEl) return;
-  breedPillsEl.innerHTML = '';
-  for (const cat of catList) {
-    const btn = document.createElement('button');
-    btn.className = 'breed-pill';
-    btn.dataset.breed = cat.id;
-    btn.textContent = formatBreedPillLabel(cat);
-    const accent = cat.accentColor || (cat.id === 'ragdoll' ? '#7ac7ff' : '#c8f538');
-    btn.style.setProperty('--pill-accent', accent);
-    btn.classList.toggle('active', cat.id === settings.catBreed);
-    breedPillsEl.appendChild(btn);
-  }
+  return `${emoji} KuroFufu ${bareName}`;
 }
 
 function updateScaleSliderVisual(scaleVal: number): void {
@@ -369,7 +346,7 @@ function updateScaleSliderVisual(scaleVal: number): void {
 }
 
 function syncMenuUI(): void {
-  setActiveLocale(settings.language, resolvedBackendLocale);
+  setActiveLocale(settings.language, systemLocale);
   applyDomTranslations();
 
   const setCheck = (id: string, on: boolean) => {
@@ -382,21 +359,20 @@ function syncMenuUI(): void {
   setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
-  setCheck('chk-mcp', settings.mcpEnabled);
 
   if (!sliderDragging) {
     updateScaleSliderVisual(settings.scale);
   }
 
   const kbLayout: KeyboardLayoutId = settings.keyboardLayout === '108' ? '108' : '65';
-  const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
-  const tailMode: TailKeyMode =
-    settings.tailKeyMode === 'custom' ||
-    settings.tailKeyMode === 'edge' ||
-    settings.tailKeyMode === 'off'
-      ? settings.tailKeyMode
+  const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'fufu';
+  const twinTailMode: TwinTailKeyMode =
+    settings.twinTailKeyMode === 'custom' ||
+    settings.twinTailKeyMode === 'edge' ||
+    settings.twinTailKeyMode === 'off'
+      ? settings.twinTailKeyMode
       : 'smart';
-  const tailIds = Array.isArray(settings.tailKeyIds) ? settings.tailKeyIds : [...DEFAULT_TAIL_KEY_IDS];
+  const twinTailIds = Array.isArray(settings.twinTailKeyIds) ? settings.twinTailKeyIds : [...DEFAULT_TWIN_TAIL_KEY_IDS];
 
   document.querySelectorAll<HTMLButtonElement>('[data-kblayout]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.kblayout === kbLayout);
@@ -404,8 +380,8 @@ function syncMenuUI(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-kborient]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.kborient === kbOrient);
   });
-  document.querySelectorAll<HTMLButtonElement>('[data-tailmode]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tailmode === tailMode);
+  document.querySelectorAll<HTMLButtonElement>('[data-twin-tail-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.twinTailMode === twinTailMode);
   });
   const fpsCapStr = settings.fpsCap === 30 ? '30' : '0';
   document.querySelectorAll<HTMLButtonElement>('[data-fpscap]').forEach((btn) => {
@@ -415,14 +391,13 @@ function syncMenuUI(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.lang === langSetting);
   });
-  if (tailModeBadgeEl) {
-    tailModeBadgeEl.textContent = t(`menu.tail_badge_${tailMode}`);
+  if (twinTailModeBadgeEl) {
+    twinTailModeBadgeEl.textContent = t(`menu.twin_tail_badge_${twinTailMode}`);
   }
-  if (tailKeysCountEl) {
-    tailKeysCountEl.textContent = t('menu.tail_keys_count', { count: tailIds.length });
+  if (twinTailKeysCountEl) {
+    twinTailKeysCountEl.textContent = t('menu.twin_tail_keys_count', { count: twinTailIds.length });
   }
-  const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
-  renderBreedPills();
+  const activeFufu = FUFU_SKIN;
 
   const renderMode: DesktopRenderMode = settings.renderMode === '2d' ? '2d' : '3d';
   const collarColor: CollarColorId =
@@ -432,15 +407,12 @@ function syncMenuUI(): void {
     settings.collarColor === 'green'
       ? settings.collarColor
       : 'none';
-  document.querySelectorAll<HTMLButtonElement>('[data-rendermode]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.rendermode === renderMode);
-  });
   document.querySelectorAll<HTMLButtonElement>('[data-collar]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.collar === collarColor);
   });
   const collarRowEl = document.getElementById('collar-row');
   if (collarRowEl) {
-    collarRowEl.classList.toggle('hidden', renderMode === '2d' || settings.catBreed === 'dafeiyu');
+    collarRowEl.classList.toggle('hidden', renderMode === '2d' || settings.fufuBreed === 'dafeiyu' || settings.fufuBreed === FUFU_ID);
   }
 
   const headphoneMode: HeadphoneMode =
@@ -452,13 +424,13 @@ function syncMenuUI(): void {
   });
   const headphoneRowEl = document.getElementById('headphone-row');
   if (headphoneRowEl) {
-    headphoneRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu');
+    headphoneRowEl.classList.toggle('hidden', settings.fufuBreed === 'dafeiyu' || settings.fufuBreed === FUFU_ID);
   }
 
   const headerEl = document.getElementById('menu-header');
-  if (headerEl && activeCat) {
-    headerEl.textContent = formatHeaderCatName(activeCat);
-    headerEl.style.color = activeCat.accentColor || '#c8f538';
+  if (headerEl && activeFufu) {
+    headerEl.textContent = formatHeaderFufuName(activeFufu);
+    headerEl.style.color = activeFufu.accentColor ?? 'var(--fufu-accent)';
   }
 
   const updateLabelEl = document.getElementById('update-btn-label');
@@ -468,18 +440,17 @@ function syncMenuUI(): void {
 
   const fpsCapNum = settings.fpsCap === 30 ? 30 : 0;
   engine.showKeyBubbles = settings.showKeyBubbles;
-  engine.setCatAppearance(activeCat?.id || 'black', activeCat);
   engine.setHeadphones(shouldWearHeadphonesNow());
   engine.setKeyboardConfig(kbLayout, kbOrient);
-  engine.setTailKeyConfig(tailMode, tailIds);
+  engine.setTwinTailKeyConfig(twinTailMode, twinTailIds);
   engine.setFpsCap(fpsCapNum);
   engine3d?.setFpsCap(fpsCapNum);
   if (!sliderDragging) {
     engine.setRenderScale(settings.scale);
   }
-  catAudio.setEnabled(settings.soundEnabled);
+  fufuAudio.setEnabled(settings.soundEnabled);
   activateRenderEngine();
-  if (tailPickerOpen) syncTailPickerSelection();
+  if (twinTailPickerOpen) syncTwinTailPickerSelection();
 }
 
 function syncWindowInteractiveState(): void {
@@ -487,9 +458,9 @@ function syncWindowInteractiveState(): void {
   void invoke('set_menu_open', { open });
 }
 
-function syncTailPickerBounds(): void {
-  if (!tailPickerOpen) {
-    void invoke('set_tail_picker_bounds', { bounds: null });
+function syncTwinTailPickerBounds(): void {
+  if (!twinTailPickerOpen) {
+    void invoke('set_twin_tail_picker_bounds', { bounds: null });
     return;
   }
 
@@ -499,26 +470,26 @@ function syncTailPickerBounds(): void {
     rect.right / window.innerWidth,
     rect.bottom / window.innerHeight,
   ];
-  void invoke('set_tail_picker_bounds', {
+  void invoke('set_twin_tail_picker_bounds', {
     bounds: {
-      toolbar: normalized(tailPickerBarEl.getBoundingClientRect()),
+      toolbar: normalized(twinTailPickerBarEl.getBoundingClientRect()),
       keyboard: normalized(engine.getKeyboardClientBounds()),
-      closeButton: normalized(btnTailCancelEl.getBoundingClientRect()),
+      closeButton: normalized(btnTwinTailCancelEl.getBoundingClientRect()),
     },
   });
 }
 
-function syncTailPickerSelection(): void {
+function syncTwinTailPickerSelection(): void {
   const layout = getKeyboardLayout(settings.keyboardLayout);
-  const visibleCount = layout.keys.filter(({ id }) => tailPickerSelection.has(id)).length;
-  tailPickerTitleEl.textContent =
-    tailPickerStatusOverride ?? t('toast.tail_picker_hint', { count: visibleCount });
-  for (const button of tailPresetButtons) {
-    const presetKeys = getTailPresetKeys(button.dataset.tailpreset ?? '', layout);
-    button.setAttribute('aria-pressed', String(isTailPresetSelected(presetKeys)));
+  const visibleCount = layout.keys.filter(({ id }) => twinTailPickerSelection.has(id)).length;
+  twinTailPickerTitleEl.textContent =
+    twinTailPickerStatusOverride ?? t('toast.twin_tail_picker_hint', { count: visibleCount });
+  for (const button of twinTailPresetButtons) {
+    const presetKeys = getTwinTailPresetKeys(button.dataset.twinTailPreset ?? '', layout);
+    button.setAttribute('aria-pressed', String(isTwinTailPresetSelected(presetKeys)));
   }
-  engine.setTailPickerActive(true, tailPickerSelection);
-  syncTailPickerBounds();
+  engine.setTwinTailPickerActive(true, twinTailPickerSelection);
+  syncTwinTailPickerBounds();
 }
 
 function closeContextMenu(): void {
@@ -531,7 +502,7 @@ function closeContextMenu(): void {
 }
 
 function openContextMenu(clientX: number, clientY: number): void {
-  // Always pop the dedicated non-overlapping side menu window beside the cat so it NEVER blocks the pet!
+  // Always pop the dedicated non-overlapping side menu window beside the fufu so it NEVER blocks the pet!
   if (!menuEl.classList.contains('hidden')) {
     menuEl.classList.add('hidden');
     syncWindowInteractiveState();
@@ -551,46 +522,46 @@ function openContextMenu(clientX: number, clientY: number): void {
   });
 }
 
-async function openTailPicker(): Promise<void> {
-  if (tailPickerOpen || tailPickerLoading) return;
-  tailPickerLoading = true;
+async function openTwinTailPicker(): Promise<void> {
+  if (twinTailPickerOpen || twinTailPickerLoading) return;
+  twinTailPickerLoading = true;
   try {
     settings = await invoke<AppSettings>('get_settings');
-    tailPickerSelection = new Set(settings.tailKeyIds ?? DEFAULT_TAIL_KEY_IDS);
-    tailPickerStatusOverride = null;
-    tailPickerOpen = true;
+    twinTailPickerSelection = new Set(settings.twinTailKeyIds ?? DEFAULT_TWIN_TAIL_KEY_IDS);
+    twinTailPickerStatusOverride = null;
+    twinTailPickerOpen = true;
     closeContextMenu();
-    tailPickerBarEl.classList.remove('hidden');
+    twinTailPickerBarEl.classList.remove('hidden');
     syncMenuUI();
     requestAnimationFrame(() => syncWin7OverlayFn?.(true));
   } catch (error) {
     console.error('加载自定义尾巴按键失败', error);
   } finally {
-    tailPickerLoading = false;
+    twinTailPickerLoading = false;
   }
 }
 
-function closeTailPicker(): void {
-  if (!tailPickerOpen || tailPickerSaving) return;
-  tailPickerOpen = false;
-  tailPickerStatusOverride = null;
-  tailPickerSelection.clear();
-  tailPickerBarEl.classList.add('hidden');
-  canvas.classList.remove('tail-key-hover');
-  engine.setTailPickerActive(false);
-  syncTailPickerBounds();
+function closeTwinTailPicker(): void {
+  if (!twinTailPickerOpen || twinTailPickerSaving) return;
+  twinTailPickerOpen = false;
+  twinTailPickerStatusOverride = null;
+  twinTailPickerSelection.clear();
+  twinTailPickerBarEl.classList.add('hidden');
+  canvas.classList.remove('twin-tail-key-hover');
+  engine.setTwinTailPickerActive(false);
+  syncTwinTailPickerBounds();
   activateRenderEngine();
   syncWin7OverlayFn?.(false);
 }
 
-function toggleTailKeyId(specId: string): void {
-  if (tailPickerSaving) return;
-  if (!tailPickerSelection.delete(specId)) tailPickerSelection.add(specId);
-  tailPickerStatusOverride = null;
-  syncTailPickerSelection();
+function toggleTwinTailKeyId(specId: string): void {
+  if (twinTailPickerSaving) return;
+  if (!twinTailPickerSelection.delete(specId)) twinTailPickerSelection.add(specId);
+  twinTailPickerStatusOverride = null;
+  syncTwinTailPickerSelection();
 }
 
-function getTailPresetKeys(presetKey: string, { keys, totalUnits, totalRows }: KeyboardLayoutDef): KeySpec[] {
+function getTwinTailPresetKeys(presetKey: string, { keys, totalUnits, totalRows }: KeyboardLayoutDef): KeySpec[] {
   return keys.filter((key) => {
     switch (presetKey) {
       case 'office':
@@ -609,46 +580,46 @@ function getTailPresetKeys(presetKey: string, { keys, totalUnits, totalRows }: K
   });
 }
 
-function isTailPresetSelected(keys: KeySpec[]): boolean {
-  return keys.length > 0 && keys.every(({ id }) => tailPickerSelection.has(id));
+function isTwinTailPresetSelected(keys: KeySpec[]): boolean {
+  return keys.length > 0 && keys.every(({ id }) => twinTailPickerSelection.has(id));
 }
 
-function applyTailPreset(presetKey: string): void {
-  if (tailPickerSaving) return;
+function applyTwinTailPreset(presetKey: string): void {
+  if (twinTailPickerSaving) return;
   if (presetKey === 'clear') {
-    tailPickerSelection.clear();
+    twinTailPickerSelection.clear();
   } else {
-    const presetKeys = getTailPresetKeys(presetKey, getKeyboardLayout(settings.keyboardLayout));
-    if (isTailPresetSelected(presetKeys)) {
-      for (const { id } of presetKeys) tailPickerSelection.delete(id);
+    const presetKeys = getTwinTailPresetKeys(presetKey, getKeyboardLayout(settings.keyboardLayout));
+    if (isTwinTailPresetSelected(presetKeys)) {
+      for (const { id } of presetKeys) twinTailPickerSelection.delete(id);
     } else {
-      for (const { id } of presetKeys) tailPickerSelection.add(id);
+      for (const { id } of presetKeys) twinTailPickerSelection.add(id);
     }
   }
-  tailPickerStatusOverride = null;
-  syncTailPickerSelection();
+  twinTailPickerStatusOverride = null;
+  syncTwinTailPickerSelection();
 }
 
-async function confirmTailPicker(): Promise<void> {
-  if (!tailPickerOpen || tailPickerSaving) return;
-  tailPickerSaving = true;
-  btnTailDoneEl.disabled = true;
-  btnTailCancelEl.disabled = true;
+async function confirmTwinTailPicker(): Promise<void> {
+  if (!twinTailPickerOpen || twinTailPickerSaving) return;
+  twinTailPickerSaving = true;
+  btnTwinTailDoneEl.disabled = true;
+  btnTwinTailCancelEl.disabled = true;
   try {
-    settings = await invoke<AppSettings>('save_tail_picker_selection', {
-      keyIds: [...tailPickerSelection],
+    settings = await invoke<AppSettings>('save_twin_tail_picker_selection', {
+      keyIds: [...twinTailPickerSelection],
     });
   } catch (error) {
     console.error('保存自定义尾巴按键失败', error);
-    tailPickerStatusOverride = '保存失败，请重试';
-    syncTailPickerSelection();
+    twinTailPickerStatusOverride = '保存失败，请重试';
+    syncTwinTailPickerSelection();
     return;
   } finally {
-    tailPickerSaving = false;
-    btnTailDoneEl.disabled = false;
-    btnTailCancelEl.disabled = false;
+    twinTailPickerSaving = false;
+    btnTwinTailDoneEl.disabled = false;
+    btnTwinTailCancelEl.disabled = false;
   }
-  closeTailPicker();
+  closeTwinTailPicker();
   syncMenuUI();
 }
 
@@ -659,35 +630,6 @@ async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
   syncMenuUI();
 }
 
-async function copyMcpConfig(): Promise<void> {
-  const hint = document.getElementById('mcp-copy-hint');
-  try {
-    const jsonText = await invoke<string>('get_mcp_config');
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(jsonText);
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = jsonText;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
-    if (hint) {
-      hint.textContent = t('menu.copied_hint');
-      hint.classList.add('copied');
-      setTimeout(() => {
-        hint.textContent = t('menu.mcp_hint');
-        hint.classList.remove('copied');
-      }, 1800);
-    }
-  } catch (err) {
-    console.error('Failed to copy MCP config:', err);
-  }
-}
-
 async function createDesktopShortcut(): Promise<void> {
   const hint = document.getElementById('shortcut-hint');
   try {
@@ -696,7 +638,7 @@ async function createDesktopShortcut(): Promise<void> {
       hint.textContent = t('menu.created_hint');
       hint.classList.add('copied');
       setTimeout(() => {
-        hint.textContent = 'KuroCat';
+        hint.textContent = 'KuroFufu';
         hint.classList.remove('copied');
       }, 1800);
     }
@@ -821,6 +763,11 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       setUpdateHint(`✓ v${appVersion}`);
       showUpdateToast(`✓ ${t('toast.up_to_date', { ver: appVersion })}`, { autoHideMs: 2600, kind: 'transient' });
       break;
+    case 'no_release':
+      updateBusy = false;
+      setUpdateHint(t('toast.no_release'));
+      showUpdateToast(t('toast.no_release'), { showOpen: true, autoHideMs: 5200, kind: 'transient' });
+      break;
     case 'downloading':
     case 'verifying':
     case 'installing':
@@ -871,8 +818,8 @@ async function triggerManualUpdateCheck(): Promise<void> {
     const info = await invoke<UpdateInfo>('check_for_update');
     handleUpdateProgressEvent(
       {
-        stage: info.hasUpdate ? 'available' : 'up_to_date',
-        message: info.hasUpdate
+        stage: !info.latestVersion ? 'no_release' : info.hasUpdate ? 'available' : 'up_to_date',
+        message: !info.latestVersion ? t('toast.no_release') : info.hasUpdate
           ? t('toast.available', { ver: info.latestVersion })
           : t('toast.up_to_date', { ver: info.currentVersion }),
         info,
@@ -886,6 +833,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  engine.setFufuAppearance(FUFU_SKIN.id, FUFU_SKIN);
   engine.start();
 
   // Hide Windows-only desktop shortcut button on macOS
@@ -895,27 +843,23 @@ async function bootstrap(): Promise<void> {
   }
 
   try {
-    const [loadedSettings, loadedCats, loadedVer, resolvedLoc] = await Promise.all([
+    const [loadedSettings, loadedVer, resolvedLoc] = await Promise.all([
       invoke<AppSettings>('get_settings'),
-      invoke<CatSkinConfig[]>('get_cats'),
       invoke<string>('get_app_version'),
-      invoke<string>('get_resolved_locale').catch(() => ''),
+      invoke<string>('get_system_locale').catch(() => ''),
     ]);
     settings = loadedSettings;
     lastKnownLockState = settings.clickThroughLocked;
-    if (Array.isArray(loadedCats) && loadedCats.length > 0) {
-      catList = loadedCats;
-    }
     if (loadedVer) {
       appVersion = loadedVer;
       setUpdateHint(`v${appVersion}`);
     }
     if (resolvedLoc) {
-      resolvedBackendLocale = resolvedLoc;
+      systemLocale = resolvedLoc;
     }
     syncMenuUI();
   } catch (err) {
-    console.error('Failed to load settings or cats:', err);
+    console.error('Failed to load settings:', err);
   }
 
   await listen<UpdateProgressEvent>('kuro-update-status', (ev) => {
@@ -935,7 +879,7 @@ async function bootstrap(): Promise<void> {
 
   btnToastOpenEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    const url = latestUpdateInfo?.releaseUrl || 'https://github.com/qianyiai/kurocat/releases/latest';
+    const url = latestUpdateInfo?.releaseUrl || 'https://github.com/hls333555/kurofufu/releases';
     void invoke('open_release_page', { url });
   });
 
@@ -1012,15 +956,8 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  await listen<CatSkinConfig[]>('kuro-cats', (ev) => {
-    if (Array.isArray(ev.payload) && ev.payload.length > 0) {
-      catList = ev.payload;
-      syncMenuUI();
-    }
-  });
-
-  await listen('kuro-open-tail-picker', () => {
-    void openTailPicker();
+  await listen('kuro-open-twin-tail-picker', () => {
+    void openTwinTailPicker();
   });
 
   await listen<number>('kuro-scale-preview', (ev) => {
@@ -1029,42 +966,42 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  btnTailDoneEl.addEventListener('click', (e) => {
+  btnTwinTailDoneEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    void confirmTailPicker();
+    void confirmTwinTailPicker();
   });
 
-  btnTailCancelEl.addEventListener('click', (e) => {
+  btnTwinTailCancelEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    closeTailPicker();
+    closeTwinTailPicker();
   });
 
   window.addEventListener('resize', () => {
-    if (tailPickerOpen) syncTailPickerBounds();
+    if (twinTailPickerOpen) syncTwinTailPickerBounds();
   });
-  tailPickerBarEl.addEventListener('animationend', () => {
-    if (!tailPickerOpen) return;
-    syncTailPickerBounds();
+  twinTailPickerBarEl.addEventListener('animationend', () => {
+    if (!twinTailPickerOpen) return;
+    syncTwinTailPickerBounds();
     syncWin7OverlayFn?.(false);
   });
 
-  tailPickerBarEl.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-tailpreset]');
+  twinTailPickerBarEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-twin-tail-preset]');
     if (!btn) return;
     e.stopPropagation();
-    const preset = btn.dataset.tailpreset;
-    if (preset) applyTailPreset(preset);
+    const preset = btn.dataset.twinTailPreset;
+    if (preset) applyTwinTailPreset(preset);
   });
 
   await listen<InputEvent>('kuro-input', (ev) => {
     const p = ev.payload;
     switch (p.kind) {
       case 'keyDown':
-        if (tailPickerOpen) {
+        if (twinTailPickerOpen) {
           if (!p.repeat) {
             const spec = resolveKeyByVk(p.vk, settings.keyboardLayout);
             if (spec) {
-              toggleTailKeyId(spec.id);
+              toggleTwinTailKeyId(spec.id);
             }
           }
           break;
@@ -1073,7 +1010,7 @@ async function bootstrap(): Promise<void> {
         else engine.onKeyDown(p.vk, p.repeat);
         break;
       case 'keyUp':
-        if (active3d || tailPickerOpen) engine3d?.onKeyUp(p.vk);
+        if (active3d || twinTailPickerOpen) engine3d?.onKeyUp(p.vk);
         if (!active3d) {
           engine.onKeyUp(p.vk);
         }
@@ -1131,10 +1068,10 @@ async function bootstrap(): Promise<void> {
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
     const c = ev.payload;
     altOverride = Boolean(c.altOverride);
-    if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overCat);
-    else engine.onWindowCursor(c.relX, c.relY, c.overCat);
+    if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overFufu);
+    else engine.onWindowCursor(c.relX, c.relY, c.overFufu);
     const interactive = !settings.clickThroughLocked || altOverride;
-    const petHover = c.overCat && interactive;
+    const petHover = c.overFufu && interactive;
     if (petHover !== lastPetHover) {
       lastPetHover = petHover;
       canvas.classList.toggle('pet-hover', petHover);
@@ -1143,28 +1080,28 @@ async function bootstrap(): Promise<void> {
   });
 
   canvas.addEventListener('mousemove', (e) => {
-    if (!tailPickerOpen) return;
+    if (!twinTailPickerOpen) return;
     const hit = engine.hitTestKeyAtClientPoint(e.clientX, e.clientY);
-    engine.setTailPickerHover(hit ? hit.id : null);
-    canvas.classList.toggle('tail-key-hover', Boolean(hit));
+    engine.setTwinTailPickerHover(hit ? hit.id : null);
+    canvas.classList.toggle('twin-tail-key-hover', Boolean(hit));
   });
 
   canvas.addEventListener('mouseleave', () => {
-    if (!tailPickerOpen) return;
-    engine.setTailPickerHover(null);
-    canvas.classList.remove('tail-key-hover');
+    if (!twinTailPickerOpen) return;
+    engine.setTwinTailPickerHover(null);
+    canvas.classList.remove('twin-tail-key-hover');
   });
 
-  // Left-click keycap toggle in tail-picker mode, OR drag to reposition transparent window (both 2D & 3D canvases!)
+  // Left-click keycap toggle in twin-tail-picker mode, OR drag to reposition transparent window (both 2D & 3D canvases!)
   const handleCanvasMouseDown = async (e: MouseEvent) => {
     if (e.button === 0) {
       closeContextMenu();
-      if (tailPickerOpen) {
+      if (twinTailPickerOpen) {
         const hit = engine.hitTestKeyAtClientPoint(e.clientX, e.clientY);
         if (hit) {
           e.preventDefault();
           e.stopPropagation();
-          toggleTailKeyId(hit.id);
+          toggleTwinTailKeyId(hit.id);
           return;
         }
       }
@@ -1193,9 +1130,9 @@ async function bootstrap(): Promise<void> {
   // Right-click opens sleek dark glass settings menu (both 2D & 3D canvases!)
   const handleCanvasContextMenu = (e: MouseEvent) => {
     e.preventDefault();
-    if (tailPickerSaving) return;
-    if (tailPickerOpen) {
-      closeTailPicker();
+    if (twinTailPickerSaving) return;
+    if (twinTailPickerOpen) {
+      closeTwinTailPicker();
     }
     if (settings.clickThroughLocked && !altOverride && !e.altKey) return;
     openContextMenu(e.clientX, e.clientY);
@@ -1205,7 +1142,7 @@ async function bootstrap(): Promise<void> {
 
   // Side menu window auto-closes on its own focus loss; do NOT close on main blur (clicking the menu blurs main!)
   window.addEventListener('keydown', (e) => {
-    if (tailPickerOpen) {
+    if (twinTailPickerOpen) {
       // Enter and Space can be selected without activating the focused toolbar button.
       e.preventDefault();
     } else if (e.key === 'Escape') {
@@ -1215,7 +1152,7 @@ async function bootstrap(): Promise<void> {
 
   menuEl.addEventListener('click', (e) => {
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-scale], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-tailmode], [data-fpscap], [data-lang]',
+      '[data-action], [data-scale], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-twin-tail-mode], [data-fpscap], [data-lang]',
     );
     if (!target) return;
 
@@ -1237,12 +1174,6 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    const renderModeAttr = target.dataset.rendermode;
-    if (renderModeAttr === '2d' || renderModeAttr === '3d') {
-      void applySettingsPatch({ renderMode: renderModeAttr });
-      return;
-    }
-
     const collarAttr = target.dataset.collar;
     if (
       collarAttr === 'none' ||
@@ -1257,33 +1188,27 @@ async function bootstrap(): Promise<void> {
 
     const kbLayoutAttr = target.dataset.kblayout;
     if (kbLayoutAttr === '65' || kbLayoutAttr === '108') {
+      if (target instanceof HTMLButtonElement && target.disabled) return;
       void applySettingsPatch({ keyboardLayout: kbLayoutAttr });
       closeContextMenu();
       return;
     }
 
     const kbOrientAttr = target.dataset.kborient;
-    if (kbOrientAttr === 'cat' || kbOrientAttr === 'viewer') {
+    if (kbOrientAttr === 'fufu' || kbOrientAttr === 'viewer') {
       void applySettingsPatch({ keyboardOrientation: kbOrientAttr });
       closeContextMenu();
       return;
     }
 
-    const tailModeAttr = target.dataset.tailmode;
+    const twinTailModeAttr = target.dataset.twinTailMode;
     if (
-      tailModeAttr === 'smart' ||
-      tailModeAttr === 'custom' ||
-      tailModeAttr === 'edge' ||
-      tailModeAttr === 'off'
+      twinTailModeAttr === 'smart' ||
+      twinTailModeAttr === 'custom' ||
+      twinTailModeAttr === 'edge' ||
+      twinTailModeAttr === 'off'
     ) {
-      void applySettingsPatch({ tailKeyMode: tailModeAttr });
-      return;
-    }
-
-    const breedAttr = target.dataset.breed;
-    if (breedAttr) {
-      void applySettingsPatch({ catBreed: breedAttr });
-      closeContextMenu();
+      void applySettingsPatch({ twinTailKeyMode: twinTailModeAttr });
       return;
     }
 
@@ -1314,20 +1239,14 @@ async function bootstrap(): Promise<void> {
       case 'toggle-autostart':
         void applySettingsPatch({ autostart: !settings.autostart });
         break;
-      case 'toggle-mcp':
-        void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });
-        break;
-      case 'copy-mcp':
-        void copyMcpConfig();
-        break;
       case 'desktop-shortcut':
         void createDesktopShortcut();
         break;
       case 'check-update':
         void triggerManualUpdateCheck();
         break;
-      case 'open-tail-picker':
-        void openTailPicker();
+      case 'open-twin-tail-picker':
+        void openTwinTailPicker();
         break;
       case 'reset-pos':
         void invoke('reset_position');
@@ -1374,9 +1293,9 @@ async function bootstrap(): Promise<void> {
             );
           }
         }
-        if (tailPickerBarEl && !tailPickerBarEl.classList.contains('hidden')) {
-          const toolbar = tailPickerBarEl.getBoundingClientRect();
-          const closeButton = btnTailCancelEl.getBoundingClientRect();
+        if (twinTailPickerBarEl && !twinTailPickerBarEl.classList.contains('hidden')) {
+          const toolbar = twinTailPickerBarEl.getBoundingClientRect();
+          const closeButton = btnTwinTailCancelEl.getBoundingClientRect();
           const pickerRegions = [
             { rect: toolbar, radius: 13 },
             { rect: closeButton, radius: closeButton.width / 2 },

@@ -3,8 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-fn default_cat_breed() -> String {
-    "black".to_string()
+fn default_fufu_breed() -> String {
+    "miku-fufu".to_string()
 }
 
 fn default_mcp_enabled() -> bool {
@@ -31,15 +31,8 @@ fn default_obs_hide_pet() -> bool {
     false
 }
 
-pub fn default_render_mode() -> String {
-    "3d".to_string()
-}
-
-pub fn normalize_render_mode(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "2d" => "2d".to_string(),
-        _ => "3d".to_string(),
-    }
+fn default_render_mode() -> String {
+    "2d".to_string()
 }
 
 pub fn default_collar_color() -> String {
@@ -105,22 +98,22 @@ pub fn normalize_keyboard_layout(raw: &str) -> String {
 }
 
 pub fn default_keyboard_orientation() -> String {
-    "cat".to_string()
+    "fufu".to_string()
 }
 
 pub fn normalize_keyboard_orientation(raw: &str) -> String {
     if raw.trim() == "viewer" {
         "viewer".to_string()
     } else {
-        "cat".to_string()
+        "fufu".to_string()
     }
 }
 
-pub fn default_tail_key_mode() -> String {
+pub fn default_twin_tail_key_mode() -> String {
     "smart".to_string()
 }
 
-pub fn normalize_tail_key_mode(raw: &str) -> String {
+pub fn normalize_twin_tail_key_mode(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
         "custom" => "custom".to_string(),
         "edge" => "edge".to_string(),
@@ -129,7 +122,7 @@ pub fn normalize_tail_key_mode(raw: &str) -> String {
     }
 }
 
-pub fn default_tail_key_ids() -> Vec<String> {
+pub fn default_twin_tail_key_ids() -> Vec<String> {
     vec![
         "enter".to_string(),
         "space".to_string(),
@@ -138,7 +131,7 @@ pub fn default_tail_key_ids() -> Vec<String> {
     ]
 }
 
-pub fn normalize_tail_key_ids(raw: &[String]) -> Vec<String> {
+pub fn normalize_twin_tail_key_ids(raw: &[String]) -> Vec<String> {
     let mut out = Vec::with_capacity(raw.len().min(120));
     for item in raw {
         let clean: String = item
@@ -175,8 +168,8 @@ pub struct AppSettings {
     pub show_key_bubbles: bool,
     pub sound_enabled: bool,
     pub autostart: bool,
-    #[serde(default = "default_cat_breed")]
-    pub cat_breed: String,
+    #[serde(default = "default_fufu_breed", alias = "catBreed")]
+    pub fufu_breed: String,
     #[serde(default = "default_mcp_enabled")]
     pub mcp_enabled: bool,
     #[serde(default = "default_mcp_port")]
@@ -187,10 +180,10 @@ pub struct AppSettings {
     pub keyboard_orientation: String,
     #[serde(default = "default_privacy_password_guard")]
     pub privacy_password_guard: bool,
-    #[serde(default = "default_tail_key_mode")]
-    pub tail_key_mode: String,
-    #[serde(default = "default_tail_key_ids")]
-    pub tail_key_ids: Vec<String>,
+    #[serde(default = "default_twin_tail_key_mode", alias = "tailKeyMode")]
+    pub twin_tail_key_mode: String,
+    #[serde(default = "default_twin_tail_key_ids", alias = "tailKeyIds")]
+    pub twin_tail_key_ids: Vec<String>,
     #[serde(default = "default_obs_enabled")]
     pub obs_enabled: bool,
     #[serde(default = "default_obs_port")]
@@ -209,6 +202,14 @@ pub struct AppSettings {
     pub language: String,
 }
 
+impl AppSettings {
+    pub(crate) fn lock_appearance(&mut self) {
+        // TODO: Restore appearance selection when the Fufu 3D renderer is ready.
+        self.fufu_breed = default_fufu_breed();
+        self.render_mode = default_render_mode();
+    }
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -224,14 +225,14 @@ impl Default for AppSettings {
             show_key_bubbles: true,
             sound_enabled: true,
             autostart: false,
-            cat_breed: default_cat_breed(),
+            fufu_breed: default_fufu_breed(),
             mcp_enabled: default_mcp_enabled(),
             mcp_port: default_mcp_port(),
             keyboard_layout: default_keyboard_layout(),
             keyboard_orientation: default_keyboard_orientation(),
             privacy_password_guard: default_privacy_password_guard(),
-            tail_key_mode: default_tail_key_mode(),
-            tail_key_ids: default_tail_key_ids(),
+            twin_tail_key_mode: default_twin_tail_key_mode(),
+            twin_tail_key_ids: default_twin_tail_key_ids(),
             obs_enabled: default_obs_enabled(),
             obs_port: default_obs_port(),
             obs_hide_pet: default_obs_hide_pet(),
@@ -250,7 +251,7 @@ pub fn app_data_dir() -> PathBuf {
         let base = std::env::var("APPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("."));
-        base.join("kuro-cat-pet")
+        base.join("kuro-fufu-pet")
     }
     #[cfg(target_os = "macos")]
     {
@@ -259,14 +260,14 @@ pub fn app_data_dir() -> PathBuf {
             .unwrap_or_else(|_| PathBuf::from("."));
         home.join("Library")
             .join("Application Support")
-            .join("kuro-cat-pet")
+            .join("kuro-fufu-pet")
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         let home = std::env::var("HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("."));
-        home.join(".config").join("kuro-cat-pet")
+        home.join(".config").join("kuro-fufu-pet")
     }
 }
 
@@ -274,14 +275,32 @@ pub fn config_path() -> PathBuf {
     app_data_dir().join("settings.json")
 }
 
+pub(crate) fn read_data_file(name: &str, legacy_name: &str) -> std::io::Result<String> {
+    let directory = app_data_dir();
+    read_current_or_legacy(
+        &directory.join(name),
+        &directory.with_file_name("kuro-cat-pet").join(legacy_name),
+    )
+}
+
+fn read_current_or_legacy(
+    current: &std::path::Path,
+    legacy: &std::path::Path,
+) -> std::io::Result<String> {
+    match fs::read_to_string(current) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => fs::read_to_string(legacy),
+        result => result,
+    }
+}
+
 pub fn load_settings() -> AppSettings {
-    let path = config_path();
-    if let Ok(content) = fs::read_to_string(&path) {
+    if let Ok(content) = read_data_file("settings.json", "settings.json") {
         if let Ok(mut parsed) = serde_json::from_str::<AppSettings>(&content) {
             parsed.scale = parsed.scale.clamp(0.20, 1.50);
-            parsed.tail_key_mode = normalize_tail_key_mode(&parsed.tail_key_mode);
-            parsed.tail_key_ids = normalize_tail_key_ids(&parsed.tail_key_ids);
-            parsed.render_mode = normalize_render_mode(&parsed.render_mode);
+            parsed.keyboard_orientation = normalize_keyboard_orientation(&parsed.keyboard_orientation);
+            parsed.twin_tail_key_mode = normalize_twin_tail_key_mode(&parsed.twin_tail_key_mode);
+            parsed.twin_tail_key_ids = normalize_twin_tail_key_ids(&parsed.twin_tail_key_ids);
+            parsed.lock_appearance();
             parsed.collar_color = normalize_collar_color(&parsed.collar_color);
             parsed.headphone_mode = normalize_headphone_mode(&parsed.headphone_mode);
             parsed.fps_cap = normalize_fps_cap(parsed.fps_cap);
@@ -329,7 +348,8 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
     }
 
     let subkey = to_wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    let value_name = to_wide("KuroCat");
+    let value_name = to_wide("KuroFufu");
+    let previous_value_name = to_wide("KuroCat");
     let legacy_value_name = to_wide("KuroCatPet");
 
     unsafe {
@@ -347,6 +367,7 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
 
         // Clean up legacy autostart key so users upgrading from <=v4.2 never run two copies
         let _ = RegDeleteValueW(hkey, legacy_value_name.as_ptr());
+        let _ = RegDeleteValueW(hkey, previous_value_name.as_ptr());
 
         let result = if enabled {
             let exe = std::env::current_exe()
@@ -379,11 +400,18 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
     }
 }
 
+#[cfg(not(windows))]
+fn remove_legacy_fork_autostart(path: PathBuf) {
+    if fs::read_to_string(&path).is_ok_and(|entry| entry.contains("KuroFufu")) {
+        let _ = fs::remove_file(path);
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
     let home = std::env::var("HOME").map_err(|e| e.to_string())?;
     let agents_dir = PathBuf::from(home).join("Library").join("LaunchAgents");
-    let plist_path = agents_dir.join("com.kurocat.pet.plist");
+    let plist_path = agents_dir.join("com.kurofufu.pet.plist");
 
     if enabled {
         fs::create_dir_all(&agents_dir).map_err(|e| e.to_string())?;
@@ -397,7 +425,7 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.kurocat.pet</string>
+    <string>com.kurofufu.pet</string>
     <key>ProgramArguments</key>
     <array>
         <string>{}</string>
@@ -409,13 +437,12 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
 "#,
             exe
         );
-        fs::write(plist_path, plist).map_err(|e| e.to_string())
-    } else {
-        if plist_path.exists() {
-            let _ = fs::remove_file(plist_path);
-        }
-        Ok(())
+        fs::write(plist_path, plist).map_err(|e| e.to_string())?;
+    } else if plist_path.exists() {
+        let _ = fs::remove_file(plist_path);
     }
+    remove_legacy_fork_autostart(agents_dir.join("com.kurocat.pet.plist"));
+    Ok(())
 }
 
 #[cfg(all(not(windows), not(target_os = "macos")))]
@@ -429,7 +456,7 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
             PathBuf::from(home).join(".config")
         });
     let autostart_dir = config_root.join("autostart");
-    let desktop_path = autostart_dir.join("kurocat.desktop");
+    let desktop_path = autostart_dir.join("kurofufu.desktop");
 
     if enabled {
         fs::create_dir_all(&autostart_dir).map_err(|e| e.to_string())?;
@@ -440,21 +467,20 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
         let entry = format!(
             "[Desktop Entry]\n\
              Type=Application\n\
-             Name=KuroCat\n\
-             Comment=Minimalist desktop cat typing & mouse companion\n\
+             Name=KuroFufu\n\
+             Comment=Minimalist desktop fufu typing & mouse companion\n\
              Exec=\"{exe}\"\n\
-             Icon=KuroCat\n\
+             Icon=KuroFufu\n\
              Terminal=false\n\
              X-GNOME-Autostart-enabled=true\n",
             exe = exe.replace('"', "\\\"")
         );
-        fs::write(desktop_path, entry).map_err(|e| e.to_string())
-    } else {
-        if desktop_path.exists() {
-            let _ = fs::remove_file(desktop_path);
-        }
-        Ok(())
+        fs::write(desktop_path, entry).map_err(|e| e.to_string())?;
+    } else if desktop_path.exists() {
+        let _ = fs::remove_file(desktop_path);
     }
+    remove_legacy_fork_autostart(autostart_dir.join("kurocat.desktop"));
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -473,13 +499,13 @@ pub fn create_desktop_shortcut() -> Result<String, String> {
 
     let script = format!(
         "$desktop = [Environment]::GetFolderPath('Desktop'); \
-         $lnk = Join-Path $desktop 'KuroCat.lnk'; \
+         $lnk = Join-Path $desktop 'KuroFufu.lnk'; \
          $ws = New-Object -ComObject WScript.Shell; \
          $s = $ws.CreateShortcut($lnk); \
          $s.TargetPath = '{exe}'; \
          $s.WorkingDirectory = '{wd}'; \
          $s.IconLocation = '{exe},0'; \
-         $s.Description = 'KuroCat Desktop Companion'; \
+         $s.Description = 'KuroFufu Desktop Companion'; \
          $s.Save(); \
          Write-Output $lnk",
         exe = exe_str,
@@ -515,16 +541,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tail_key_mode_normalizes_safely() {
-        assert_eq!(normalize_tail_key_mode("smart"), "smart");
-        assert_eq!(normalize_tail_key_mode(" CUSTOM "), "custom");
-        assert_eq!(normalize_tail_key_mode("edge"), "edge");
-        assert_eq!(normalize_tail_key_mode("OFF"), "off");
-        assert_eq!(normalize_tail_key_mode("invalid"), "smart");
+    fn twin_tail_key_mode_normalizes_safely() {
+        assert_eq!(normalize_twin_tail_key_mode("smart"), "smart");
+        assert_eq!(normalize_twin_tail_key_mode(" CUSTOM "), "custom");
+        assert_eq!(normalize_twin_tail_key_mode("edge"), "edge");
+        assert_eq!(normalize_twin_tail_key_mode("OFF"), "off");
+        assert_eq!(normalize_twin_tail_key_mode("invalid"), "smart");
     }
 
     #[test]
-    fn tail_key_ids_dedupes_and_sanitizes() {
+    fn twin_tail_key_ids_dedupes_and_sanitizes() {
         let raw = vec![
             "Enter".to_string(),
             " enter ".to_string(),
@@ -533,7 +559,7 @@ mod tests {
             "".to_string(),
         ];
         assert_eq!(
-            normalize_tail_key_ids(&raw),
+            normalize_twin_tail_key_ids(&raw),
             vec!["enter".to_string(), "np_0".to_string(), "badkey".to_string()]
         );
     }
@@ -548,10 +574,62 @@ mod tests {
             "clickThroughLocked": false,
             "showKeyBubbles": true,
             "soundEnabled": true,
-            "autostart": false
+            "autostart": false,
+            "catBreed": "ragdoll",
+            "keyboardOrientation": "cat"
         }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
-        assert_eq!(parsed.tail_key_mode, "smart");
-        assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
+        assert_eq!(parsed.twin_tail_key_mode, "smart");
+        assert_eq!(parsed.twin_tail_key_ids, default_twin_tail_key_ids());
+        assert_eq!(parsed.fufu_breed, "ragdoll");
+        assert_eq!(
+            normalize_keyboard_orientation(&parsed.keyboard_orientation),
+            "fufu"
+        );
+        let canonical = serde_json::to_value(parsed).unwrap();
+        assert_eq!(canonical["fufuBreed"], "ragdoll");
+        assert!(canonical.get("catBreed").is_none());
+    }
+
+    #[test]
+    fn legacy_tail_key_names_load_and_save_as_twin_tail_keys() {
+        let mut json = serde_json::to_value(AppSettings::default()).unwrap();
+        let fields = json.as_object_mut().unwrap();
+        fields.remove("twinTailKeyMode");
+        fields.remove("twinTailKeyIds");
+        fields.insert("tailKeyMode".into(), serde_json::json!("custom"));
+        fields.insert("tailKeyIds".into(), serde_json::json!(["enter", "np_0"]));
+        let settings: AppSettings = serde_json::from_value(json).unwrap();
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["twinTailKeyMode"], "custom");
+        assert_eq!(saved["twinTailKeyIds"], serde_json::json!(["enter", "np_0"]));
+        assert!(saved.get("tailKeyMode").is_none());
+        assert!(saved.get("tailKeyIds").is_none());
+    }
+
+    #[test]
+    fn renamed_storage_reads_legacy_until_new_file_exists() {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let test_dir = std::env::temp_dir().join(format!("kurofufu-storage-{timestamp}"));
+        fs::create_dir_all(&test_dir).unwrap();
+        let legacy = test_dir.join("cats.json");
+        let current = test_dir.join("fufus.json");
+        fs::write(&legacy, "old skins").unwrap();
+        assert_eq!(
+            read_current_or_legacy(&current, &legacy).unwrap(),
+            "old skins"
+        );
+        fs::write(&current, "new skins").unwrap();
+        assert_eq!(
+            read_current_or_legacy(&current, &legacy).unwrap(),
+            "new skins"
+        );
+        assert_eq!(fs::read_to_string(&legacy).unwrap(), "old skins");
+        fs::remove_file(legacy).unwrap();
+        fs::remove_file(current).unwrap();
+        fs::remove_dir(test_dir).unwrap();
     }
 }

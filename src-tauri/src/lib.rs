@@ -1,6 +1,6 @@
 #![recursion_limit = "256"]
 
-mod cats;
+mod fufus;
 mod config;
 mod game_detect;
 mod i18n;
@@ -20,10 +20,10 @@ mod windows_display;
 #[cfg(windows)]
 const WIN7_OFFSCREEN_PARK_POS: i32 = -16000;
 
-use cats::{all_cats, cat_exists, cats_path, sanitize_cat_id, CatSkinConfig};
+use fufus::{all_fufus, fufus_path, FufuSkinConfig};
 use config::{
     config_path, load_settings, normalize_keyboard_layout, normalize_keyboard_orientation,
-    normalize_tail_key_ids, normalize_tail_key_mode, save_settings, set_windows_autostart,
+    normalize_twin_tail_key_ids, normalize_twin_tail_key_mode, save_settings, set_windows_autostart,
     try_save_settings, AppSettings,
 };
 use serde::{Deserialize, Serialize};
@@ -69,8 +69,8 @@ pub fn window_dimensions(layout: &str, scale: f64) -> (f64, f64) {
 }
 
 /// Clamps a dragged pet window's top-left physical position against the virtual desktop bounds
-/// while explicitly allowing the transparent headspace above the cat's ears (~17% of window height)
-/// to slide above the screen top edge (`y < v_top`), so the cat itself can reach the very top bezel
+/// while explicitly allowing the transparent headspace above the fufu's ears (~17% of window height)
+/// to slide above the screen top edge (`y < v_top`), so the fufu itself can reach the very top bezel
 /// without ever getting lost off-screen.
 fn clamp_pet_drag_position(
     x: i32,
@@ -85,7 +85,7 @@ fn clamp_pet_drag_position(
     let v_right = v_left + v_width.max(320);
     let v_bottom = v_top + v_height.max(240);
 
-    // Transparent visual padding around the cat/keyboard inside the window:
+    // Transparent visual padding around the fufu/keyboard inside the window:
     // ~17% empty air above the ears/headset, ~10% side margins, ~8% below keyboard.
     let top_headroom = ((win_h as f64) * 0.17).round() as i32;
     let side_margin = ((win_w as f64) * 0.10).round() as i32;
@@ -212,6 +212,7 @@ pub fn set_pet_visible(app: &AppHandle, visible: bool) {
             win7_layered::reassert_topmost();
         }
         let _ = app.emit("kuro-win7-visibility", visible);
+        tray::sync_visibility_checkmark(visible);
         return;
     }
 
@@ -224,6 +225,9 @@ pub fn set_pet_visible(app: &AppHandle, visible: bool) {
             }
         } else {
             let _ = win.hide();
+        }
+        if let Ok(visible) = win.is_visible() {
+            tray::sync_visibility_checkmark(visible);
         }
     }
 }
@@ -256,7 +260,7 @@ pub fn run_mcp_stdio() {
 pub struct AppState {
     pub settings: Arc<Mutex<AppSettings>>,
     pub menu_open: Arc<AtomicBool>,
-    tail_picker_bounds: Arc<Mutex<Option<TailPickerBounds>>>,
+    twin_tail_picker_bounds: Arc<Mutex<Option<TwinTailPickerBounds>>>,
     pub menu_creating: Arc<AtomicBool>,
     pub menu_close_gen: Arc<AtomicU64>,
     pub menu_opened_at: Arc<Mutex<Instant>>,
@@ -297,9 +301,8 @@ fn schedule_side_menu_idle_destroy(app: AppHandle) {
 }
 
 #[tauri::command]
-fn get_resolved_locale(state: State<'_, AppState>) -> String {
-    let lang = state.settings.lock().unwrap().language.clone();
-    i18n::effective_locale(&lang).to_string()
+fn get_system_locale() -> String {
+    i18n::detect_system_locale().to_string()
 }
 
 #[tauri::command]
@@ -338,13 +341,13 @@ struct WindowCursorInfo {
     rel_x: f64,
     rel_y: f64,
     inside_window: bool,
-    over_cat: bool,
+    over_fufu: bool,
     alt_override: bool,
 }
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct TailPickerBounds {
+struct TwinTailPickerBounds {
     toolbar: [f64; 4],
     keyboard: [f64; 4],
     close_button: [f64; 4],
@@ -356,8 +359,8 @@ fn get_settings(state: State<'_, AppState>) -> AppSettings {
 }
 
 #[tauri::command]
-fn get_cats() -> Vec<CatSkinConfig> {
-    all_cats()
+fn get_fufus() -> Vec<FufuSkinConfig> {
+    all_fufus()
 }
 
 #[tauri::command]
@@ -366,32 +369,9 @@ fn get_game_active() -> bool {
 }
 
 #[tauri::command]
-fn get_mcp_config(state: State<'_, AppState>) -> String {
-    let port = state.settings.lock().unwrap().mcp_port;
-    let exe = std::env::current_exe()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| "KuroCat.exe".to_string());
-    serde_json::to_string_pretty(&serde_json::json!({
-        "mcpServers": {
-            "kurocat": {
-                "command": exe,
-                "args": ["--mcp"],
-                "url": format!("http://127.0.0.1:{}/mcp", port)
-            }
-        }
-    }))
-    .unwrap_or_default()
-}
-
-#[tauri::command]
 fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSettings) -> AppSettings {
     patch.scale = patch.scale.clamp(0.20, 1.50);
-    let clean_breed = sanitize_cat_id(&patch.cat_breed);
-    patch.cat_breed = if cat_exists(&clean_breed) {
-        clean_breed
-    } else {
-        "black".to_string()
-    };
+    patch.lock_appearance();
     if patch.mcp_port == 0 {
         patch.mcp_port = 27420;
     }
@@ -403,22 +383,20 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
     }
     patch.keyboard_layout = normalize_keyboard_layout(&patch.keyboard_layout);
     patch.keyboard_orientation = normalize_keyboard_orientation(&patch.keyboard_orientation);
-    patch.tail_key_mode = normalize_tail_key_mode(&patch.tail_key_mode);
-    patch.tail_key_ids = normalize_tail_key_ids(&patch.tail_key_ids);
-    patch.render_mode = config::normalize_render_mode(&patch.render_mode);
+    patch.twin_tail_key_mode = normalize_twin_tail_key_mode(&patch.twin_tail_key_mode);
+    patch.twin_tail_key_ids = normalize_twin_tail_key_ids(&patch.twin_tail_key_ids);
     patch.collar_color = config::normalize_collar_color(&patch.collar_color);
     patch.headphone_mode = config::normalize_headphone_mode(&patch.headphone_mode);
     patch.fps_cap = config::normalize_fps_cap(patch.fps_cap);
     patch.language = config::normalize_language(&patch.language);
 
-    let (prev_autostart, prev_scale, prev_layout, prev_obs_hide, prev_language) = {
+    let (prev_autostart, prev_scale, prev_layout, prev_obs_hide) = {
         let s = state.settings.lock().unwrap();
         (
             s.autostart,
             s.scale,
             s.keyboard_layout.clone(),
             s.obs_enabled && s.obs_hide_pet,
-            s.language.clone(),
         )
     };
     if patch.autostart != prev_autostart {
@@ -469,9 +447,6 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
         save_settings(&s);
     }
     let _ = app.emit("kuro-settings", patch.clone());
-    if patch.language != prev_language {
-        tray::refresh_tray_language(&app);
-    }
     if size_changed {
         reposition_context_menu_if_open(&app);
     }
@@ -481,8 +456,8 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
 const SIDE_MENU_LOGICAL_W: f64 = 276.0;
 
 /// Computes a non-overlapping physical position `(mx, my)` for the floating menu popover
-/// beside the cat window: prefers LEFT (since the cat defaults to bottom-right), then RIGHT,
-/// then ABOVE, never covering the cat when screen space allows.
+/// beside the fufu window: prefers LEFT (since the fufu defaults to bottom-right), then RIGHT,
+/// then ABOVE, never covering the fufu when screen space allows.
 fn compute_side_menu_pos(
     pet_rect: (i32, i32, i32, i32),
     work_area: (i32, i32, i32, i32),
@@ -513,7 +488,7 @@ fn compute_side_menu_pos(
         return (mx.clamp(min_x, max_x), my);
     }
 
-    // Tight horizontal screen fallback: try placing directly above the cat
+    // Tight horizontal screen fallback: try placing directly above the fufu
     let space_above = (py - gap) - min_y;
     if space_above >= mh {
         let mx = (px + (pw - mw) / 2).clamp(min_x, max_x);
@@ -654,7 +629,7 @@ async fn open_context_menu(app: AppHandle) -> Result<(), String> {
                 "menu",
                 tauri::WebviewUrl::App("menu.html".into()),
             )
-            .title("KuroCat Menu")
+            .title("KuroFufu Menu")
             .inner_size(lw, lh)
             .decorations(false)
             .resizable(false)
@@ -671,7 +646,7 @@ async fn open_context_menu(app: AppHandle) -> Result<(), String> {
             {
                 Ok(w) => w,
                 Err(err) => {
-                    eprintln!("[kurocat] open_context_menu: failed to build menu window: {err}");
+                    eprintln!("[kurofufu] open_context_menu: failed to build menu window: {err}");
                     return Err(err.to_string());
                 }
             };
@@ -735,10 +710,10 @@ fn close_context_menu(app: AppHandle) {
 }
 
 #[tauri::command]
-fn open_tail_picker_from_menu(app: AppHandle) {
+fn open_twin_tail_picker_from_menu(app: AppHandle) {
     close_context_menu(app.clone());
     set_pet_visible(&app, true);
-    let _ = app.emit("kuro-open-tail-picker", ());
+    let _ = app.emit("kuro-open-twin-tail-picker", ());
 }
 
 #[tauri::command]
@@ -759,12 +734,12 @@ fn set_menu_open(state: State<'_, AppState>, open: bool) {
 }
 
 #[tauri::command]
-fn set_tail_picker_bounds(state: State<'_, AppState>, bounds: Option<TailPickerBounds>) {
-    *state.tail_picker_bounds.lock().unwrap() = bounds;
+fn set_twin_tail_picker_bounds(state: State<'_, AppState>, bounds: Option<TwinTailPickerBounds>) {
+    *state.twin_tail_picker_bounds.lock().unwrap() = bounds;
 }
 
 #[tauri::command]
-fn save_tail_picker_selection(
+fn save_twin_tail_picker_selection(
     app: AppHandle,
     state: State<'_, AppState>,
     key_ids: Vec<String>,
@@ -772,8 +747,8 @@ fn save_tail_picker_selection(
     let updated = {
         let mut settings = state.settings.lock().unwrap();
         let mut updated = settings.clone();
-        updated.tail_key_mode = "custom".to_string();
-        updated.tail_key_ids = normalize_tail_key_ids(&key_ids);
+        updated.twin_tail_key_mode = "custom".to_string();
+        updated.twin_tail_key_ids = normalize_twin_tail_key_ids(&key_ids);
         try_save_settings(&updated).map_err(|error| format!("保存自定义尾巴按键失败: {error}"))?;
         *settings = updated.clone();
         updated
@@ -789,8 +764,8 @@ fn set_dragging(state: State<'_, AppState>, dragging: bool) {
 
 /// Native 120Hz unclamped pointer drag on Windows:
 /// Bypasses Windows' `WM_NCLBUTTONDOWN(HTCAPTION)` titlebar drag loop so Aero Snap never fights
-/// the user and the transparent headspace above the cat's ears can smoothly slide above `y = 0`,
-/// allowing the cat itself to reach the very top edge of any monitor cleanly.
+/// the user and the transparent headspace above the fufu's ears can smoothly slide above `y = 0`,
+/// allowing the fufu itself to reach the very top edge of any monitor cleanly.
 /// Returns `true` when handled natively (Windows); `false` on other platforms so the frontend
 /// falls back to Tauri's `startDragging()`.
 #[tauri::command]
@@ -948,7 +923,7 @@ async fn install_update(app: AppHandle, info: updater::UpdateInfo) -> Result<(),
 
 #[tauri::command]
 fn open_release_page(url: String) {
-    updater::open_url_in_browser(&url);
+    updater::open_url_in_browser(updater::release_page(&url));
 }
 
 #[tauri::command]
@@ -1028,25 +1003,8 @@ fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
-pub fn apply_breed_and_save(app: &AppHandle, breed: &str) {
-    let clean = sanitize_cat_id(breed);
-    let normalized = if cat_exists(&clean) {
-        clean
-    } else {
-        "black".to_string()
-    };
-    let state = app.state::<AppState>();
-    let updated = {
-        let mut s = state.settings.lock().unwrap();
-        s.cat_breed = normalized;
-        save_settings(&s);
-        s.clone()
-    };
-    let _ = app.emit("kuro-settings", updated);
-}
-
 pub fn reload_and_emit_all(app: &AppHandle) {
-    let cats = all_cats();
+    let fufus = all_fufus();
     let state = app.state::<AppState>();
 
     let (disk_settings, size_changed, top_changed, display_changed) = {
@@ -1095,7 +1053,7 @@ pub fn reload_and_emit_all(app: &AppHandle) {
         }
     }
 
-    let _ = app.emit("kuro-cats", cats);
+    let _ = app.emit("kuro-fufus", fufus);
     let _ = app.emit("kuro-settings", disk_settings);
 }
 
@@ -1105,17 +1063,17 @@ fn file_mtime(path: &std::path::Path) -> Option<SystemTime> {
 
 fn start_storage_watcher(app: AppHandle) {
     std::thread::spawn(move || {
-        let c_path = cats_path();
+        let c_path = fufus_path();
         let s_path = config_path();
-        let mut last_cats_m = file_mtime(&c_path);
+        let mut last_fufus_m = file_mtime(&c_path);
         let mut last_settings_m = file_mtime(&s_path);
 
         loop {
             std::thread::sleep(Duration::from_millis(400));
             let cur_c = file_mtime(&c_path);
             let cur_s = file_mtime(&s_path);
-            if cur_c != last_cats_m || cur_s != last_settings_m {
-                last_cats_m = cur_c;
+            if cur_c != last_fufus_m || cur_s != last_settings_m {
+                last_fufus_m = cur_c;
                 last_settings_m = cur_s;
                 reload_and_emit_all(&app);
             }
@@ -1175,12 +1133,12 @@ pub fn apply_keyboard_orientation_and_save(app: &AppHandle, orientation: &str) {
     let _ = app.emit("kuro-settings", updated);
 }
 
-pub fn apply_tail_key_mode_and_save(app: &AppHandle, mode: &str) {
-    let normalized = normalize_tail_key_mode(mode);
+pub fn apply_twin_tail_key_mode_and_save(app: &AppHandle, mode: &str) {
+    let normalized = normalize_twin_tail_key_mode(mode);
     let state = app.state::<AppState>();
     let updated = {
         let mut s = state.settings.lock().unwrap();
-        s.tail_key_mode = normalized;
+        s.twin_tail_key_mode = normalized;
         save_settings(&s);
         s.clone()
     };
@@ -1645,11 +1603,11 @@ fn win_wait_for_previous_pid_if_requested() {
 }
 
 fn is_over_interactive_silhouette(rx: f64, ry: f64, is_108: bool) -> (bool, bool) {
-    // Cat body/head oval centered around (0.48, 0.49) for 65% or (0.51, 0.48) for 108-key
-    let (cat_cx, cat_rx) = if is_108 { (0.51, 0.21) } else { (0.48, 0.25) };
-    let dx_cat = (rx - cat_cx) / cat_rx;
-    let dy_cat = (ry - 0.49) / 0.27;
-    let over_cat = (dx_cat * dx_cat + dy_cat * dy_cat) <= 1.0;
+    // Fufu body/head oval centered around (0.48, 0.49) for 65% or (0.51, 0.48) for 108-key
+    let (fufu_cx, fufu_rx) = if is_108 { (0.51, 0.21) } else { (0.48, 0.25) };
+    let dx_fufu = (rx - fufu_cx) / fufu_rx;
+    let dy_fufu = (ry - 0.49) / 0.27;
+    let over_fufu = (dx_fufu * dx_fufu + dy_fufu * dy_fufu) <= 1.0;
 
     // Keyboard & mouse lower area
     let over_desk = if is_108 {
@@ -1658,11 +1616,11 @@ fn is_over_interactive_silhouette(rx: f64, ry: f64, is_108: bool) -> (bool, bool
         rx >= 0.06 && rx <= 0.92 && ry >= 0.65 && ry <= 0.91
     };
 
-    (over_cat || over_desk, over_cat)
+    (over_fufu || over_desk, over_fufu)
 }
 
-fn tail_picker_captures_cursor(
-    bounds: Option<TailPickerBounds>,
+fn twin_tail_picker_captures_cursor(
+    bounds: Option<TwinTailPickerBounds>,
     rx: f64,
     ry: f64,
     allow_keyboard: bool,
@@ -1689,30 +1647,30 @@ fn tail_picker_captures_cursor(
 }
 
 #[cfg(test)]
-mod tail_picker_hit_tests {
-    use super::{tail_picker_captures_cursor, TailPickerBounds};
+mod twin_tail_picker_hit_tests {
+    use super::{twin_tail_picker_captures_cursor, TwinTailPickerBounds};
 
     #[test]
     fn captures_picker_controls_and_keyboard_only_while_open() {
-        let bounds = Some(TailPickerBounds {
+        let bounds = Some(TwinTailPickerBounds {
             toolbar: [0.05, 0.02, 0.95, 0.16],
             keyboard: [0.13, 0.65, 0.95, 0.91],
             close_button: [0.96, 0.08, 0.995, 0.16],
         });
-        assert!(tail_picker_captures_cursor(bounds, 0.87, 0.05, false));
-        assert!(tail_picker_captures_cursor(bounds, 0.5, 0.8, true));
-        assert!(tail_picker_captures_cursor(bounds, 0.9775, 0.12, true));
-        assert!(tail_picker_captures_cursor(bounds, 0.9775, 0.12, false));
-        assert!(tail_picker_captures_cursor(bounds, 0.9775, 0.152, false));
-        assert!(!tail_picker_captures_cursor(bounds, 0.961, 0.081, true));
-        assert!(!tail_picker_captures_cursor(bounds, 0.955, 0.12, true));
-        assert!(!tail_picker_captures_cursor(bounds, 0.5, 0.8, false));
-        assert!(!tail_picker_captures_cursor(bounds, 0.99, 0.05, true));
-        assert!(!tail_picker_captures_cursor(bounds, 0.10, 0.89, true));
-        assert!(!tail_picker_captures_cursor(bounds, 0.5, 0.45, true));
-        assert!(!tail_picker_captures_cursor(None, 0.87, 0.05, false));
-        assert!(!tail_picker_captures_cursor(None, 0.5, 0.8, true));
-        assert!(!tail_picker_captures_cursor(None, 0.9775, 0.12, false));
+        assert!(twin_tail_picker_captures_cursor(bounds, 0.87, 0.05, false));
+        assert!(twin_tail_picker_captures_cursor(bounds, 0.5, 0.8, true));
+        assert!(twin_tail_picker_captures_cursor(bounds, 0.9775, 0.12, true));
+        assert!(twin_tail_picker_captures_cursor(bounds, 0.9775, 0.12, false));
+        assert!(twin_tail_picker_captures_cursor(bounds, 0.9775, 0.152, false));
+        assert!(!twin_tail_picker_captures_cursor(bounds, 0.961, 0.081, true));
+        assert!(!twin_tail_picker_captures_cursor(bounds, 0.955, 0.12, true));
+        assert!(!twin_tail_picker_captures_cursor(bounds, 0.5, 0.8, false));
+        assert!(!twin_tail_picker_captures_cursor(bounds, 0.99, 0.05, true));
+        assert!(!twin_tail_picker_captures_cursor(bounds, 0.10, 0.89, true));
+        assert!(!twin_tail_picker_captures_cursor(bounds, 0.5, 0.45, true));
+        assert!(!twin_tail_picker_captures_cursor(None, 0.87, 0.05, false));
+        assert!(!twin_tail_picker_captures_cursor(None, 0.5, 0.8, true));
+        assert!(!twin_tail_picker_captures_cursor(None, 0.9775, 0.12, false));
     }
 }
 
@@ -1730,11 +1688,11 @@ fn start_hit_test_loop(
     update_banner_open: Arc<AtomicBool>,
     paused_guard: Arc<AtomicBool>,
 ) {
-    let tail_picker_bounds = app.state::<AppState>().tail_picker_bounds.clone();
+    let twin_tail_picker_bounds = app.state::<AppState>().twin_tail_picker_bounds.clone();
     std::thread::spawn(move || {
         let mut last_ignore: Option<bool> = None;
         let mut last_cursor: (i32, i32) = (i32::MIN, i32::MIN);
-        let mut last_over_cat = false;
+        let mut last_over_fufu = false;
         let mut last_inside_pet = false;
         let mut last_alt_override = false;
         let mut last_effective_locked = false;
@@ -1822,7 +1780,7 @@ fn start_hit_test_loop(
             let layout_str = if is_108 { "108" } else { "65" };
 
             let is_menu = menu_open.load(Ordering::Relaxed);
-            let picker_bounds = *tail_picker_bounds.lock().unwrap();
+            let picker_bounds = *twin_tail_picker_bounds.lock().unwrap();
             let is_drag = dragging.load(Ordering::Relaxed);
             let is_banner = update_banner_open.load(Ordering::Relaxed);
 
@@ -1934,26 +1892,26 @@ fn start_hit_test_loop(
             let pet_ry = (ry - pet_y0) / pet_h_frac;
             let inside_pet = pet_rx >= 0.0 && pet_rx <= 1.0 && pet_ry >= 0.0 && pet_ry <= 1.0;
 
-            let (over_interactive, raw_over_cat) = if inside_pet {
+            let (over_interactive, raw_over_fufu) = if inside_pet {
                 is_over_interactive_silhouette(pet_rx, pet_ry, is_108)
             } else {
                 (false, false)
             };
             // While click-through is locked (and Alt is not held), suppress petting hover so users
-            // aren't misled by squinting eyes when the cat is intentionally click-through.
-            let over_cat = if effective_locked { false } else { raw_over_cat };
+            // aren't misled by squinting eyes when the fufu is intentionally click-through.
+            let over_fufu = if effective_locked { false } else { raw_over_fufu };
 
             #[cfg(windows)]
             if is_win7_ulw {
-                win7_layered::set_over_cat(over_cat);
+                win7_layered::set_over_fufu(over_fufu);
             }
 
             let over_banner = is_banner && inside && ry <= banner_hit_ry_limit(win_log_h);
             // The picker lives inside the pet window, unlike the separate side menu.
-            let over_tail_picker =
-                inside && tail_picker_captures_cursor(picker_bounds, rx, ry, !is_win7_ulw);
+            let over_twin_tail_picker =
+                inside && twin_tail_picker_captures_cursor(picker_bounds, rx, ry, !is_win7_ulw);
 
-            let should_ignore = if is_drag || over_banner || over_tail_picker {
+            let should_ignore = if is_drag || over_banner || over_twin_tail_picker {
                 false
             } else if effective_locked {
                 true
@@ -2008,7 +1966,7 @@ fn start_hit_test_loop(
                 }
             }
 
-            let state_changed = over_cat != last_over_cat
+            let state_changed = over_fufu != last_over_fufu
                 || inside_pet != last_inside_pet
                 || alt_override != last_alt_override
                 || effective_locked != last_effective_locked;
@@ -2026,7 +1984,7 @@ fn start_hit_test_loop(
 
             if state_changed || (cursor_moved && last_cursor_emit.elapsed() >= min_emit_gap) {
                 last_cursor = (cx, cy);
-                last_over_cat = over_cat;
+                last_over_fufu = over_fufu;
                 last_inside_pet = inside_pet;
                 last_alt_override = alt_override;
                 last_effective_locked = effective_locked;
@@ -2037,7 +1995,7 @@ fn start_hit_test_loop(
                         rel_x: pet_rx,
                         rel_y: pet_ry,
                         inside_window: inside_pet,
-                        over_cat,
+                        over_fufu,
                         alt_override,
                     },
                 );
@@ -2061,7 +2019,7 @@ fn win_needs_win7_ulw() -> bool {
     use std::sync::OnceLock;
     static NEEDS_ULW: OnceLock<bool> = OnceLock::new();
     *NEEDS_ULW.get_or_init(|| {
-        for var in ["KUROCAT_WIN7_ULW", "KUROCAT_WIN7_MASK"] {
+        for var in ["KUROFUFU_WIN7_ULW", "KUROFUFU_WIN7_MASK"] {
             if let Ok(v) = std::env::var(var) {
                 let t = v.trim();
                 if t == "1" || t.eq_ignore_ascii_case("true") {
@@ -2266,7 +2224,7 @@ fn win_configure_local_webview2_runtime() {
     {
         let udf = std::env::var_os("LOCALAPPDATA")
             .map(std::path::PathBuf::from)
-            .map(|base| base.join("KuroCat").join("EBWebView-Win7"))
+            .map(|base| base.join("KuroFufu").join("EBWebView-Win7"))
             .unwrap_or_else(|| dir.join("WebView2Data"));
         let _ = std::fs::create_dir_all(&udf);
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &udf);
@@ -2307,7 +2265,7 @@ fn linux_configure_display_env() {
     if std::env::var_os("WAYLAND_DISPLAY").is_some()
         && std::env::var_os("DISPLAY").map(|v| !v.is_empty()).unwrap_or(false)
         && std::env::var_os("GDK_BACKEND").is_none()
-        && std::env::var_os("KUROCAT_WAYLAND").is_none()
+        && std::env::var_os("KUROFUFU_WAYLAND").is_none()
     {
         std::env::set_var("GDK_BACKEND", "x11");
     }
@@ -2352,7 +2310,7 @@ pub fn run() {
         .manage(AppState {
             settings: settings_arc,
             menu_open,
-            tail_picker_bounds: Arc::new(Mutex::new(None)),
+            twin_tail_picker_bounds: Arc::new(Mutex::new(None)),
             menu_creating,
             menu_close_gen: Arc::new(AtomicU64::new(0)),
             menu_opened_at,
@@ -2480,12 +2438,12 @@ pub fn run() {
                 reload_and_emit_all(&http_handle);
             });
 
-            // Forward settings / cats / privacy broadcasts to OBS SSE clients (1ns no-op when OBS is off)
+            // Forward settings / fufus / privacy broadcasts to OBS SSE clients (1ns no-op when OBS is off)
             handle.listen("kuro-settings", |ev| {
                 obs::broadcast_raw("settings", ev.payload());
             });
-            handle.listen("kuro-cats", |ev| {
-                obs::broadcast_raw("cats", ev.payload());
+            handle.listen("kuro-fufus", |ev| {
+                obs::broadcast_raw("fufus", ev.payload());
             });
             handle.listen("kuro-privacy", |ev| {
                 let active = ev.payload().trim() == "true";
@@ -2539,21 +2497,20 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
-            get_resolved_locale,
+            get_system_locale,
             trim_idle_memory,
-            get_cats,
+            get_fufus,
             get_game_active,
-            get_mcp_config,
             get_obs_url,
             get_app_version,
             update_settings,
             open_context_menu,
             close_context_menu,
-            open_tail_picker_from_menu,
+            open_twin_tail_picker_from_menu,
             preview_scale,
             set_menu_open,
-            set_tail_picker_bounds,
-            save_tail_picker_selection,
+            set_twin_tail_picker_bounds,
+            save_twin_tail_picker_selection,
             set_dragging,
             start_pet_drag,
             set_update_banner_open,
@@ -2570,7 +2527,7 @@ pub fn run() {
             quit_app,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running KuroCat");
+        .expect("error while running KuroFufu");
 }
 
 #[cfg(all(test, windows))]
@@ -2585,7 +2542,7 @@ mod windows_zorder_tests {
     #[test]
     fn detects_and_recovers_topmost_zorder_without_stealing_focus() {
         let class_name: Vec<u16> = "STATIC\0".encode_utf16().collect();
-        let title: Vec<u16> = "KuroCatZOrderTest\0".encode_utf16().collect();
+        let title: Vec<u16> = "KuroFufuZOrderTest\0".encode_utf16().collect();
         unsafe {
             let hinst = GetModuleHandleW(std::ptr::null());
             let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
@@ -2715,42 +2672,42 @@ mod side_menu_layout_tests {
     use super::compute_side_menu_pos;
 
     #[test]
-    fn places_menu_to_left_of_bottom_right_cat_with_zero_overlap() {
-        // 1920x1040 monitor, cat at bottom-right (1580, 620, 315, 410)
+    fn places_menu_to_left_of_bottom_right_fufu_with_zero_overlap() {
+        // 1920x1040 monitor, fufu at bottom-right (1580, 620, 315, 410)
         let pet = (1580, 620, 315, 410);
         let work = (0, 0, 1920, 1040);
         let menu = (266, 620);
         let (mx, my) = compute_side_menu_pos(pet, work, menu, 10, 10);
-        assert_eq!(mx, 1580 - 266 - 10, "should open cleanly to the left of the cat");
-        assert!(mx + menu.0 <= pet.0, "menu must NOT overlap the cat horizontally");
-        assert_eq!(my, 620 + 410 - 620, "should align cleanly to cat bottom edge");
+        assert_eq!(mx, 1580 - 266 - 10, "should open cleanly to the left of the fufu");
+        assert!(mx + menu.0 <= pet.0, "menu must NOT overlap the fufu horizontally");
+        assert_eq!(my, 620 + 410 - 620, "should align cleanly to fufu bottom edge");
     }
 
     #[test]
-    fn flips_menu_to_right_when_cat_sits_near_left_edge() {
+    fn flips_menu_to_right_when_fufu_sits_near_left_edge() {
         let pet = (16, 620, 315, 410);
         let work = (0, 0, 1920, 1040);
         let menu = (266, 620);
         let (mx, _my) = compute_side_menu_pos(pet, work, menu, 10, 10);
-        assert_eq!(mx, 16 + 315 + 10, "should flip cleanly to the right of the cat");
-        assert!(mx >= pet.0 + pet.2, "menu must NOT overlap the cat horizontally");
+        assert_eq!(mx, 16 + 315 + 10, "should flip cleanly to the right of the fufu");
+        assert!(mx >= pet.0 + pet.2, "menu must NOT overlap the fufu horizontally");
     }
 
     #[test]
-    fn places_menu_above_cat_when_horizontal_space_is_tight() {
+    fn places_menu_above_fufu_when_horizontal_space_is_tight() {
         let pet = (100, 560, 300, 300);
         let work = (0, 0, 520, 900);
         let menu = (266, 400);
         let (_mx, my) = compute_side_menu_pos(pet, work, menu, 10, 10);
-        assert!(my + menu.1 <= pet.1, "should open cleanly above the cat");
+        assert!(my + menu.1 <= pet.1, "should open cleanly above the fufu");
     }
 
     #[test]
-    fn drag_clamp_allows_cat_ears_to_reach_top_of_screen_without_losing_window() {
+    fn drag_clamp_allows_fufu_ears_to_reach_top_of_screen_without_losing_window() {
         // 1920x1080 virtual desktop, 420x440 window: transparent top headroom (~75px) may go above y=0
         let (x, y) = super::clamp_pet_drag_position(500, -140, 420, 440, 0, 0, 1920, 1080);
         assert_eq!(x, 500);
-        assert_eq!(y, -75, "cat window should smoothly slide up by ~17% headroom so ears touch y=0");
+        assert_eq!(y, -75, "fufu window should smoothly slide up by ~17% headroom so ears touch y=0");
 
         // Trying to drag way off-screen left/right/bottom keeps pet safely reachable
         let (lx, by) = super::clamp_pet_drag_position(-500, 2000, 420, 440, 0, 0, 1920, 1080);
@@ -2765,7 +2722,7 @@ mod side_menu_layout_tests {
         // 36% scale (~160px tall): 54/160 = 0.3375 so 54px toast stays 100% clickable
         let lim36 = super::banner_hit_ry_limit(160.0);
         assert!(lim36 * 160.0 >= 53.9 && lim36 <= 0.55);
-        // 20% mini scale (~95px tall): clamped at 55% so toast never steals the whole cat
+        // 20% mini scale (~95px tall): clamped at 55% so toast never steals the whole fufu
         let lim20 = super::banner_hit_ry_limit(95.0);
         assert!((lim20 - 0.55).abs() < 1e-6);
     }

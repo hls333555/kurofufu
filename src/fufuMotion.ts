@@ -1,0 +1,436 @@
+import {
+  AVATAR_BLINK_MS, AVATAR_EDGE_PROTECTED_KEYS, AVATAR_GAZE_HOLD_MS, AVATAR_MOUSE_HOLD_MS, AVATAR_TAIL_HOLD_MS,
+  AVATAR_TAIL_RETURN_MS, AVATAR_TAIL_TRAVEL_MS, AVATAR_TYPING_HOLD_MS, avatarGazeBlend,
+  avatarPunctuationFlourish, avatarWagRate, DesktopAvatarBody, DesktopAvatarExpression,
+} from './desktopAvatar';
+
+export const FUFU_ID = 'miku-fufu';
+export const FUFU_IDLE_FRAME_MS = 1000 / 30;
+export const FUFU_ACCENT = '#59c6c1';
+export const FUFU_ACCENT_SIDE = '#288681';
+export const FUFU_ART_UNITS = 129;
+export const FUFU_PALM_SCALE = 1.31;
+export const FUFU_PALM_COLOR = '#fbe4de';
+export const FUFU_SLEEVE = { shoulder: 8.6, middle: 12.8, cuff: 15.4 };
+
+export function fufuSleeveHalfWidth(t: number): number {
+  const start = 1 - t;
+  const { shoulder, middle, cuff } = FUFU_SLEEVE;
+  return start * start * shoulder + 2 * start * t * middle + t * t * cuff;
+}
+
+export const FUFU_MOUSE_BUTTONS = ['left', 'right', 'middle'] as const;
+export type FufuButton = typeof FUFU_MOUSE_BUTTONS[number];
+export type FufuLimb = 'left' | 'right' | 'leftPonytail' | 'rightPonytail';
+const LIMBS: readonly FufuLimb[] = ['left', 'right', 'leftPonytail', 'rightPonytail'];
+type Tap = { id: string; bias: number; at: number; approachAt: number; up: number; travel: number };
+type Point = { x: number; y: number };
+type CursorTarget = Point & { movedAt: number };
+
+export interface FufuTapPose {
+  id: string;
+  bias: number;
+  reach: number;
+  lift: number;
+  sway: number;
+  retreat: number;
+  impactAt: number;
+  flex: number;
+}
+
+export interface FufuPose {
+  now: number;
+  left: FufuTapPose | null;
+  right: FufuTapPose | null;
+  leftPonytail: FufuTapPose | null;
+  rightPonytail: FufuTapPose | null;
+  lookKey: string | null;
+  lookMouse: boolean;
+  lookPointer: Point | null;
+  mouseReach: number;
+  mouseHeld: boolean;
+  handSway: number;
+  mouseClickWeights: readonly number[];
+  shift: number;
+  tilt: number;
+  bob: number;
+  leftWag: number;
+  rightWag: number;
+  cover: number;
+  eyeClose: number;
+  eyeSmile: number;
+  smile: number;
+  mouthOpen: number;
+  blush: number;
+  happy: boolean;
+  celebrating: boolean;
+  bobAmount: number;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const ease = (v: number) => {
+  const t = clamp(v, 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+function tapPose(tap: Tap | undefined, now: number, hair: boolean): FufuTapPose | null {
+  if (!tap) return null;
+  const travel = tap.travel;
+  const impactAt = tap.approachAt + travel;
+  const letGo = Math.max(tap.up, tap.approachAt + (hair ? AVATAR_TAIL_HOLD_MS : 380));
+  const retreat = ease((now - letGo) / (hair ? AVATAR_TAIL_RETURN_MS + 55 : 180));
+  if (retreat >= 1) return null;
+  const progress = clamp((now - tap.approachAt) / travel, 0, 1);
+  const approach = ease(progress);
+  const sinceImpact = now - impactAt;
+  const flex = sinceImpact < 0
+    ? Math.sin(progress * Math.PI) * -0.88
+    : Math.sin(sinceImpact * 0.030) * Math.exp(-sinceImpact / 145) * 0.54;
+  return {
+    id: tap.id,
+    bias: tap.bias,
+    reach: approach * (1 - retreat),
+    lift: Math.sin(approach * Math.PI),
+    sway: Math.sin(approach * Math.PI) - Math.sin(retreat * Math.PI * 2) * (1 - retreat) * 0.62,
+    retreat,
+    impactAt,
+    flex: flex * (1 - retreat),
+  };
+}
+
+export class FufuMotion {
+  private readonly taps: Record<FufuLimb, Map<number, Tap>> = {
+    left: new Map(), right: new Map(), leftPonytail: new Map(), rightPonytail: new Map(),
+  };
+  private readonly latest: Partial<Record<FufuLimb, Tap>> = {};
+  private readonly heldContacts = new Set<string>();
+  private readonly buttons = new Map<FufuButton, number>();
+  private lastClick: { button: FufuButton; at: number } | null = null;
+  private lastMouseMove = -Infinity;
+  private mouseReach = 0;
+  private readonly mouseClickWeights = [0, 0, 0];
+  private handFollow = 0;
+  private handFollowSpeed = 0;
+  private heldMouseX: number | null = null;
+  private leftClearance = 1;
+  private rightClearance = 1;
+  private lastLookAt = -Infinity;
+  private lastPrivacyKey = -Infinity;
+  private readonly expression = new DesktopAvatarExpression();
+  private readonly body = new DesktopAvatarBody();
+  private cover = 0;
+  private smile = 0;
+  private eyeSmile = 0;
+  private wagPhase = 0;
+  private wagSpeed = 0.0042;
+  private happyWag = 0;
+  private readonly hairFlex = [0, 0];
+  private mouthOpen = 0;
+  private mouseX = 0.5;
+  private lastKeyAt = -Infinity;
+  private privacy = false;
+
+  public clearKeys(): void {
+    for (const limb of LIMBS) {
+      this.taps[limb].clear();
+      delete this.latest[limb];
+    }
+    this.expression.clearKeys();
+    this.heldContacts.clear();
+    this.lastLookAt = -Infinity;
+    this.lastKeyAt = -Infinity;
+    this.leftClearance = this.rightClearance = 1;
+  }
+
+  public setPrivacy(active: boolean): void {
+    if (this.privacy === active) return;
+    this.privacy = active;
+    if (active) {
+      this.clearKeys();
+      this.buttons.clear();
+      this.lastClick = null;
+      this.lastMouseMove = -Infinity;
+    }
+  }
+
+  public privacyTyping(now: number): void {
+    this.lastPrivacyKey = now;
+    this.body.privacyTyping();
+  }
+
+  public mouseMove(now: number, nx: number): void {
+    if (this.privacy) return;
+    this.lastMouseMove = now;
+    this.mouseX = nx;
+  }
+
+  public mouseDown(button: FufuButton, now: number): void {
+    if (this.privacy) return;
+    if (this.buttons.size === 0) this.heldMouseX = this.mouseX;
+    this.buttons.set(button, now);
+    this.lastClick = { button, at: now };
+    this.lastMouseMove = now;
+  }
+
+  public mouseUp(button: FufuButton): void {
+    this.buttons.delete(button);
+  }
+
+  public scroll(now: number): void {
+    if (this.privacy) return;
+    this.lastClick = { button: 'middle', at: now };
+    this.lastMouseMove = now;
+  }
+
+  public holdsKey(id: string): boolean {
+    for (const taps of Object.values(this.taps)) {
+      for (const tap of taps.values()) if (tap.id === id) return true;
+    }
+    return false;
+  }
+
+  public get hasHeldInput(): boolean {
+    return this.buttons.size > 0 || LIMBS.some((limb) => this.taps[limb].size > 0);
+  }
+
+  public contactKeys(pose: FufuPose): Set<string> {
+    if (this.privacy || pose.cover > 0.001) return new Set();
+    const touching = [pose.leftPonytail, pose.rightPonytail];
+    if (!pose.happy) touching.push(pose.mouseReach === 0 ? pose.left : null, pose.right);
+    const contacts = new Set(this.heldContacts);
+    for (const tap of touching) {
+      if (tap?.reach !== 1) continue;
+      contacts.add(tap.id);
+      if (this.holdsKey(tap.id)) this.heldContacts.add(tap.id);
+    }
+    return contacts;
+  }
+
+  public keyDown(vk: number, id: string, bias: number, now: number, mode: string, custom: ReadonlySet<string>, is108: boolean): FufuLimb {
+    const mouse = this.buttons.size > 0 || now - this.lastMouseMove < AVATAR_MOUSE_HOLD_MS;
+    const left = this.taps.left.size;
+    const right = this.taps.right.size;
+    const anotherLimbBusy = (mouse && (right > 0 || now - (this.latest.right?.at ?? -Infinity) < 135))
+      || (left > 0 && right > 0) || left + right >= 2;
+    const punctuation = avatarPunctuationFlourish(id, this.expression.typingEnergy,
+      now - this.lastKeyAt, this.expression.recentKeyCount(now) > 0);
+    const useHair = mode === 'custom' ? custom.has(id)
+      : mode === 'edge' ? Math.abs(bias) >= (is108 ? 0.44 : 0.68) && !AVATAR_EDGE_PROTECTED_KEYS.has(id)
+      : mode === 'smart' && (anotherLimbBusy || punctuation);
+    const limb = useHair ? (bias < 0 ? 'leftPonytail' : 'rightPonytail') : mouse || bias >= -0.014 ? 'right' : 'left';
+    this.strike(limb, vk, id, bias, now);
+    const otherHair = bias < 0 ? 'rightPonytail' : 'leftPonytail';
+    const pairedHair = useHair && (this.taps[otherHair].size > 0 || now - (this.latest[otherHair]?.at ?? -Infinity) < 120);
+    this.body.type(clamp(bias / 0.92, -1, 1), is108, mouse, useHair, pairedHair);
+    this.expression.keyDown(now);
+    return limb;
+  }
+
+  public previewHair(id: string, bias: number, now: number): void {
+    if (this.privacy) return;
+    this.strike(bias < 0 ? 'leftPonytail' : 'rightPonytail', -1, id, bias, now);
+    this.body.preview(clamp(bias / 0.92, -1, 1));
+    this.keyUp(-1, now + 170);
+  }
+
+  private strike(limb: FufuLimb, vk: number, id: string, bias: number, now: number): void {
+    const previous = this.latest[limb];
+    const chaining = previous && now - previous.at < 310;
+    const hairTravel = chaining ? 30 + Math.min(38, Math.abs(bias - previous.bias) * 60) : 76;
+    const travel = limb === 'leftPonytail' || limb === 'rightPonytail'
+      ? AVATAR_TAIL_TRAVEL_MS + hairTravel : (chaining ? 50 : 72);
+    const tap: Tap = { id, bias, at: now, approachAt: now, up: Infinity, travel };
+    this.taps[limb].set(vk, tap);
+    this.latest[limb] = tap;
+    this.lastLookAt = now;
+    this.lastKeyAt = now;
+  }
+
+  public keyUp(vk: number, now: number): void {
+    for (const limb of LIMBS) {
+      const tap = this.taps[limb].get(vk);
+      if (!tap) continue;
+      tap.up = now;
+      this.taps[limb].delete(vk);
+      if (!this.holdsKey(tap.id)) this.heldContacts.delete(tap.id);
+    }
+  }
+
+  public update(
+    dt: number, now: number, petEnergy: number, heldMouse: ReadonlySet<FufuButton>, is108 = false, cursor?: CursorTarget,
+  ): FufuPose {
+    const blend = (from: number, to: number, speed: number) => to + (from - to) * Math.exp(-speed * dt);
+    const pet = !this.privacy && petEnergy > 0.25;
+    this.expression.update(dt, now, pet, this.privacy);
+    for (const button of this.buttons.keys()) {
+      if (!heldMouse.has(button)) this.buttons.delete(button);
+    }
+    const click = this.lastClick;
+    let button: FufuButton | null = null;
+    let clickAt = -Infinity;
+    for (const [candidate, at] of this.buttons) {
+      if (at >= clickAt) {
+        clickAt = at;
+        button = candidate;
+      }
+    }
+    if (click && now - click.at < 155 && click.at >= clickAt) button = click.button;
+    if (click && now - click.at < AVATAR_GAZE_HOLD_MS) clickAt = Math.max(clickAt, click.at);
+    for (const [i, candidate] of FUFU_MOUSE_BUTTONS.entries()) {
+      const goal = candidate === button ? 1 : 0;
+      const weight = blend(this.mouseClickWeights[i], goal, 36);
+      this.mouseClickWeights[i] = Math.abs(weight - goal) < 0.008 ? goal : weight;
+    }
+    const mouse = !this.privacy && !pet && (button !== null || now - this.lastMouseMove < AVATAR_MOUSE_HOLD_MS);
+    const mouseHeld = mouse && this.buttons.size > 0;
+    this.heldMouseX = mouseHeld ? this.heldMouseX ?? this.mouseX : null;
+    this.mouseReach = clamp(this.mouseReach + dt * (mouse ? 16 : -9), 0, 1);
+    const mouseReach = ease(this.mouseReach);
+    this.handFollowSpeed += ((mouseReach - this.handFollow) * 270 - this.handFollowSpeed * 17) * dt;
+    this.handFollow += this.handFollowSpeed * dt;
+    const byLimb = (limb: FufuLimb) => {
+      const hair = limb === 'leftPonytail' || limb === 'rightPonytail';
+      const latest = this.latest[limb];
+      const pose = tapPose(latest, now, hair);
+      if (pose && (latest?.up === Infinity || now < pose.impactAt + 125)) return pose;
+      const held = [...this.taps[limb].values()].at(-1);
+      if (!held) return pose;
+      held.approachAt = now;
+      held.travel = hair ? AVATAR_TAIL_TRAVEL_MS + 30 : 50;
+      this.latest[limb] = held;
+      return tapPose(held, now, hair);
+    };
+    const leftTap = byLimb('left');
+    const rightTap = byLimb('right');
+    const leftPonytailTap = byLimb('leftPonytail');
+    const rightPonytailTap = byLimb('rightPonytail');
+    // Each strand approaches from its own side of the board.
+    const laneGap = is108 ? 0.23 : 0.32;
+    const conflicts = (tap: FufuTapPose | null, hair: FufuTapPose | null, side: number) =>
+      tap !== null && hair !== null && hair.retreat < 0.83 && (hair.bias - tap.bias) * side < laneGap;
+    const clearLeft = !mouse && (conflicts(leftTap, leftPonytailTap, -1) || conflicts(leftTap, rightPonytailTap, 1));
+    const clearRight = conflicts(rightTap, leftPonytailTap, -1) || conflicts(rightTap, rightPonytailTap, 1);
+    const clearance = (value: number, clear: boolean) => clamp(value + dt * (clear ? -12 : 9), 0, 1);
+    this.leftClearance = clearance(this.leftClearance, clearLeft);
+    this.rightClearance = clearance(this.rightClearance, clearRight);
+    const scaleTap = (tap: FufuTapPose | null, amount: number) => !tap || amount === 1
+      ? tap : { ...tap, reach: tap.reach * amount, lift: tap.lift * amount, sway: tap.sway * amount };
+    const left = scaleTap(leftTap, this.leftClearance);
+    const right = scaleTap(rightTap, this.rightClearance);
+    const clearStrand = (tap: FufuTapPose | null, side: -1 | 1, index: number) => {
+      const occupied = Math.max(
+        !mouse && conflicts(left, tap, side) ? left?.reach ?? 0 : 0,
+        conflicts(right, tap, side) ? right?.reach ?? 0 : 0,
+      );
+      const strand = scaleTap(tap, ease(1 - occupied / 0.34));
+      this.hairFlex[index] = blend(this.hairFlex[index], strand ? strand.flex * strand.reach * 0.48 : 0, 20);
+      return strand && { ...strand, flex: this.hairFlex[index] };
+    };
+    const leftPonytail = clearStrand(leftPonytailTap, -1, 0);
+    const rightPonytail = clearStrand(rightPonytailTap, 1, 1);
+    const newest = LIMBS.map((limb) => this.latest[limb])
+      .reduce<Tap | undefined>((best, tap) => tap && (!best || tap.at > best.at) ? tap : best, undefined);
+    const heldTap = [left, right, leftPonytail, rightPonytail].filter((tap): tap is FufuTapPose => tap !== null && tap.reach > 0.99)
+      .sort((a, b) => b.impactAt - a.impactAt)[0];
+    const key = now - this.lastLookAt < AVATAR_GAZE_HOLD_MS ? newest?.id ?? null : heldTap?.id ?? null;
+    const canLook = !this.privacy && !pet;
+    const keyAt = key ? this.lastLookAt : -Infinity;
+    const lookAtClick = clickAt !== -Infinity && clickAt >= keyAt;
+    const lookPointer = canLook && cursor && now - cursor.movedAt < AVATAR_GAZE_HOLD_MS
+      && cursor.movedAt > Math.max(keyAt, lookAtClick ? clickAt : -Infinity) ? cursor : null;
+    const lookMouse = canLook && !lookPointer && (lookAtClick || (mouse && !key));
+    const typing = now - this.lastKeyAt < AVATAR_TYPING_HOLD_MS || left !== null || right !== null || leftPonytail !== null || rightPonytail !== null;
+    this.body.update(dt, now, is108, typing, mouse, this.heldMouseX ?? this.mouseX, this.privacy, this.lastPrivacyKey);
+    this.cover = blend(this.cover, this.privacy ? 1 : 0, 26);
+    const mood = this.expression.mood;
+    const delight = pet || mood === 2;
+    this.smile = blend(this.smile, this.privacy ? 0 : delight ? 1 : mood === 1 ? 0.34 : 0, 9);
+    this.eyeSmile = blend(this.eyeSmile, !this.privacy && (pet || mood > 0) ? 1 : 0, 14);
+    this.mouthOpen = blend(this.mouthOpen, delight && !this.privacy ? 0.9 : 0, 13);
+    const blink = mood === 0 && now < this.expression.blinkUntil
+      ? Math.sin(Math.PI * (this.expression.blinkUntil - now) / AVATAR_BLINK_MS) : 0;
+    this.happyWag = blend(this.happyWag, Number(pet), 7);
+    this.wagSpeed = blend(this.wagSpeed, avatarWagRate(pet, this.expression.heat, typing) * (pet ? 0.78 : 1), 5);
+    this.wagPhase = (this.wagPhase + this.wagSpeed * dt * 1000) % (Math.PI * 2);
+    const leftWag = 0.075 - this.happyWag * 0.009;
+    const rightWag = (0.095 + this.expression.heat * 0.048) * (1 - this.happyWag) + 0.075 * this.happyWag;
+    return {
+      now, left, right, leftPonytail, rightPonytail,
+      lookKey: canLook && !lookMouse && !lookPointer ? key : null, lookMouse, lookPointer, mouseHeld, mouseReach,
+      mouseClickWeights: this.mouseClickWeights.slice(),
+      handSway: clamp(mouseReach - this.handFollow, -0.55, 0.55) * 0.52,
+      shift: this.body.shift / FUFU_ART_UNITS, tilt: this.body.tilt, bob: this.body.breath(now) / FUFU_ART_UNITS,
+      bobAmount: this.body.bob,
+      leftWag: Math.sin(this.wagPhase + 1.5) * leftWag,
+      rightWag: Math.sin(this.wagPhase) * rightWag,
+      cover: this.cover, eyeClose: this.privacy ? 1 : Math.max(blink, this.eyeSmile, this.smile * 0.19),
+      eyeSmile: this.privacy ? 0 : this.eyeSmile,
+      smile: this.privacy ? 0 : this.smile, mouthOpen: this.privacy ? 0 : this.mouthOpen,
+      blush: this.expression.blush, happy: pet, celebrating: delight && !this.privacy,
+    };
+  }
+}
+
+/** Keep an already-extended limb on its current path when a new input arrives. */
+export class FufuContactTrack<P> {
+  private impact = -Infinity;
+  private id = '';
+  private retreating = false;
+  private previous: P | null = null;
+  private origin: P | null = null;
+  private previousReach = 0;
+  private originReach = 0;
+
+  public approach(tap: FufuTapPose | null, rest: P, target: P | null) {
+    if (!tap || !target) {
+      this.impact = -Infinity;
+      return { origin: rest, goal: rest, amount: 0, curve: 0 };
+    }
+    const retreating = tap.retreat > 0;
+    if (tap.impactAt !== this.impact || tap.id !== this.id || retreating !== this.retreating) {
+      this.impact = tap.impactAt;
+      this.id = tap.id;
+      this.retreating = retreating;
+      this.origin = this.previous ?? rest;
+      this.originReach = this.previousReach;
+    }
+    return retreating
+      ? { origin: this.origin ?? rest, goal: rest, amount: tap.retreat, curve: this.originReach * (1 - tap.retreat) }
+      : { origin: this.origin ?? rest, goal: target, amount: tap.reach, curve: this.originReach + (1 - this.originReach) * tap.reach };
+  }
+
+  public record(point: P, reach: number): void {
+    this.previous = point;
+    this.previousReach = reach;
+  }
+}
+
+export class FufuEyeTracking {
+  public readonly offset = { x: 0, y: 0 };
+
+  public update(dt: number, target: Point | null): void {
+    const x = target ? Math.tanh(target.x / 92) : 0;
+    const y = target ? Math.tanh(target.y / 116) : 0;
+    const diagonal = Math.sqrt(1 + 0.36 * x * x * y * y);
+    const step = avatarGazeBlend(dt, target !== null);
+    this.offset.x += (0.32 * x / diagonal - this.offset.x) * step;
+    this.offset.y += ((y > 0 ? 0.245 : 0.22) * y / diagonal - this.offset.y) * step;
+  }
+}
+
+/** Move the shoulder line toward an extended hand. The control itself keeps its exact contact. */
+export function fufuReachOffset(reaches: ReadonlyArray<{ x: number; y: number; weight: number }>, comfort: number): Point {
+  let x = 0;
+  let y = 0;
+  let weights = 0;
+  for (const reach of reaches) {
+    const distance = Math.hypot(reach.x, reach.y);
+    if (distance <= comfort || reach.weight <= 0) continue;
+    const excess = (distance - comfort) / distance * reach.weight;
+    x += reach.x * excess;
+    y += reach.y * excess;
+    weights += reach.weight;
+  }
+  const total = Math.max(1, weights);
+  return { x: clamp(x / total, -0.47, 0.47), y: clamp(y / total, 0, 0.23) };
+}

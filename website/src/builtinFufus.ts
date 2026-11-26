@@ -1,6 +1,6 @@
-import type { CatSkinConfig } from '../../src/catSkins';
+import { FUFU_SKIN, type FufuSkinConfig } from '../../src/fufuSkins';
 
-export const BUILTIN_WEB_CATS: CatSkinConfig[] = [
+export const BUILTIN_WEB_FUFUS: FufuSkinConfig[] = [
   {
     id: 'black',
     name: '小黑猫',
@@ -231,4 +231,5 @@ export const BUILTIN_WEB_CATS: CatSkinConfig[] = [
     accentSideColor: '#2563eb',
     spots: [],
   },
+  FUFU_SKIN,
 ];

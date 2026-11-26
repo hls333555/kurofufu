@@ -4,7 +4,7 @@
 //! zero threads, and a 1-nanosecond atomic fast-path when inactive or when no OBS client
 //! is connected.
 
-use crate::cats::all_cats;
+use crate::fufus::all_fufus;
 use crate::AppState;
 use serde::Serialize;
 use serde_json::json;
@@ -70,7 +70,7 @@ pub fn broadcast_input<T: Serialize>(payload: &T) {
     }
 }
 
-/// Non-blocking broadcast for settings, cats, privacy, or arbitrary JSON payloads.
+/// Non-blocking broadcast for settings, fufus, privacy, or arbitrary JSON payloads.
 pub fn broadcast_raw(event_name: &str, json_data: &str) {
     if OBS_CLIENT_COUNT.load(Ordering::Relaxed) == 0 {
         return;
@@ -93,12 +93,12 @@ fn format_sse_frame(event_name: &str, json_data: &str) -> String {
 
 fn build_state_snapshot_json(app: &AppHandle) -> String {
     let settings = app.state::<AppState>().settings.lock().unwrap().clone();
-    let cats = all_cats();
+    let fufus = all_fufus();
     let privacy = OBS_PRIVACY_ACTIVE.load(Ordering::Relaxed);
     let game_active = OBS_GAME_ACTIVE.load(Ordering::Relaxed);
     serde_json::to_string(&json!({
         "settings": settings,
-        "cats": cats,
+        "fufus": fufus,
         "privacy": privacy,
         "gameActive": game_active,
     }))
@@ -143,7 +143,7 @@ pub fn sync_obs_server(app: &AppHandle, enabled: bool, port: u16) {
     let app_handle = app.clone();
 
     let Ok(listener) = TcpListener::bind(("127.0.0.1", actual_port)) else {
-        eprintln!("[KuroCat OBS] Failed to bind 127.0.0.1:{}", actual_port);
+        eprintln!("[KuroFufu OBS] Failed to bind 127.0.0.1:{}", actual_port);
         return;
     };
 

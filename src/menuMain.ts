@@ -1,8 +1,9 @@
+import { FUFU_ID } from './fufuMotion';
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
-import { DEFAULT_BUILTIN_CATS, type CatSkinConfig } from './catSkins';
+import { DEFAULT_TWIN_TAIL_KEY_IDS, type KeyboardOrientation, type TwinTailKeyMode } from './fufuEngine';
+import { FUFU_SKIN, type FufuSkinConfig } from './fufuSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import {
   applyDomTranslations,
@@ -22,14 +23,14 @@ interface AppSettings {
   showKeyBubbles: boolean;
   soundEnabled: boolean;
   autostart: boolean;
-  catBreed: string;
+  fufuBreed: string;
   mcpEnabled: boolean;
   mcpPort: number;
   keyboardLayout: KeyboardLayoutId;
   keyboardOrientation: KeyboardOrientation;
   privacyPasswordGuard: boolean;
-  tailKeyMode: TailKeyMode;
-  tailKeyIds: string[];
+  twinTailKeyMode: TwinTailKeyMode;
+  twinTailKeyIds: string[];
   obsEnabled: boolean;
   obsPort: number;
   obsHidePet: boolean;
@@ -54,7 +55,7 @@ interface UpdateInfo {
 }
 
 interface UpdateProgressEvent {
-  stage: 'checking' | 'available' | 'up_to_date' | 'downloading' | 'verifying' | 'installing' | 'error';
+  stage: 'checking' | 'available' | 'up_to_date' | 'no_release' | 'downloading' | 'verifying' | 'installing' | 'error';
   message: string;
   info?: UpdateInfo | null;
 }
@@ -70,58 +71,48 @@ let settings: AppSettings = {
   showKeyBubbles: true,
   soundEnabled: true,
   autostart: false,
-  catBreed: 'black',
+  fufuBreed: FUFU_ID,
   mcpEnabled: true,
   mcpPort: 27420,
   keyboardLayout: '65',
-  keyboardOrientation: 'cat',
+  keyboardOrientation: 'fufu',
   privacyPasswordGuard: true,
-  tailKeyMode: 'smart',
-  tailKeyIds: [...DEFAULT_TAIL_KEY_IDS],
+  twinTailKeyMode: 'smart',
+  twinTailKeyIds: [...DEFAULT_TWIN_TAIL_KEY_IDS],
   obsEnabled: false,
   obsPort: 27421,
   obsHidePet: false,
-  renderMode: '3d',
+  renderMode: '2d',
   collarColor: 'none',
   headphoneMode: 'off',
   fpsCap: 0,
   language: 'auto',
 };
 
-let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
-let resolvedBackendLocale: string | null = null;
+let systemLocale: string | null = null;
 let sliderDragging = false;
-let currentAppVersion = '5.1.1';
+let currentAppVersion = '1.0.0';
 let cachedUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let activeTab: MenuTabId = 'appearance';
 
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
 const tabBodyEl = document.getElementById('menu-tab-body') as HTMLDivElement | null;
-const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
 const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
 const scaleValueEl = document.getElementById('scale-value') as HTMLButtonElement;
-const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanElement;
-const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
+const twinTailModeBadgeEl = document.getElementById('twin-tail-mode-badge') as HTMLSpanElement;
+const twinTailKeysCountEl = document.getElementById('twin-tail-keys-count') as HTMLSpanElement;
 const btnObsHideEl = document.getElementById('btn-obs-hide') as HTMLButtonElement;
 const btnCheckUpdateEl = document.getElementById('btn-check-update') as HTMLButtonElement | null;
 
-function formatBreedPillLabel(cat: CatSkinConfig): string {
-  const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
-  if (cat.emoji) {
-    return displayName.startsWith(cat.emoji) ? displayName : `${cat.emoji} ${displayName}`;
-  }
-  return `🐱 ${displayName}`;
-}
-
-function formatHeaderCatName(cat: CatSkinConfig): string {
-  const emoji = cat.emoji || '🐱';
-  const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
+function formatHeaderFufuName(fufu: FufuSkinConfig): string {
+  const emoji = fufu.emoji || '🐱';
+  const displayName = localizeBreedName(fufu.id, fufu.name, fufu.builtin);
   const bareName =
-    cat.emoji && displayName.startsWith(cat.emoji)
-      ? displayName.slice(cat.emoji.length).trimStart()
+    fufu.emoji && displayName.startsWith(fufu.emoji)
+      ? displayName.slice(fufu.emoji.length).trimStart()
       : displayName;
-  return `${emoji} KuroCat ${bareName}`;
+  return `${emoji} KuroFufu ${bareName}`;
 }
 
 function switchTab(nextTab: MenuTabId): void {
@@ -171,24 +162,8 @@ function updateScaleSliderVisual(scaleVal: number): void {
   }
 }
 
-function renderBreedPills(): void {
-  if (!breedPillsEl) return;
-  breedPillsEl.innerHTML = '';
-  for (const cat of catList) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'breed-pill';
-    btn.dataset.breed = cat.id;
-    btn.textContent = formatBreedPillLabel(cat);
-    const accent = cat.accentColor || (cat.id === 'ragdoll' ? '#7ac7ff' : '#c8f538');
-    btn.style.setProperty('--pill-accent', accent);
-    btn.classList.toggle('active', cat.id === settings.catBreed);
-    breedPillsEl.appendChild(btn);
-  }
-}
-
 function syncUI(): void {
-  setActiveLocale(settings.language, resolvedBackendLocale);
+  setActiveLocale(settings.language, systemLocale);
   applyDomTranslations();
 
   const setCheck = (id: string, on: boolean) => {
@@ -202,7 +177,6 @@ function syncUI(): void {
   setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
-  setCheck('chk-mcp', settings.mcpEnabled);
   setCheck('chk-obs', Boolean(settings.obsEnabled));
   setCheck('chk-obs-hide', Boolean(settings.obsEnabled && settings.obsHidePet));
 
@@ -213,17 +187,13 @@ function syncUI(): void {
   if (obsHint && !obsHint.classList.contains('copied')) {
     obsHint.textContent = settings.obsEnabled ? `:${settings.obsPort || 27421}` : t('menu.obs_hint');
   }
-  const mcpHint = document.getElementById('mcp-copy-hint');
-  if (mcpHint && !mcpHint.classList.contains('copied')) {
-    mcpHint.textContent = t('menu.mcp_hint');
-  }
 
   if (!sliderDragging) {
     updateScaleSliderVisual(settings.scale);
   }
 
   const kbLayout: KeyboardLayoutId = settings.keyboardLayout === '108' ? '108' : '65';
-  const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
+  const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'fufu';
   document.querySelectorAll<HTMLButtonElement>('[data-kblayout]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.kblayout === kbLayout);
   });
@@ -241,25 +211,24 @@ function syncUI(): void {
     btn.classList.toggle('active', btn.dataset.lang === langSetting);
   });
 
-  const tailMode: TailKeyMode =
-    settings.tailKeyMode === 'custom' ||
-    settings.tailKeyMode === 'edge' ||
-    settings.tailKeyMode === 'off'
-      ? settings.tailKeyMode
+  const twinTailMode: TwinTailKeyMode =
+    settings.twinTailKeyMode === 'custom' ||
+    settings.twinTailKeyMode === 'edge' ||
+    settings.twinTailKeyMode === 'off'
+      ? settings.twinTailKeyMode
       : 'smart';
-  const tailIds = Array.isArray(settings.tailKeyIds) ? settings.tailKeyIds : [...DEFAULT_TAIL_KEY_IDS];
-  document.querySelectorAll<HTMLButtonElement>('[data-tailmode]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tailmode === tailMode);
+  const twinTailIds = Array.isArray(settings.twinTailKeyIds) ? settings.twinTailKeyIds : [...DEFAULT_TWIN_TAIL_KEY_IDS];
+  document.querySelectorAll<HTMLButtonElement>('[data-twin-tail-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.twinTailMode === twinTailMode);
   });
-  if (tailModeBadgeEl) {
-    tailModeBadgeEl.textContent = t(`menu.tail_badge_${tailMode}`);
+  if (twinTailModeBadgeEl) {
+    twinTailModeBadgeEl.textContent = t(`menu.twin_tail_badge_${twinTailMode}`);
   }
-  if (tailKeysCountEl) {
-    tailKeysCountEl.textContent = t('menu.tail_keys_count', { count: tailIds.length });
+  if (twinTailKeysCountEl) {
+    twinTailKeysCountEl.textContent = t('menu.twin_tail_keys_count', { count: twinTailIds.length });
   }
 
-  const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
-  renderBreedPills();
+  const activeFufu = FUFU_SKIN;
 
   const renderMode = settings.renderMode === '2d' ? '2d' : '3d';
   const collarColor =
@@ -269,15 +238,12 @@ function syncUI(): void {
     settings.collarColor === 'green'
       ? settings.collarColor
       : 'none';
-  document.querySelectorAll<HTMLButtonElement>('[data-rendermode]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.rendermode === renderMode);
-  });
   document.querySelectorAll<HTMLButtonElement>('[data-collar]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.collar === collarColor);
   });
   const collarRowEl = document.getElementById('collar-row');
   if (collarRowEl) {
-    collarRowEl.classList.toggle('hidden', renderMode === '2d' || settings.catBreed === 'dafeiyu');
+    collarRowEl.classList.toggle('hidden', renderMode === '2d' || settings.fufuBreed === 'dafeiyu' || settings.fufuBreed === FUFU_ID);
   }
 
   const headphoneMode =
@@ -289,13 +255,13 @@ function syncUI(): void {
   });
   const headphoneRowEl = document.getElementById('headphone-row');
   if (headphoneRowEl) {
-    headphoneRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu');
+    headphoneRowEl.classList.toggle('hidden', settings.fufuBreed === 'dafeiyu' || settings.fufuBreed === FUFU_ID);
   }
 
   const headerEl = document.getElementById('menu-header');
-  if (headerEl && activeCat) {
-    headerEl.textContent = formatHeaderCatName(activeCat);
-    headerEl.style.color = activeCat.accentColor || '#c8f538';
+  if (headerEl && activeFufu) {
+    headerEl.textContent = formatHeaderFufuName(activeFufu);
+    headerEl.style.color = activeFufu.accentColor ?? 'var(--fufu-accent)';
   }
 
   if (!updateBusy) {
@@ -329,24 +295,6 @@ async function copyText(text: string): Promise<void> {
   document.body.removeChild(ta);
 }
 
-async function copyMcpConfig(): Promise<void> {
-  const hint = document.getElementById('mcp-copy-hint');
-  try {
-    const jsonText = await invoke<string>('get_mcp_config');
-    await copyText(jsonText);
-    if (hint) {
-      hint.textContent = t('menu.copied_hint');
-      hint.classList.add('copied');
-      setTimeout(() => {
-        hint.textContent = t('menu.mcp_hint');
-        hint.classList.remove('copied');
-      }, 1800);
-    }
-  } catch (err) {
-    console.error('Failed to copy MCP config:', err);
-  }
-}
-
 async function copyObsUrl(): Promise<void> {
   const hint = document.getElementById('obs-copy-hint');
   try {
@@ -376,7 +324,7 @@ async function createDesktopShortcut(): Promise<void> {
       hint.textContent = t('menu.created_hint');
       hint.classList.add('copied');
       setTimeout(() => {
-        hint.textContent = 'KuroCat';
+        hint.textContent = 'KuroFufu';
         hint.classList.remove('copied');
       }, 1800);
     }
@@ -385,7 +333,7 @@ async function createDesktopShortcut(): Promise<void> {
     if (hint) {
       hint.textContent = '✕';
       setTimeout(() => {
-        hint.textContent = 'KuroCat';
+        hint.textContent = 'KuroFufu';
       }, 1800);
     }
   }
@@ -423,7 +371,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
       renderFooterUpdateState(`⬆ ${t('menu.update_ready', { ver: info.latestVersion })}`, true);
     } else {
       cachedUpdateInfo = info;
-      renderFooterUpdateState(`✓ v${info.currentVersion}`, false);
+      renderFooterUpdateState(info.latestVersion ? `✓ v${info.currentVersion}` : t('toast.no_release'), false);
       setTimeout(() => {
         renderFooterUpdateState();
       }, 2200);
@@ -445,17 +393,13 @@ async function bootstrap(): Promise<void> {
 
   let inTauri = true;
   try {
-    const [loadedSettings, loadedCats, ver, cachedUpd, resolvedLoc] = await Promise.all([
+    const [loadedSettings, ver, cachedUpd, resolvedLoc] = await Promise.all([
       invoke<AppSettings>('get_settings'),
-      invoke<CatSkinConfig[]>('get_cats'),
       invoke<string>('get_app_version'),
       invoke<UpdateInfo | null>('get_cached_update_info').catch(() => null),
-      invoke<string>('get_resolved_locale').catch(() => ''),
+      invoke<string>('get_system_locale').catch(() => ''),
     ]);
     settings = loadedSettings;
-    if (Array.isArray(loadedCats) && loadedCats.length > 0) {
-      catList = loadedCats;
-    }
     if (ver) {
       currentAppVersion = ver;
     }
@@ -463,7 +407,7 @@ async function bootstrap(): Promise<void> {
       cachedUpdateInfo = cachedUpd;
     }
     if (resolvedLoc) {
-      resolvedBackendLocale = resolvedLoc;
+      systemLocale = resolvedLoc;
     }
   } catch (err) {
     inTauri = false;
@@ -475,15 +419,6 @@ async function bootstrap(): Promise<void> {
     if (params.get('obs') === '1') settings.obsEnabled = true;
     const qTab = params.get('tab');
     if (qTab === 'appearance' || qTab === 'system') activeTab = qTab;
-    // Populate all 7 built-in cats for realistic layout verification outside Tauri
-    catList = [
-      ...DEFAULT_BUILTIN_CATS.slice(0, 2),
-      { ...DEFAULT_BUILTIN_CATS[0], id: 'orange-tabby', name: '大橘猫', emoji: '🍊', accentColor: '#ff9f43' },
-      { ...DEFAULT_BUILTIN_CATS[0], id: 'calico', name: '三花猫', emoji: '🌸', accentColor: '#ff7eb3' },
-      { ...DEFAULT_BUILTIN_CATS[0], id: 'tuxedo', name: '奶牛猫', emoji: '🐄', accentColor: '#d0d7de' },
-      { ...DEFAULT_BUILTIN_CATS[0], id: 'siamese', name: '暹罗猫', emoji: '☕', accentColor: '#c9a679' },
-      DEFAULT_BUILTIN_CATS[2],
-    ];
   }
   syncUI();
   renderFooterUpdateState();
@@ -543,7 +478,7 @@ async function bootstrap(): Promise<void> {
     }
 
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-tailmode], [data-fpscap], [data-lang]',
+      '[data-action], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-twin-tail-mode], [data-fpscap], [data-lang]',
     );
     if (!target) return;
 
@@ -565,12 +500,6 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    const renderModeAttr = target.dataset.rendermode;
-    if (renderModeAttr === '2d' || renderModeAttr === '3d') {
-      void applySettingsPatch({ renderMode: renderModeAttr });
-      return;
-    }
-
     const collarAttr = target.dataset.collar;
     if (
       collarAttr === 'none' ||
@@ -585,30 +514,25 @@ async function bootstrap(): Promise<void> {
 
     const kbLayoutAttr = target.dataset.kblayout;
     if (kbLayoutAttr === '65' || kbLayoutAttr === '108') {
+      if (target instanceof HTMLButtonElement && target.disabled) return;
       void applySettingsPatch({ keyboardLayout: kbLayoutAttr });
       return;
     }
 
     const kbOrientAttr = target.dataset.kborient;
-    if (kbOrientAttr === 'cat' || kbOrientAttr === 'viewer') {
+    if (kbOrientAttr === 'fufu' || kbOrientAttr === 'viewer') {
       void applySettingsPatch({ keyboardOrientation: kbOrientAttr });
       return;
     }
 
-    const tailModeAttr = target.dataset.tailmode;
+    const twinTailModeAttr = target.dataset.twinTailMode;
     if (
-      tailModeAttr === 'smart' ||
-      tailModeAttr === 'custom' ||
-      tailModeAttr === 'edge' ||
-      tailModeAttr === 'off'
+      twinTailModeAttr === 'smart' ||
+      twinTailModeAttr === 'custom' ||
+      twinTailModeAttr === 'edge' ||
+      twinTailModeAttr === 'off'
     ) {
-      void applySettingsPatch({ tailKeyMode: tailModeAttr });
-      return;
-    }
-
-    const breedAttr = target.dataset.breed;
-    if (breedAttr) {
-      void applySettingsPatch({ catBreed: breedAttr });
+      void applySettingsPatch({ twinTailKeyMode: twinTailModeAttr });
       return;
     }
 
@@ -649,14 +573,8 @@ async function bootstrap(): Promise<void> {
           closeMenu();
         }
         break;
-      case 'toggle-mcp':
-        void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });
-        break;
-      case 'copy-mcp':
-        void copyMcpConfig();
-        break;
-      case 'open-tail-picker':
-        void invoke('open_tail_picker_from_menu');
+      case 'open-twin-tail-picker':
+        void invoke('open_twin_tail_picker_from_menu');
         break;
       case 'desktop-shortcut':
         void createDesktopShortcut();
@@ -681,13 +599,6 @@ async function bootstrap(): Promise<void> {
     syncUI();
   });
 
-  await listen<CatSkinConfig[]>('kuro-cats', (ev) => {
-    if (Array.isArray(ev.payload) && ev.payload.length > 0) {
-      catList = ev.payload;
-      syncUI();
-    }
-  });
-
   await listen<UpdateProgressEvent>('kuro-update-status', (ev) => {
     if (ev.payload.info) {
       cachedUpdateInfo = ev.payload.info;
@@ -702,7 +613,7 @@ async function bootstrap(): Promise<void> {
     ) {
       updateBusy = true;
       renderFooterUpdateState(t('menu.checking_short'), true);
-    } else if (ev.payload.stage === 'up_to_date' || ev.payload.stage === 'error') {
+    } else if (ev.payload.stage === 'up_to_date' || ev.payload.stage === 'no_release' || ev.payload.stage === 'error') {
       updateBusy = false;
       renderFooterUpdateState();
     }
@@ -710,21 +621,17 @@ async function bootstrap(): Promise<void> {
 
   await listen('kuro-menu-opened', async () => {
     try {
-      const [latestSettings, latestCats, cachedUpd, resolvedLoc] = await Promise.all([
+      const [latestSettings, cachedUpd, resolvedLoc] = await Promise.all([
         invoke<AppSettings>('get_settings'),
-        invoke<CatSkinConfig[]>('get_cats'),
         invoke<UpdateInfo | null>('get_cached_update_info').catch(() => null),
-        invoke<string>('get_resolved_locale').catch(() => ''),
+        invoke<string>('get_system_locale').catch(() => ''),
       ]);
       settings = latestSettings;
-      if (Array.isArray(latestCats) && latestCats.length > 0) {
-        catList = latestCats;
-      }
       if (cachedUpd) {
         cachedUpdateInfo = cachedUpd;
       }
       if (resolvedLoc) {
-        resolvedBackendLocale = resolvedLoc;
+        systemLocale = resolvedLoc;
       }
       syncUI();
       renderFooterUpdateState();

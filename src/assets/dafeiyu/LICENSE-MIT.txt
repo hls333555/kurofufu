@@ -1,6 +1,7 @@
-BigFish (大肥鱼 / 鲸鱼娘) sprite frames in this directory are derived exclusively
-from the MIT-licensed runtime pet assets of `PC2005-cloud/dsh-pet` (repackaged in
-`QCYTSN/dsh-dafeiyu` under `assets/pet/`). No restricted `legacy/` frames are used.
+BigFish (大肥鱼 / 鲸鱼娘) sprite frames in this directory were adapted from
+`PC2005-cloud/dsh-pet` via `QCYTSN/dsh-dafeiyu`. The MIT notice below concerns
+the upstream software code. See the repository's THIRD-PARTY-NOTICES.md for
+the character and sprite terms.
 
 MIT License
 

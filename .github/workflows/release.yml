@@ -20,7 +20,7 @@ on:
         default: ''
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
@@ -57,23 +57,16 @@ jobs:
           $ver = $tag.TrimStart('v')
           $nsis = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
           if ($nsis) {
-            Copy-Item $nsis.FullName "KuroCat-$ver-x64-setup.exe"
+            Copy-Item $nsis.FullName "KuroFufu-$ver-x64-setup.exe"
           }
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kurocat-windows-x64
+          name: kurofufu-windows-x64
+          if-no-files-found: error
           path: |
-            KuroCat-*-x64-setup.exe
-
-      - name: Publish Windows assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          files: |
-            KuroCat-*-x64-setup.exe
+            KuroFufu-*-x64-setup.exe
 
   build-macos:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.linux_only) }}
@@ -106,13 +99,14 @@ jobs:
 
       - name: Sign, package and verify Universal macOS .dmg and .app.tar.gz
         env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
           # Optional. Without these secrets the app is signed ad hoc and the release still succeeds,
           # but users have to grant Accessibility / Input Monitoring again after every update.
           # Create the certificate once with: scripts/macos-codesign.sh create-cert <dir outside the repo>
           MACOS_SIGNING_CERT_P12_BASE64: ${{ secrets.MACOS_SIGNING_CERT_P12_BASE64 }}
           MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
         run: |
-          TAG="${{ inputs.release_tag }}"
+          TAG="$RELEASE_TAG"
           if [[ -z "$TAG" ]]; then
             if [[ "${GITHUB_REF_NAME}" =~ ^v ]]; then
               TAG="${GITHUB_REF_NAME}"
@@ -120,42 +114,34 @@ jobs:
               TAG="v$(node -p "require('./package.json').version")"
             fi
           fi
-          APP_PATH="src-tauri/target/universal-apple-darwin/release/bundle/macos/KuroCat.app"
+          APP_PATH="src-tauri/target/universal-apple-darwin/release/bundle/macos/KuroFufu.app"
           test -d "$APP_PATH"
           echo "=== Verify macOS minimum version & Universal slices ==="
           plutil -p "$APP_PATH/Contents/Info.plist" | grep -i MinimumSystemVersion || true
-          lipo -info "$APP_PATH/Contents/MacOS/KuroCat"
-          otool -arch x86_64 -l "$APP_PATH/Contents/MacOS/KuroCat" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
-          otool -arch arm64 -l "$APP_PATH/Contents/MacOS/KuroCat" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
+          lipo -info "$APP_PATH/Contents/MacOS/KuroFufu"
+          otool -arch x86_64 -l "$APP_PATH/Contents/MacOS/KuroFufu" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
+          otool -arch arm64 -l "$APP_PATH/Contents/MacOS/KuroFufu" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
           echo "=== Sign every architecture with a stable identity ==="
           scripts/macos-codesign.sh sign "$APP_PATH"
           REQUIREMENT="$(scripts/macos-codesign.sh requirement "$APP_PATH")"
           mkdir -p dmg_staging
           cp -R "$APP_PATH" dmg_staging/
           ln -s /Applications dmg_staging/Applications
-          hdiutil create -volname "KuroCat" -srcfolder dmg_staging -ov -format UDZO "KuroCat-${TAG}-macos-universal.dmg"
-          tar -czf "KuroCat-${TAG}-macos-universal.app.tar.gz" -C "src-tauri/target/universal-apple-darwin/release/bundle/macos" "KuroCat.app"
-          ls -lh "KuroCat-${TAG}-macos-universal.dmg" "KuroCat-${TAG}-macos-universal.app.tar.gz"
+          hdiutil create -volname "KuroFufu" -srcfolder dmg_staging -ov -format UDZO "KuroFufu-${TAG}-macos-universal.dmg"
+          tar -czf "KuroFufu-${TAG}-macos-universal.app.tar.gz" -C "src-tauri/target/universal-apple-darwin/release/bundle/macos" "KuroFufu.app"
+          ls -lh "KuroFufu-${TAG}-macos-universal.dmg" "KuroFufu-${TAG}-macos-universal.app.tar.gz"
           echo "=== Verify the app inside each release artifact ==="
-          scripts/macos-codesign.sh verify-artifact "KuroCat-${TAG}-macos-universal.dmg" "$REQUIREMENT"
-          scripts/macos-codesign.sh verify-artifact "KuroCat-${TAG}-macos-universal.app.tar.gz" "$REQUIREMENT"
+          scripts/macos-codesign.sh verify-artifact "KuroFufu-${TAG}-macos-universal.dmg" "$REQUIREMENT"
+          scripts/macos-codesign.sh verify-artifact "KuroFufu-${TAG}-macos-universal.app.tar.gz" "$REQUIREMENT"
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kurocat-macos-universal
+          name: kurofufu-macos-universal
+          if-no-files-found: error
           path: |
-            KuroCat-*-macos-universal.dmg
-            KuroCat-*-macos-universal.app.tar.gz
-
-      - name: Publish macOS assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          files: |
-            KuroCat-*-macos-universal.dmg
-            KuroCat-*-macos-universal.app.tar.gz
+            KuroFufu-*-macos-universal.dmg
+            KuroFufu-*-macos-universal.app.tar.gz
 
   build-linux:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.macos_only) }}
@@ -206,7 +192,7 @@ jobs:
         run: npm ci
 
       - name: Run Linux Rust unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Build Tauri Linux .deb (KylinOS / Ubuntu / Debian / UOS)
         run: npm run tauri -- build --bundles deb
@@ -220,7 +206,7 @@ jobs:
 
       - name: Smoke-test Linux binary and inspect ELF / .deb metadata
         run: |
-          BIN="src-tauri/target/release/KuroCat"
+          BIN="src-tauri/target/release/KuroFufu"
           test -x "$BIN"
           echo "=== Dynamic libraries ==="
           ldd "$BIN"
@@ -229,15 +215,17 @@ jobs:
           echo "=== MCP stdio live smoke test ==="
           RESP=$(printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}\n' | "$BIN" --mcp)
           echo "$RESP"
-          echo "$RESP" | grep -q '"name":"kurocat"'
+          echo "$RESP" | grep -q '"name":"kurofufu"'
           echo "=== DEB metadata ==="
           DEB=$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)
           dpkg-deb -I "$DEB"
 
       - name: Rename Linux packages
         shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          TAG="${{ inputs.release_tag }}"
+          TAG="$RELEASE_TAG"
           if [[ -z "$TAG" ]]; then
             if [[ "${GITHUB_REF_NAME}" =~ ^v ]]; then
               TAG="${GITHUB_REF_NAME}"
@@ -247,26 +235,50 @@ jobs:
           fi
           ARCH="${{ matrix.arch }}"
           DEB=$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)
-          cp "$DEB" "KuroCat-${TAG}-linux-${ARCH}.deb"
+          cp "$DEB" "KuroFufu-${TAG}-linux-${ARCH}.deb"
           APPIMG=$(ls src-tauri/target/release/bundle/appimage/*.AppImage 2>/dev/null | head -n 1 || true)
           if [[ -n "$APPIMG" && -f "$APPIMG" ]]; then
-            cp "$APPIMG" "KuroCat-${TAG}-linux-${ARCH}.AppImage"
+            cp "$APPIMG" "KuroFufu-${TAG}-linux-${ARCH}.AppImage"
           fi
-          ls -lh KuroCat-${TAG}-linux-${ARCH}.*
+          ls -lh KuroFufu-${TAG}-linux-${ARCH}.*
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kurocat-linux-${{ matrix.arch }}
+          name: kurofufu-linux-${{ matrix.arch }}
+          if-no-files-found: error
           path: |
-            KuroCat-*-linux-${{ matrix.arch }}.deb
-            KuroCat-*-linux-${{ matrix.arch }}.AppImage
+            KuroFufu-*-linux-${{ matrix.arch }}.deb
+            KuroFufu-*-linux-${{ matrix.arch }}.AppImage
 
-      - name: Publish Linux assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  publish-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
         with:
-          draft: true
-          files: |
-            KuroCat-*-linux-${{ matrix.arch }}.deb
-            KuroCat-*-linux-${{ matrix.arch }}.AppImage
+          pattern: kurofufu-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify required release artifacts
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          test -s "release-assets/KuroFufu-${TAG#v}-x64-setup.exe"
+          test -s "release-assets/KuroFufu-${TAG}-macos-universal.dmg"
+          test -s "release-assets/KuroFufu-${TAG}-macos-universal.app.tar.gz"
+          test -s "release-assets/KuroFufu-${TAG}-linux-amd64.deb"
+          test -s "release-assets/KuroFufu-${TAG}-linux-arm64.deb"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag --generate-notes --title "KuroFufu $GITHUB_REF_NAME" \
+            release-assets/*

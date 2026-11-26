@@ -67,7 +67,7 @@ fn is_simplified_chinese(normalized: &str) -> bool {
         .any(|sub| matches!(sub, "hant" | "tw" | "hk" | "mo"))
 }
 
-/// Resolve any BCP-47 / POSIX locale tag onto one of KuroCat's 5 shipped catalogs.
+/// Resolve any BCP-47 / POSIX locale tag onto one of KuroFufu's 5 shipped catalogs.
 pub fn resolve_locale_tag(raw: &str) -> &'static str {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -114,25 +114,18 @@ pub fn detect_system_locale() -> &'static str {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    if let Some(language) = objc2_foundation::NSLocale::preferredLanguages().firstObject() {
+        let tag = language.to_string();
+        if !tag.is_empty() {
+            return resolve_locale_tag(&tag);
+        }
+    }
+
     for env_key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(val) = std::env::var(env_key) {
             if !val.trim().is_empty() && !val.eq_ignore_ascii_case("C") && !val.eq_ignore_ascii_case("POSIX") {
                 return resolve_locale_tag(&val);
-            }
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(out) = std::process::Command::new("/usr/bin/defaults")
-            .args(["read", "-g", "AppleLocale"])
-            .output()
-        {
-            if out.status.success() {
-                let tag = String::from_utf8_lossy(&out.stdout);
-                if !tag.trim().is_empty() {
-                    return resolve_locale_tag(&tag);
-                }
             }
         }
     }
@@ -161,11 +154,11 @@ pub fn effective_locale(setting: &str) -> &'static str {
 
 pub fn t(locale: &str, key: &str) -> String {
     let eff = effective_locale(locale);
-    let cats = catalogs();
-    if let Some(val) = cats.maps.get(eff).and_then(|m| m.get(key)) {
+    let fufus = catalogs();
+    if let Some(val) = fufus.maps.get(eff).and_then(|m| m.get(key)) {
         return val.clone();
     }
-    if let Some(val) = cats.maps.get(DEFAULT_LOCALE).and_then(|m| m.get(key)) {
+    if let Some(val) = fufus.maps.get(DEFAULT_LOCALE).and_then(|m| m.get(key)) {
         return val.clone();
     }
     key.to_string()
@@ -227,13 +220,13 @@ mod tests {
 
     #[test]
     fn all_five_locales_have_exact_key_and_placeholder_parity() {
-        let cats = catalogs();
-        let base = cats.maps.get("zh-CN").expect("zh-CN catalog missing");
+        let fufus = catalogs();
+        let base = fufus.maps.get("zh-CN").expect("zh-CN catalog missing");
         let base_keys: BTreeSet<&String> = base.keys().collect();
         assert!(base_keys.len() >= 80, "expected full desktop catalog");
 
         for loc in SHIPPED_LOCALES {
-            let map = cats.maps.get(loc).expect("shipped locale missing");
+            let map = fufus.maps.get(loc).expect("shipped locale missing");
             let keys: BTreeSet<&String> = map.keys().collect();
             let missing: Vec<_> = base_keys.difference(&keys).collect();
             let extra: Vec<_> = keys.difference(&base_keys).collect();

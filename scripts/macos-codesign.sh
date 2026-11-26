@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Sign KuroCat for macOS with a stable identity so privacy permissions survive updates.
+# Sign KuroFufu for macOS with a stable identity so privacy permissions survive updates.
 #
 # macOS stores Accessibility / Input Monitoring grants together with the app's designated
 # requirement. An ad hoc signature pins that requirement to the binary hash, so every release
 # looks like a different app and users have to grant the permissions again. Signing every
 # release with the same certificate (a self-signed one is enough) keeps the requirement at
-# identifier "com.kurocat.pet" and certificate leaf = H"...", which later releases satisfy.
+# identifier "com.kurofufu.pet" and certificate leaf = H"...", which later releases satisfy.
 #
 # 'sign' picks the identity in this order:
 #   1. MACOS_SIGNING_CERT_P12_BASE64 + MACOS_SIGNING_CERT_PASSWORD (CI secrets), imported into
@@ -16,7 +16,7 @@
 #      users have to grant the permissions again after updating. The release still succeeds.
 set -euo pipefail
 
-CERT_NAME="${MACOS_SIGNING_CERT_NAME:-KuroCat Code Signing}"
+CERT_NAME="${MACOS_SIGNING_CERT_NAME:-KuroFufu Code Signing}"
 SECRET_HINT="Fix the secrets, or delete both of them to fall back to ad hoc signing."
 RCODESIGN_VERSION="0.29.0"
 RCODESIGN_URL="https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/${RCODESIGN_VERSION}/apple-codesign-${RCODESIGN_VERSION}-macos-universal.tar.gz"
@@ -28,9 +28,9 @@ usage() {
   cat <<'EOF'
 Usage:
   scripts/macos-codesign.sh create-cert <output-dir>
-  scripts/macos-codesign.sh sign <KuroCat.app>
-  scripts/macos-codesign.sh requirement <KuroCat.app>
-  scripts/macos-codesign.sh verify <KuroCat.app> [designated-requirement]
+  scripts/macos-codesign.sh sign <KuroFufu.app>
+  scripts/macos-codesign.sh requirement <KuroFufu.app>
+  scripts/macos-codesign.sh verify <KuroFufu.app> [designated-requirement]
   scripts/macos-codesign.sh verify-artifact <file.dmg|file.app.tar.gz> <designated-requirement>
 EOF
   exit "${1:-2}"
@@ -132,7 +132,7 @@ sign_with_p12() {
   cert_info="$("$rcodesign_bin" analyze-certificate \
     --p12-file "$WORK_DIR/signing.p12" \
     --p12-password-file "$WORK_DIR/signing.password" 2>&1)" ||
-    die "could not open the PKCS#12 certificate. MACOS_SIGNING_CERT_P12_BASE64 must be the base64 of kurocat-signing.p12 and MACOS_SIGNING_CERT_PASSWORD its password. $SECRET_HINT"
+    die "could not open the PKCS#12 certificate. MACOS_SIGNING_CERT_P12_BASE64 must be the base64 of kurofufu-signing.p12 and MACOS_SIGNING_CERT_PASSWORD its password. $SECRET_HINT"
 
   fingerprint="$(printf '%s\n' "$cert_info" |
     awk '/^SHA-1 fingerprint:/ { print tolower($3); exit }')"
@@ -177,7 +177,7 @@ sign_app() {
   requirement="$(print_requirement "$app")"
   echo "Designated requirement: $requirement"
   if [[ "$requirement" == *cdhash* ]]; then
-    warn "KuroCat is signed ad hoc, so users have to grant Accessibility and Input Monitoring again after every update. Set MACOS_SIGNING_CERT_P12_BASE64 and MACOS_SIGNING_CERT_PASSWORD to keep the grants."
+    warn "KuroFufu is signed ad hoc, so users have to grant Accessibility and Input Monitoring again after every update. Set MACOS_SIGNING_CERT_P12_BASE64 and MACOS_SIGNING_CERT_PASSWORD to keep the grants."
     step_summary "macOS signing: ad hoc. Users have to grant Accessibility and Input Monitoring again after updating."
   else
     step_summary "macOS signing: $requirement"
@@ -220,8 +220,10 @@ verify_artifact() {
 
 create_cert() {
   local out="$1" fingerprint
-  [[ ! -e "$out/kurocat-signing.p12" ]] ||
-    die "$out/kurocat-signing.p12 already exists. Keep using it: a new certificate makes users grant the permissions again."
+  for existing in "$out/kurofufu-signing.p12" "$out/kurocat-signing.p12"; do
+    [[ ! -e "$existing" ]] ||
+      die "$existing already exists. Keep using it: a new certificate makes users grant the permissions again."
+  done
   command -v openssl >/dev/null || die "openssl is required"
 
   umask 077
@@ -247,32 +249,32 @@ subjectKeyIdentifier = hash
 EOF
   openssl req -new -x509 -newkey rsa:2048 -nodes -days 7300 -sha256 \
     -config "$WORK_DIR/openssl.cnf" \
-    -keyout "$WORK_DIR/signing.key" -out "$out/kurocat-signing.crt" >/dev/null 2>&1 ||
+    -keyout "$WORK_DIR/signing.key" -out "$out/kurofufu-signing.crt" >/dev/null 2>&1 ||
     die "openssl could not create the certificate"
 
-  KUROCAT_P12_PASSWORD="$(openssl rand -base64 24)"
-  export KUROCAT_P12_PASSWORD
+  KUROFUFU_P12_PASSWORD="$(openssl rand -base64 24)"
+  export KUROFUFU_P12_PASSWORD
   # 3DES / SHA-1 keeps the PKCS#12 file importable by the macOS security tool.
   openssl pkcs12 -export -name "$CERT_NAME" \
-    -inkey "$WORK_DIR/signing.key" -in "$out/kurocat-signing.crt" \
+    -inkey "$WORK_DIR/signing.key" -in "$out/kurofufu-signing.crt" \
     -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 \
-    -passout env:KUROCAT_P12_PASSWORD -out "$out/kurocat-signing.p12"
-  base64 -i "$out/kurocat-signing.p12" -o "$out/kurocat-signing.p12.base64"
-  printf '%s' "$KUROCAT_P12_PASSWORD" > "$out/kurocat-signing.password"
-  fingerprint="$(openssl x509 -in "$out/kurocat-signing.crt" -noout -fingerprint -sha1 |
+    -passout env:KUROFUFU_P12_PASSWORD -out "$out/kurofufu-signing.p12"
+  base64 -i "$out/kurofufu-signing.p12" -o "$out/kurofufu-signing.p12.base64"
+  printf '%s' "$KUROFUFU_P12_PASSWORD" > "$out/kurofufu-signing.password"
+  fingerprint="$(openssl x509 -in "$out/kurofufu-signing.crt" -noout -fingerprint -sha1 |
     cut -d= -f2 | tr -d ':')"
 
   cat <<EOF
 Created a self-signed code signing certificate, valid for 20 years.
   Certificate SHA-1: $fingerprint
-  Files: $out/kurocat-signing.p12, kurocat-signing.p12.base64, kurocat-signing.password
+  Files: $out/kurofufu-signing.p12, kurofufu-signing.p12.base64, kurofufu-signing.password
 
 Add it to the repository's GitHub Actions secrets:
-  gh secret set MACOS_SIGNING_CERT_P12_BASE64 < "$out/kurocat-signing.p12.base64"
-  gh secret set MACOS_SIGNING_CERT_PASSWORD < "$out/kurocat-signing.password"
+  gh secret set MACOS_SIGNING_CERT_P12_BASE64 < "$out/kurofufu-signing.p12.base64"
+  gh secret set MACOS_SIGNING_CERT_PASSWORD < "$out/kurofufu-signing.password"
 
-Back up kurocat-signing.p12 and its password, and sign every release with this certificate.
-With a different certificate macOS treats KuroCat as a new app, and users have to grant
+Back up kurofufu-signing.p12 and its password, and sign every release with this certificate.
+With a different certificate macOS treats KuroFufu as a new app, and users have to grant
 the permissions again.
 EOF
 }

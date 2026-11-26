@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-KuroCat Download Tracker & Analytics Dashboard for qianyi.one/kurocat
+KuroFufu Download Tracker & Analytics Dashboard for qianyi.one/kurofufu
 - Zero external dependencies (Python 3.10+ stdlib + sqlite3)
-- Serves /kurocat/releases/* via Nginx X-Accel-Redirect (zero memory file streaming)
+- Serves /kurofufu/releases/* via Nginx X-Accel-Redirect (zero memory file streaming)
 - Records every download event in SQLite (WAL) + append-only JSONL
 - Smartly filters HEAD probes, multi-part Range chunks, and 15s duplicate hits
-- Exposes public aggregate JSON (/kurocat/api/stats), GitHub outbound beacon (/kurocat/api/track-outbound),
-  and token-protected interactive dashboard + CSV/JSON export (/kurocat/stats?token=...)
+- Exposes public aggregate JSON (/kurofufu/api/stats), GitHub outbound beacon (/kurofufu/api/track-outbound),
+  and token-protected interactive dashboard + CSV/JSON export (/kurofufu/stats?token=...)
 """
 
 from __future__ import annotations
@@ -31,17 +31,21 @@ from urllib.request import Request, urlopen
 
 CST = timezone(timedelta(hours=8))
 
-HOST = os.environ.get("KUROCAT_TRACKER_HOST", "127.0.0.1")
-PORT = int(os.environ.get("KUROCAT_TRACKER_PORT", "28460"))
-RELEASES_ROOT = Path(os.environ.get("KUROCAT_RELEASES_ROOT", "/var/www/qianyi.one/kurocat/releases")).resolve()
-DATA_DIR = Path(os.environ.get("KUROCAT_DATA_DIR", "/var/lib/kurocat-stats")).resolve()
+def tracker_env(name: str, default: str = "") -> str:
+    return os.environ.get(f"KUROFUFU_{name}", os.environ.get(f"KUROCAT_{name}", default))
+
+
+HOST = tracker_env("TRACKER_HOST", "127.0.0.1")
+PORT = int(tracker_env("TRACKER_PORT", "28460"))
+RELEASES_ROOT = Path(tracker_env("RELEASES_ROOT", "/var/www/qianyi.one/kurofufu/releases")).resolve()
+DATA_DIR = Path(tracker_env("DATA_DIR", "/var/lib/kurofufu-stats")).resolve()
 DB_PATH = DATA_DIR / "downloads.db"
 JSONL_PATH = DATA_DIR / "downloads.jsonl"
 GITHUB_CACHE_PATH = DATA_DIR / "github_cache.json"
-GITHUB_REPO = os.environ.get("KUROCAT_GITHUB_REPO", "qianyiai/kurocat").strip()
-GITHUB_TOKEN = os.environ.get("KUROCAT_GITHUB_TOKEN", "").strip()
-GITHUB_REFRESH_SEC = int(os.environ.get("KUROCAT_GITHUB_REFRESH_SEC", "180"))
-STATS_TOKEN = os.environ.get("KUROCAT_STATS_TOKEN", "").strip()
+GITHUB_REPO = tracker_env("GITHUB_REPO", "hls333555/kurofufu").strip()
+GITHUB_TOKEN = tracker_env("GITHUB_TOKEN").strip()
+GITHUB_REFRESH_SEC = int(tracker_env("GITHUB_REFRESH_SEC", "180"))
+STATS_TOKEN = tracker_env("STATS_TOKEN").strip()
 DEDUP_WINDOW_SEC = 15
 
 DB_LOCK = threading.Lock()
@@ -72,7 +76,7 @@ def load_github_cache_from_disk() -> None:
 def fetch_github_downloads_once() -> None:
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "kurocat-dl-tracker/1.0 (+https://qianyi.one/kurocat/)",
+        "User-Agent": "kurofufu-dl-tracker/1.0 (+https://github.com/hls333555/kurofufu)",
     }
     if GITHUB_TOKEN:
         headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
@@ -563,7 +567,7 @@ def render_dashboard_html(data: dict[str, Any], token: str, show_raw: bool) -> s
     if not table_rows:
         table_rows = '<tr><td colspan="7" class="empty">暂无记录</td></tr>'
 
-    toggle_raw_href = f"/kurocat/stats?token={tok_q}&raw={'0' if show_raw else '1'}"
+    toggle_raw_href = f"/kurofufu/stats?token={tok_q}&raw={'0' if show_raw else '1'}"
     toggle_raw_label = "仅看有效下载" if show_raw else "包含探测/分片"
 
     return f"""<!DOCTYPE html>
@@ -572,7 +576,7 @@ def render_dashboard_html(data: dict[str, Any], token: str, show_raw: bool) -> s
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex,nofollow" />
-  <title>KuroCat 下载监控面板 · qianyi.one</title>
+  <title>KuroFufu 下载监控面板 · qianyi.one</title>
   <style>
     :root {{
       --bg: #000;
@@ -667,14 +671,14 @@ def render_dashboard_html(data: dict[str, Any], token: str, show_raw: bool) -> s
   <div class="wrap">
     <div class="topbar">
       <div class="title-area">
-        <h1>🐈‍⬛ KuroCat 下载监控面板（qianyi.one）</h1>
+        <h1>🐈‍⬛ KuroFufu 下载监控面板（qianyi.one）</h1>
         <p>更新时间：{html.escape(data["updated_at_cst"])}（北京时间） · 自动过滤 HEAD 探测、续传分片与 15 秒内重复请求</p>
       </div>
       <div class="toolbar">
-        <a class="btn" href="/kurocat/">返回官网</a>
+        <a class="btn" href="/kurofufu/">返回官网</a>
         <a class="btn" href="{toggle_raw_href}">{toggle_raw_label}</a>
-        <a class="btn" href="/kurocat/stats?token={tok_q}&format=json" target="_blank">JSON</a>
-        <a class="btn" href="/kurocat/stats?token={tok_q}&format=csv">导出 CSV</a>
+        <a class="btn" href="/kurofufu/stats?token={tok_q}&format=json" target="_blank">JSON</a>
+        <a class="btn" href="/kurofufu/stats?token={tok_q}&format=csv">导出 CSV</a>
         <button class="btn btn-lime" type="button" onclick="location.reload()">刷新数据</button>
       </div>
     </div>
@@ -835,7 +839,7 @@ class TrackerHandler(BaseHTTPRequestHandler):
         )
 
         # Delegate actual file transfer to Nginx internal sendfile location
-        accel_path = "/_kurocat_releases/" + quote(clean_rel, safe="/")
+        accel_path = "/_kurofufu_releases/" + quote(clean_rel, safe="/")
         self.send_response(HTTPStatus.OK)
         self.send_header("X-Accel-Redirect", accel_path)
         self.send_header("Content-Type", "application/octet-stream")
@@ -845,10 +849,10 @@ class TrackerHandler(BaseHTTPRequestHandler):
 
     def do_HEAD(self) -> None:
         parsed = urlparse(self.path)
-        if parsed.path.startswith("/kurocat/releases/"):
-            self._handle_release_file(parsed.path[len("/kurocat/releases/"):])
+        if parsed.path.startswith("/kurofufu/releases/"):
+            self._handle_release_file(parsed.path[len("/kurofufu/releases/"):])
             return
-        if parsed.path == "/kurocat/api/stats":
+        if parsed.path == "/kurofufu/api/stats":
             self._send_bytes(HTTPStatus.OK, "application/json; charset=utf-8", b"", {"Cache-Control": "no-store"})
             return
         self._send_bytes(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"")
@@ -858,11 +862,11 @@ class TrackerHandler(BaseHTTPRequestHandler):
         path = parsed.path
         qs = parse_qs(parsed.query)
 
-        if path.startswith("/kurocat/releases/"):
-            self._handle_release_file(path[len("/kurocat/releases/"):])
+        if path.startswith("/kurofufu/releases/"):
+            self._handle_release_file(path[len("/kurofufu/releases/"):])
             return
 
-        if path == "/kurocat/api/stats":
+        if path == "/kurofufu/api/stats":
             valid_token = self._check_admin_token(qs)
             if not valid_token:
                 self._send_bytes(
@@ -898,7 +902,7 @@ class TrackerHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if path in ("/kurocat/stats", "/kurocat/stats/"):
+        if path in ("/kurofufu/stats", "/kurofufu/stats/"):
             valid_token = self._check_admin_token(qs)
             if not valid_token:
                 self._send_bytes(
@@ -926,7 +930,7 @@ class TrackerHandler(BaseHTTPRequestHandler):
 
             if fmt == "csv":
                 csv_bytes = render_csv(data["recent"])
-                fname = f"kurocat-downloads-{data['today_cst'].replace('-', '')}.csv"
+                fname = f"kurofufu-downloads-{data['today_cst'].replace('-', '')}.csv"
                 self._send_bytes(
                     HTTPStatus.OK,
                     "text/csv; charset=utf-8",
@@ -951,7 +955,7 @@ class TrackerHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
-        if parsed.path != "/kurocat/api/track-outbound":
+        if parsed.path != "/kurofufu/api/track-outbound":
             self._send_bytes(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Not Found")
             return
 
@@ -989,7 +993,7 @@ def main() -> None:
     init_storage()
     start_github_sync_thread()
     server = ThreadingHTTPServer((HOST, PORT), TrackerHandler)
-    print(f"kurocat-dl-tracker listening on http://{HOST}:{PORT} (root={RELEASES_ROOT}, db={DB_PATH})", flush=True)
+    print(f"kurofufu-dl-tracker listening on http://{HOST}:{PORT} (root={RELEASES_ROOT}, db={DB_PATH})", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

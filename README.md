@@ -1,4 +1,4 @@
-# 🐈‍⬛ KuroCat — Open-Source Desktop Typing Cat Pet · 桌面打字小黑猫伴侣
+# 🎵 KuroFufu — 初音未来 Fufu 桌宠
 
 <p align="center">
   <strong>🇨🇳 简体中文</strong> &nbsp;|&nbsp;
@@ -7,203 +7,153 @@
 </p>
 
 <p align="center">
-  <a href="https://qianyi.one/kurocat/"><img src="https://img.shields.io/badge/Website-qianyi.one%2Fkurocat-d4f044?style=flat-square&logo=googlechrome&logoColor=111" alt="KuroCat Official Website" /></a>
-  <a href="https://github.com/qianyiai/kurocat/releases/latest"><img src="https://img.shields.io/github/v/release/qianyiai/kurocat?style=flat-square&color=38bdf8" alt="Latest Release" /></a>
-  <a href="https://github.com/qianyiai/kurocat/blob/main/LICENSE"><img src="https://img.shields.io/github/license/qianyiai/kurocat?style=flat-square&color=22c55e" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Platform-Win11%2F10%2F7%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-818cf8?style=flat-square" alt="Cross Platform" />
+  <a href="https://github.com/hls333555/kurofufu/releases"><img src="https://img.shields.io/badge/GitHub-Releases-59c6c1?style=flat-square&amp;logo=github" alt="KuroFufu Releases" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Code-MIT-22c55e?style=flat-square" alt="MIT 代码许可" /></a>
+  <img src="https://img.shields.io/badge/Build-Windows%20%7C%20macOS%20%7C%20Linux-818cf8?style=flat-square" alt="Windows、macOS、Linux 桌面构建目标" />
 </p>
 
-> 🌐 **官方网站与网页端在线试玩 / 国内高速下载**：[**https://qianyi.one/kurocat/**](https://qianyi.one/kurocat/)
-> 🇺🇸 **KuroCat** is a lightweight, transparent, always-on-top **open-source desktop typing cat companion (Bongo Cat alternative)** for Windows, macOS, Linux & Android — built with **Tauri v2 + Rust**, featuring 6 hand-crafted cats + BigFish whale-girl, native **OBS transparent Browser Source**, password privacy guard, and a built-in **MCP server** for AI cat creation. ([Read in English →](./README.en.md))
+KuroFufu 是一款透明、可置顶的初音未来 Fufu 桌宠。它会跟随光标、打字、握鼠标，也会用两侧马尾帮忙拍键。桌面端使用 Tauri v2、Rust 和 Canvas 2D。
 
-轻量级 **Windows（Win11/10 & Win7 SP1）/ macOS（10.15+ Apple Silicon & Intel）/ Linux（银河麒麟 KylinOS / Ubuntu / UOS）** 透明置顶桌面打字猫咪伴侣（开箱自带 **6 款手绘猫咪皮肤 + 🐳 大肥鱼（鲸鱼娘）**：经典小黑猫、暖奶茶布偶猫、大橘猫、三花猫、奶牛猫、暹罗猫、大肥鱼，支持**输密码自动闭眼/捂眼防偷窥**，并原生内置 **MCP 协议服务端**，支持用 AI 一句话定制或新增更多你自己的猫咪！），基于 **Tauri v2（Rust 全局原生钩子 + 内置 MCP 引擎 + HTML5 Canvas 2D）** 打造。单文件轻量低耗，零外部运行时依赖。
+[下载安装](https://github.com/hls333555/kurofufu/releases) · [本地网页试玩](#playground)
 
-## 🎬 在线试玩预览 & 鲸鱼娘 14s 演示视频
+## 🎬 动作演示
 
-<table>
-  <tr>
-    <td align="center" width="54%" valign="top">
-      <a href="https://qianyi.one/kurocat/" target="_blank" rel="noopener">
-        <img src="docs/playground-demo.webp" alt="KuroCat 官网默认 3D 实时试玩（睡觉打盹 → 吵醒起床气狂打字 · 6 款猫咪皮肤切换）" width="400" />
-      </a>
-      <br/>
-      <strong>🎮 <a href="https://qianyi.one/kurocat/">点此进入官网实时在线试玩（默认 3D · 直接敲键盘 &amp; 摸猫头）→</a></strong>
-      <br/>
-      <sub>默认 3D 立体手办 / 2D 经典一键切换 · 5 语言界面 · 起床气 &amp; 摸头呼噜 · 65%/108 键 · 密码防偷窥 · 20%–150% 无级缩放</sub>
-    </td>
-    <td align="center" width="46%" valign="top">
-      <a href="https://qianyi.one/kurocat/#whale-demo" target="_blank" rel="noopener">
-        <img src="docs/whale-demo.webp" alt="KuroCat 🐳 大肥鱼（鲸鱼娘）14s 演示视频（鼠标 + 打字 + 鲸尾三同动 · 加速笑开花 · 密码捂眼防偷窥）" width="272" />
-      </a>
-      <br/>
-      <strong>🐳 <a href="https://qianyi.one/kurocat/#whale-demo">观看 1080×1920 60fps 含音效原版视频 →</a></strong>
-      <br/>
-      <sub>
-        鼠标 + 手打字 + 鲸尾甩拍三同动 → 加速笑开花 → 密码捂眼防偷窥<br/>
-        📥 <a href="https://qianyi.one/kurocat/media/whale-douyin-14s.mp4">下载原版 MP4（国内高速）</a> · <a href="https://github.com/qianyiai/kurocat/releases/download/v4.7.0/KuroCat-whale-demo-14s.mp4">GitHub 原片</a>
-      </sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="初音未来 Fufu 待机、追踪光标、握鼠标打字、双马尾拍键和隐私捂眼的实机动画" /></a>
+</p>
 
-## 📥 直接下载使用（Windows / Win7 / macOS / Linux）
+<p align="center"><sub>v1.0.0 的 2D 实录，包含单侧与双侧马尾拍键、鼠标联动和隐私模式。</sub></p>
 
-前往 [Releases](https://github.com/qianyiai/kurocat/releases) 页面或直接点击下方最新 **`v5.1.1`** 安装包下载（全新升级 **5 语言桌面多语言（简中/繁中/EN/日本語/한국어 + 跟随系统）**、**内存深度瘦身（关闭菜单 25s 自动销毁闲置进程立省 ~50 MB、3D 切 2D 8s 自动释放 WebGL、键帽贴图显存降 9 倍）**、**2D 彻底清除 44 处每帧高斯模糊大幅提速 + 60/30 FPS 省电档位**、**3D/2D 统一「睡着动鼠标/敲键触发起床气 + 摸头秒消气」**、**macOS 免费版覆盖升级权限自修复**，并完整保留 **✨ 3D 立体手办 / 🎨 2D 经典双引擎**、**3D 项圈铃铛与游戏自动电竞耳机**、**MCP AI 捏猫**、**OBS 透明直播源** 与 **密码防偷窥**）：
+## 📥 下载与平台
 
-- **🪟 Windows 10 / 11（65% 经典安装版 · `v5.1.1`）**：[**`KuroCat-5.1.1-x64-setup.exe`**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-5.1.1-x64-setup.exe)（2.15 MB）｜[**官网国内高速下载**](https://qianyi.one/kurocat/#download)
-  - 默认 65% 紧凑机械键盘，自动创建桌面 **`KuroCat`** 图标、开始菜单与系统卸载入口；右键或托盘随时一键切换 **108 键全尺寸小键盘**、**🐳 大肥鱼（鲸鱼娘）**、**OBS 透明直播源** 与 App 内一键更新。
-  - **常见问题说明**：
-    - **Edge / Chrome 浏览器提示「通常不会下载 `.exe`」怎么办？**（开源免费软件未购商业代码签名证书，全量源码公开可放心信任）：
-      - **Edge 浏览器**：鼠标移到该下载条上 → 点右侧 **三个点 `···`** → 点 **「保留」** → 弹窗出现「删除」按钮时，点开旁边的 **下箭头 `▾`（显示更多）** → 选择 **「仍然保留」** 即可完成下载。
-      - **Chrome 浏览器**：按 `Ctrl + J` 打开下载记录 → 点 **「保留危险文件」** → **「仍然保留」**。
-      - **双击安装若弹出蓝框「Windows 已保护你的电脑」**：点 **「更多信息」** → 点 **「仍要运行」** 即可。
-    - 极少数老版 Win10 / LTSC 精简版若提示缺少 `WebView2 Runtime`，安装微软官方 1.8 MB 引导程序（右键「以管理员身份运行」）即可：[`MicrosoftEdgeWebview2Setup.exe`](https://go.microsoft.com/fwlink/p/?LinkId=2124703)。
-    - **游戏全屏 / 管理员权限 / OBS 直播提示**：单机与常规游戏在 Win10/11 全屏优化（FSO）或「无边框窗口化」下内置持续 Z 序置顶守卫且绝不抢焦点（建议开启「锁定鼠标穿透」，按 `Alt` 随时解锁）；若游戏本身以管理员权限运行导致无法捕获键鼠，右键系统托盘点击 **「以管理员身份重启（捕获游戏键鼠）」** 即可无缝提权；直播录屏可直接右键小猫或托盘点 **「复制 OBS 透明源地址」**（自动开启本机 `http://127.0.0.1:27421/obs`，OBS 添加浏览器源即享原生 Alpha 透明通道免抠像，支持「仅 OBS 显示」隐藏桌面猫且同步防密码泄露）；玩无畏契约 / 三角洲行动等强内核反作弊网游建议右键托盘开启 **「暂停监听并隐藏（游戏反作弊护航）」**。
-- **🖥️ Windows 7 SP1（64 位专属兼容绿包版 · `v5.1.1`）**：[**`KuroCat-v5.1.1-win7-x64-portable.zip`**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-win7-x64-portable.zip)（178.94 MB）｜[**官网国内高速下载**](https://qianyi.one/kurocat/releases/v5.1.1/KuroCat-v5.1.1-win7-x64-portable.zip)
-  - 原生 PE 6.01 编译（零 Win8/Win10 DLL 依赖），内置微软官方最后一版支持 Win7 的离线 **WebView2 109.0.1518.78** 运行库，并搭载 **Win7 原生 256 级逐像素透明抗锯齿渲染（`UpdateLayeredWindow`）**，开不开 Aero 均无白底框与锯齿；解压后保持 `KuroCat.exe` 与 `WebView2Runtime` 同目录直接双击即可运行。
-- **🍎 macOS 10.15 Catalina+（Apple Silicon M1–M4 & Intel 通用版 · `v5.1.1`）**：[**`KuroCat-v5.1.1-macos-universal.dmg`**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-macos-universal.dmg)（5.93 MB）｜[**官网国内高速下载**](https://qianyi.one/kurocat/releases/v5.1.1/KuroCat-v5.1.1-macos-universal.dmg)
-  - 打开 `.dmg` 将 `KuroCat.app` 拖入「应用程序」文件夹运行，内置 3D/2D 切换、65% / 108 键切换与全部 7 款皮肤（含 🐳 大肥鱼鲸鱼娘）。
-  - **首次打开说明（开源未公证应用）**：若提示「无法验证开发者」或「已损坏」，在终端执行一次 `xattr -cr /Applications/KuroCat.app` 后即可正常打开（后续 App 内一键升级会自动处理，无需再敲命令）。
-  - **键盘与鼠标监听权限**：首次启动会自动弹出系统授权引导，请在「系统设置 → 隐私与安全性」中同时勾选 **「辅助功能」与「输入监控」** 里的 `KuroCat`（即开即生效，兼容 Karabiner-Elements；若覆盖升级后权限未生效，在列表中选中 `KuroCat` 点左下角 `-` 删除再重新 `+` 添加即可）。
-  - **macOS Stdio MCP 路径**：`/Applications/KuroCat.app/Contents/MacOS/KuroCat`（参数 `--mcp`），或在桌宠运行时直接连接 `http://127.0.0.1:27420/mcp`。
-- **🐧 Linux / Ubuntu 22.04+ / Debian 12+ / 银河麒麟 V11+ / UOS（`v5.1.1`）**：
-  - **x86_64（Intel / AMD / 兆芯 / 海光）**：[**`.deb`（2.38 MB）**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-linux-amd64.deb) · [**`.AppImage`（77.52 MB）**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-linux-amd64.AppImage)
-  - **ARM64（飞腾 / 鲲鹏 / 树莓派）**：[**`.deb`（2.34 MB）**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-linux-arm64.deb) · [**`.AppImage`（75.69 MB）**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-linux-arm64.AppImage)
-  - **系统要求说明**：基于 Tauri v2 + Ubuntu 22.04 基线构建，需要 **`glibc >= 2.34`** 且（`.deb` 版）依赖 **`libwebkit2gtk-4.1-0`** 与 **`libayatana-appindicator3-1`**（适用于 Ubuntu 22.04+ / Debian 12+ / 银河麒麟 V11+ 等发行版；**暂不支持基于 Ubuntu 20.04 / `glibc 2.31` / `webkit2gtk-4.0` 的银河麒麟 V10 SP1**）。
-  - 原生动态加载 X11 `XRecord`（免 root 捕获全局键鼠，Wayland 自动支持 `evdev` 回退），官网亦提供全部国内高速镜像：[`https://qianyi.one/kurocat/#linux-download`](https://qianyi.one/kurocat/#linux-download)。
+安装包和版本说明见 [KuroFufu Releases](https://github.com/hls333555/kurofufu/releases)。也可以按下文步骤从源码构建。
+
+| 平台 | 当前发布工作流的产物 |
+| --- | --- |
+| Windows x64 | NSIS 安装程序 `KuroFufu-*-x64-setup.exe` |
+| macOS Apple 芯片与 Intel | Universal `.dmg` 和 `.app.tar.gz`。 |
+| Linux x86_64 与 ARM64 | `.deb`，以及成功构建时的 `.AppImage`。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
+
+macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予「辅助功能」和「输入监控」。覆盖安装临时签名的测试包后，macOS 可能要求重新授权。[桌面发布工作流](.github/workflows/release.yml)
 
 ## ✨ 核心特性
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="website/public/assets/showcase-108key.webp" alt="65% 紧凑 / 108 键全尺寸 × 面向猫咪 / 面向观众双视角" />
-      <br/><sub>65% 紧凑 / 108 键全尺寸 × 面向猫咪 / 面向观众双视角</sub>
+      <img src="docs/fufu-keyboard.webp" alt="65% 紧凑键盘面向 Fufu 与面向观众对照" />
+      <br/><sub>65% 紧凑键盘的两种朝向</sub>
     </td>
     <td align="center" width="50%">
-      <img src="website/public/assets/showcase-mouse.webp" alt="鼠标左/右键独立高亮 + 自动更新提醒" />
-      <br/><sub>鼠标左/右键独立双色高亮 + App 内自动更新提醒</sub>
+      <img src="docs/fufu-mouse.webp" alt="Fufu 握鼠标时左键与右键各自高亮" />
+      <br/><sub>鼠标左键与右键的独立反馈</sub>
     </td>
   </tr>
 </table>
 
-- **7 款内置皮肤（6 款猫咪 + 🐳 大肥鱼鲸鱼娘）+ MCP 无限自定义**：
-  - **🐈‍⬛ 经典小黑猫** / **🐱 暖奶茶布偶猫** / **🍊 大橘猫**（虎斑 `M` 额纹 + 环纹尾） / **🌸 三花猫** / **🐄 奶牛猫**（燕尾服 + 白手套） / **🤎 暹罗猫**（挖煤重点色） / **🐳 大肥鱼（鲸鱼娘）**（三肢同步键鼠 + 鲸鱼尾拍打右侧功能键带水花特效 + 稳定 4 表情与手速腮红），右键或系统托盘 0.1 秒一键无缝切换。
-  - **🙈 系统级输密码自动闭眼 / 捂眼防偷窥**：Windows（UI Automation `CurrentIsPassword` + Win32 `ES_PASSWORD`）与 macOS（`IsSecureEventInputEnabled` + `AXSecureTextField`）自动感知密码输入框，Rust 底层钩子直接拦截真实按键不外传——猫咪温柔闭眼、大肥鱼双手捂眼并覆盖键盘防窥遮罩，可右键/托盘随时开关。
-  - **🤖 原生内置 MCP 服务（AI 一句话捏自己的猫）**：无需装 Node.js 或 Python，直接把自家猫照片发给 **Claude Desktop / Cursor / Antigravity / Windsurf / Cline**，AI 通过内置 MCP 工具自动生成橘猫（虎斑 `M` 额纹 + 环纹尾）、三花猫、奶牛猫、暹罗猫、英短蓝猫或带专属胎记斑块的独一无二桌宠，**0.4 秒热更新到桌面、无需重启**！
-- **65% / 108 键全尺寸可选 + 键盘正反视角可选 + 鼠标左右键独立识别**：
-  - 支持 **65% 紧凑机械键盘** 与 **108 键全尺寸机械键盘（完整 F1~F12、PrtSc/ScrLk/Pause、顶部 4 颗多媒体键、独立方向/编辑区与完整数字小键盘，含 2U 竖长 `+` 与独立小回车 `Num↵`）**，右键或托盘一键切换并自动平滑调整窗口宽度。
-  - 支持 **「面向猫咪（180° 真实视角）」** 与 **「面向观众（正向字母易读视角）」** 自由切换，同步重投影 3D 梯形透视与鼠标左右键朝向！
-  - 鼠标左键（`L`）、右键（`R`）、中键/滚轮完全独立区分高亮（左键用猫咪主强调色、右键用高对比珊瑚橙/天蓝色、各自带 3D 按下阴影与迷你 `LMB`/`RMB` 气泡），猫爪握鼠时自动露出双键并向对应按键偏移轻拍，支持左右键同时按住！
-  - 纯打字时头部与上身随敲击节奏灵动左右晃动歪头，未敲键一侧自动蜷爪收在胸前。
-- **App 内自动新版本提醒 & 一键升级**：启动后及定时静默检测 GitHub Releases 新版本，有更新时自动在猫头上方弹出轻量提醒条，右键猫咪或系统托盘点 **「检查更新」** 即可自动下载、SHA-256 校验并静默安装重启（Windows 安装版 / 绿色单文件版 / macOS 通用版均支持）。
-- **摸头眯眼与呼噜互动**：鼠标移到猫头上自动切换为黑白描边小手光标，来回抚摸即触发慵懒细眯眼表情，并伴随 Web Audio 实时合成的温柔猫咪呼噜声（默认开启，可随时开关，不干扰自身键鼠声音）。
-- **错落弹跳 3D 按键气泡**：键盘上方实时弹出白底立体键帽，支持一键隐藏（输密码更安心）。
-- **智能鼠标穿透 & 系统托盘**：透明区域自动点击穿透不遮挡办公或游戏，右键猫咪或系统托盘可一键切换外观、使用 **20%–150% 丝滑滑动条**无级调节尺寸、开关 MCP 服务并**一键复制 MCP 配置**。
-- **多显示器选择 & macOS 原生全屏悬浮**：Windows 与 macOS 系统托盘均提供 **「选择显示器」** 子菜单，可将桌宠固定到指定显示器的工作区右下角（拔插外接屏自动回退主屏并在重连后恢复，拖动或选择「自由摆放」即可解除固定）；macOS 13+ 原生支持跨 App 全屏空间悬浮显示。
+- **键鼠联动**。双手随按键伸出和收回，触到键帽后高亮。按住鼠标时仍可打字，左右键、中键和滚轮各自反馈。可关闭键盘上方的悬浮气泡。
+- **双马尾拍键**。两侧各负责半边键盘。支持智能、边缘、自定义和关闭。通过「键盘 · OBS · 系统 → 双马尾拍键模式」设置，也可以直接点选键帽；拍键有水滴和涟漪。马尾与手或鼠标重叠时会短暂淡变，触键时恢复不透明。
+- **表情与待机**。跟随实际光标或最近操作的键鼠位置，待机时呼吸、眨眼和摆发。连续打字会由害羞转为开心，来回摸头会抬手、闭眼笑并浮出粒子。活动帧率上限有 60／30 FPS 两档，普通待机目标为 30 FPS。
+- **键盘朝向**。默认是 65% 紧凑布局、面向 Fufu，也可切为面向观众。108 键渲染与旧配置兼容，界面里的 108 键切换按钮暂时禁用。
+- **桌面控制**。透明区域点击穿透，可锁定穿透并用 Alt／Option 临时解锁。右键菜单或托盘提供置顶、开机自启和 20%–150% 缩放，Windows 和 macOS 可选择显示器。macOS 使用透明底的 Fufu 菜单栏图标。
+- **密码隐私**。Windows 和 macOS 在检测到密码输入框时抑制按键转发，Fufu 双手遮眼，键盘显示遮罩并隐藏气泡。网页试玩可用隐私按钮或测试密码框体验。
+- **OBS 透明直播源**。在设置里开启并复制地址，默认是 `http://127.0.0.1:27421/obs`。把地址加到 OBS 的「浏览器」来源即可，画面会同步键鼠和隐私状态。也可开启「仅 OBS 显示」来隐藏桌宠窗口。
+- **更新与语言**。可从应用内检查当前 fork 的 GitHub Releases。Windows 安装版和 macOS 支持应用内更新，Linux 会在浏览器打开下载地址。桌面界面有简体中文、繁體中文、英语、日语、韩语及跟随系统。
 
-## 🤖 MCP 接入指南（用 AI 改猫 / 加自己的猫）
+当前开放的外观是**初音未来 Fufu 2D**。大肥鱼保留在源码中作为动作基准，换肤与 3D 入口暂时关闭。
 
-KuroCat `v4.0.0+` 单文件程序原生内置 **Stdio** 与 **本机 Streamable HTTP（`127.0.0.1:27420`）** 双模式 MCP Server，无需任何额外依赖！
+## 🤖 MCP 接入指南
 
-### 最快接入方式
-1. 运行 `KuroCat`，右键猫咪 → 确认勾选 **「开启 MCP 扩展」** → 点击 **「复制 MCP 配置」**。
-2. 粘贴到你常用的 AI 客户端 MCP 配置文件（Claude Desktop / Cursor / Antigravity / Windsurf / Cline）：
+MCP 设置入口已隐藏。已有客户端可继续使用 Stdio，或在桌宠运行且 MCP 已启用时连接本机 HTTP。连接名为 `kurofufu`。本机 HTTP 默认启用，只用 Stdio 时可在 `settings.json` 中将 `mcpEnabled` 设为 `false`。
 
-**方式 A：Stdio 模式（通用推荐，所有 MCP 客户端均支持）**
+### 方式 A · Stdio
+
+下例使用 macOS 的默认应用路径。Windows 请换为实际的 `KuroFufu.exe` 路径。
+
 ```json
 {
   "mcpServers": {
-    "kurocat": {
-      "command": "C:\\Users\\<你的用户名>\\AppData\\Local\\KuroCat\\KuroCat.exe",
+    "kurofufu": {
+      "command": "/Applications/KuroFufu.app/Contents/MacOS/KuroFufu",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-**方式 B：本机 HTTP 模式（桌宠运行时直接连接）**
+### 方式 B · 本机 HTTP
+
 ```json
 {
   "mcpServers": {
-    "kurocat": {
+    "kurofufu": {
       "url": "http://127.0.0.1:27420/mcp"
     }
   }
 }
 ```
 
-### 试试这样跟 AI 说
-- *「帮我用 KuroCat MCP 新增一只大橘猫（虎斑纹 + 白手套 + 橘色高亮键盘），并马上切过去」*
-- *「看这张我家三花猫的照片，用 KuroCat MCP 按它的花色和斑点给我捏一只专属桌宠！」*
-- *「把桌宠放大到 125%，关闭悬浮按键气泡，切回小黑猫」*
-
-### 内置 MCP 工具清单
-| 工具名 | 功能说明 |
+| 工具 | 当前用途 |
 | --- | --- |
-| `list_cats` | 查看所有内置与自定义猫咪外观及当前激活的猫 |
-| `get_cat_schema` | 获取完整花色参数规范、6 种花纹（`solid`/`bicolor`/`tuxedo`/`tabby`/`calico`/`siamese`）、自定义斑点坐标与常见品种模板 |
-| `upsert_cat` | 新增或修改任意自定义猫咪（毛色、花纹、耳朵、瞳色、尾巴、白手套、高亮色、自定义胎记斑块），实时热更新上屏 |
-| `switch_cat` | 按 ID 秒切桌面当前显示的猫咪 |
-| `delete_cat` | 删除指定自定义猫咪（或重置内置外观） |
-| `get_settings` / `update_settings` | 读取或实时修改缩放比例、按键气泡、呼噜声、置顶、穿透锁定与开机自启 |
+| `get_settings` / `update_settings` | 读取或保存缩放、气泡、置顶、穿透、键盘朝向，以及 `twinTailKeyMode` 和 `twinTailKeyIds`。 |
+| `list_fufus` / `get_fufu_schema` | 查看内置与自定义外观记录，以及旧有自定义外观格式。 |
+| `upsert_fufu` / `delete_fufu` | 保存或删除自定义外观记录。当前桌面固定使用 Fufu 2D。 |
 
-自定义猫咪配置保存在：
-- **Windows**：`%APPDATA%\kuro-cat-pet\cats.json`
-- **macOS**：`~/Library/Application Support/kuro-cat-pet/cats.json`
-
-也可手动编辑，桌宠自动实时热重载。
+配置目录为 Windows 的 `%APPDATA%\kuro-fufu-pet`、macOS 的 `~/Library/Application Support/kuro-fufu-pet`、Linux 的 `~/.config/kuro-fufu-pet`。兼容读取旧配置的 `tailKeyMode`、`tailKeyIds`，保存时使用新的双马尾字段。
 
 ## 🛠️ 本地源码构建
 
-前置环境：Windows 10/11 或 macOS 11+、Node.js 18+、Rust 工具链（`cargo`）。
+桌面端需要相应平台的 Tauri 构建环境、Rust stable 和 Node.js。发布工作流使用 Node.js 22。
 
 ```bash
-git clone https://github.com/qianyiai/kurocat.git
-cd kurocat
-npm install
-npm run tauri:dev      # 本地热更新调试
-npm run tauri:build    # 编译 Release 可执行文件与安装包
+git clone https://github.com/hls333555/kurofufu.git
+cd kurofufu
+npm ci
+npm run tauri:dev
+npm run tauri:build
 ```
 
-### macOS 发布签名（升级后保留系统权限）
+<a name="playground"></a>
 
-macOS 按代码签名记住 KuroCat 的「辅助功能」和「输入监控」授权。临时签名（ad hoc）每个版本都不同，用户升级后必须重新授权；每次发版都用同一张代码签名证书签名，授权就能保留。自签名证书即可，不需要 Apple 开发者账号。维护者只需配置一次：
+### 本地网页试玩
+
+以下命令启动本地网页试玩。
 
 ```bash
-scripts/macos-codesign.sh create-cert /path/outside/repo/kurocat-signing
-gh secret set MACOS_SIGNING_CERT_P12_BASE64 < /path/outside/repo/kurocat-signing/kurocat-signing.p12.base64
-gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurocat-signing/kurocat-signing.password
+npm run dev -- --config vite.web.config.ts
 ```
 
-发布流程会用这张证书给 macOS 包签名，并检查 DMG 和自动更新包里的 App。请备份证书和密码，之后每个版本都要用它签名，换证书后用户需要重新授权。
+打开终端输出的 `/kurofufu/` 地址。静态站点用 `npm run build:web` 生成到 `dist-web/`。Android 目录目前可用 `npm run build:android-web` 构建 WebView 资源，原生 APK 入口仍待补齐。
 
-这两个 Secrets 是可选的：都不配置时，发布照常完成，macOS 包会补上完整的临时签名，安装后权限可以正常生效，只是用户升级后仍要重新授权，Actions 日志里会给出提示。只配置了一个、证书无法导入或密码不对时，发布会失败并提示原因；修正 Secrets，或者把两个都删掉退回临时签名即可。自签名证书不能代替 Apple 公证，首次打开时仍需在「隐私与安全性」里允许运行。
+<details>
+  <summary>查看试玩界面</summary>
 
-## 📈 实时增长曲线
+  <p align="center"><img src="docs/fufu-playground.webp" width="580" alt="KuroFufu 1.0.0 本地网页试玩界面" /></p>
 
-<a href="https://qianyi.one/kurocat/#growth">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://qianyi.one/kurocat/api/growth-chart?theme=dark&amp;lang=zh" />
-    <source media="(prefers-color-scheme: light)" srcset="https://qianyi.one/kurocat/api/growth-chart?theme=light&amp;lang=zh" />
-    <img alt="KuroCat 实时下载量与 GitHub Stars 增长曲线" src="https://qianyi.one/kurocat/api/growth-chart?theme=dark&amp;lang=zh" width="100%" />
-  </picture>
-</a>
+</details>
 
-> 📡 实时同步累计下载量与 GitHub Stars（自动适配 GitHub 深/浅色主题）。[点击查看官网可交互双轴曲线 →](https://qianyi.one/kurocat/#growth)
+### macOS 发布签名
 
-## ☕ 赞助支持
+发布工作流会生成 Universal 包，并校验 DMG 和 `.app.tar.gz` 中的签名。维护者可用 [macOS 签名脚本](scripts/macos-codesign.sh) 在仓库外生成证书，再将生成的 P12 Base64 和密码分别存为仓库 Secrets `MACOS_SIGNING_CERT_P12_BASE64`、`MACOS_SIGNING_CERT_PASSWORD`。未配置时使用临时签名。Apple 公证须另行处理。
 
-KuroCat 完全免费且基于 MIT 协议开源。如果这只桌面小猫陪你写代码、办公或直播时带来过好心情，欢迎点一颗 ⭐ 或请作者喝杯咖啡：
+```bash
+scripts/macos-codesign.sh create-cert /path/outside/repo/kurofufu-signing
+gh secret set MACOS_SIGNING_CERT_P12_BASE64 < /path/outside/repo/kurofufu-signing/kurofufu-signing.p12.base64
+gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurofufu-signing/kurofufu-signing.password
+```
 
-- **ETH / BNB / USDT / USDC（EVM 链通用地址）**  
-  支持网络：`Ethereum (ERC-20)` · `BNB Smart Chain (BEP-20)` · `Base` · `Arbitrum`
-  ```text
-  0x40995b4c9ad8cd4356417a34ab94fa20d5844617
-  ```
+## 📈 版本与项目进展
+
+当前源码版本为 **1.0.0**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
+
+## ☕ 反馈与支持
+
+欢迎通过 [Pull Requests](https://github.com/hls333555/kurofufu/pulls) 提交改进。修复问题时请附上复现步骤、系统版本和截图。喜欢这个项目也可以在 [GitHub](https://github.com/hls333555/kurofufu) 点一颗 Star。
 
 ## 📄 开源协议与致谢
 
-本项目基于 [MIT License](LICENSE) 开源。
+上游项目 · [KuroCat](https://github.com/qianyiai/kurocat)
 
-- 内置皮肤 **🐳 大肥鱼（鲸鱼娘）** 运行时素材基于 MIT 开源项目 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)（参考衍生 [QCYTSN/dsh-dafeiyu](https://github.com/QCYTSN/dsh-dafeiyu)）制作，完整许可声明见 `src/assets/dafeiyu/LICENSE-MIT.txt`。
+程序代码以 [MIT License](LICENSE) 开源。桌面安装包内附原版 MIT 正文和第三方声明。
+
+初音未来 Fufu 为非官方二创。角色及大肥鱼素材的署名、来源与各自许可见[第三方声明](THIRD-PARTY-NOTICES.md)。

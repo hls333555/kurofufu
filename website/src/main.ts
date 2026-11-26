@@ -1,31 +1,31 @@
+import { FUFU_ID } from '../../src/fufuMotion';
 import {
-  DEFAULT_TAIL_KEY_IDS,
-  KuroCatEngine,
-  TAIL_KEY_PRESETS,
+  DEFAULT_TWIN_TAIL_KEY_IDS,
+  KuroFufuEngine,
+  TWIN_TAIL_KEY_PRESETS,
   type KeyboardOrientation,
-  type TailKeyMode,
-} from '../../src/catEngine';
-import { catAudio } from '../../src/audio';
+  type TwinTailKeyMode,
+} from '../../src/fufuEngine';
+import { fufuAudio } from '../../src/audio';
 import { resolveKeyByVk, type KeyboardLayoutId } from '../../src/keyboardLayout';
-import { BUILTIN_WEB_CATS } from './builtinCats';
+import { FUFU_SKIN, supports3D } from '../../src/fufuSkins';
 import {
-  KUROCAT_I18N,
+  KUROFUFU_I18N,
   applyStaticI18n,
   detectInitialLocale,
   persistLocale,
   type Locale,
 } from './i18n';
 import { keyboardEventToVk } from './webKeyMap';
-import type { CollarColorId, KuroCatEngine3D } from '../../src/catEngine3d';
+import type { CollarColorId, KuroFufuEngine3D } from '../../src/fufuEngine3d';
 
-const LOCAL_MIRROR_VERSION = 'v5.1.1';
-const LOCAL_MIRROR_VER_NUM = '5.1.1';
-const MACOS_MIRROR_VERSION = 'v5.1.1';
+const CURRENT_VERSION = 'v1.0.0';
+const RELEASES_URL = 'https://github.com/hls333555/kurofufu/releases';
 
 let currentLocale: Locale = detectInitialLocale();
-let i18n = KUROCAT_I18N[currentLocale];
+let i18n = KUROFUFU_I18N[currentLocale];
 const localeListeners: Array<() => void> = [];
-let activeReleaseTag = LOCAL_MIRROR_VERSION;
+let activeReleaseTag = CURRENT_VERSION;
 let activeReleaseAssets: ReleaseAssetMap | null = null;
 
 function setLocale(next: Locale, shouldPersist: boolean): void {
@@ -44,15 +44,9 @@ interface ReleaseAssetMap {
 }
 
 function buildDefaultAssets(): ReleaseAssetMap {
-  const localBase = `/kurocat/releases/${LOCAL_MIRROR_VERSION}`;
-  const ghBase = `https://github.com/qianyiai/kurocat/releases/download/${LOCAL_MIRROR_VERSION}`;
-  const macLocalBase = `/kurocat/releases/${MACOS_MIRROR_VERSION}`;
-  const macGhBase = `https://github.com/qianyiai/kurocat/releases/download/${MACOS_MIRROR_VERSION}`;
-  const n65 = `KuroCat-${LOCAL_MIRROR_VER_NUM}-x64-setup.exe`;
-  const nMac = `KuroCat-${MACOS_MIRROR_VERSION}-macos-universal.dmg`;
   return {
-    win65: { name: n65, primaryUrl: `${localBase}/${n65}`, ghUrl: `${ghBase}/${n65}`, sizeText: '2.15 MB' },
-    macos: { name: nMac, primaryUrl: `${macLocalBase}/${nMac}`, ghUrl: `${macGhBase}/${nMac}`, sizeText: '5.96 MB' },
+    win65: { name: '', primaryUrl: RELEASES_URL, ghUrl: RELEASES_URL, sizeText: '' },
+    macos: { name: '', primaryUrl: RELEASES_URL, ghUrl: RELEASES_URL, sizeText: '' },
   };
 }
 
@@ -76,10 +70,10 @@ function applyReleaseUI(tag: string, assets: ReleaseAssetMap): void {
   if (heroBtn && heroLabel) {
     if (isMac) {
       heroBtn.href = assets.macos.primaryUrl;
-      heroLabel.textContent = i18n.fmt.heroDownloadMac(assets.macos.sizeText);
+      heroLabel.textContent = assets.macos.name ? i18n.fmt.heroDownloadMac(assets.macos.sizeText) : 'GitHub Releases';
     } else {
       heroBtn.href = assets.win65.primaryUrl;
-      heroLabel.textContent = i18n.fmt.heroDownloadWin(assets.win65.sizeText);
+      heroLabel.textContent = assets.win65.name ? i18n.fmt.heroDownloadWin(assets.win65.sizeText) : 'GitHub Releases';
     }
   }
 
@@ -114,7 +108,7 @@ function formatCount(n: number): string {
 }
 
 function refreshLiveDownloadStats(): void {
-  void fetch('/kurocat/api/stats', { cache: 'no-cache' })
+  void fetch('/kurofufu/api/stats', { cache: 'no-cache' })
     .then((r) => (r.ok ? (r.json() as Promise<LiveStatsPayload>) : null))
     .then((data) => {
       if (!data) return;
@@ -164,14 +158,14 @@ function initDownloadTracking(): void {
   document.querySelectorAll<HTMLAnchorElement>('[data-dl-gh]').forEach((link) => {
     link.addEventListener('click', () => {
       const filename = link.dataset.filename || '';
-      const version = link.dataset.version || LOCAL_MIRROR_VERSION;
+      const version = link.dataset.version || CURRENT_VERSION;
       if (!filename) return;
       const body = JSON.stringify({ filename, version });
       try {
         if (navigator.sendBeacon) {
-          navigator.sendBeacon('/kurocat/api/track-outbound', new Blob([body], { type: 'application/json' }));
+          navigator.sendBeacon('/kurofufu/api/track-outbound', new Blob([body], { type: 'application/json' }));
         } else {
-          void fetch('/kurocat/api/track-outbound', {
+          void fetch('/kurofufu/api/track-outbound', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body,
@@ -190,8 +184,8 @@ async function syncGithubMetadata(): Promise<void> {
   const timer = window.setTimeout(() => controller.abort(), 4500);
   try {
     const [repoRes, relRes] = await Promise.all([
-      fetch('https://api.github.com/repos/qianyiai/kurocat', { signal: controller.signal }),
-      fetch('https://api.github.com/repos/qianyiai/kurocat/releases/latest', { signal: controller.signal }),
+      fetch('https://api.github.com/repos/hls333555/kurofufu', { signal: controller.signal }),
+      fetch('https://api.github.com/repos/hls333555/kurofufu/releases/latest', { signal: controller.signal }),
     ]);
 
     if (repoRes.ok) {
@@ -213,11 +207,11 @@ async function syncGithubMetadata(): Promise<void> {
       const ghAssets: Array<{ name: string; browser_download_url: string; size: number }> = Array.isArray(rel.assets)
         ? rel.assets
         : [];
-      if (tag && tag !== LOCAL_MIRROR_VERSION && ghAssets.length >= 2) {
+      if (tag && ghAssets.length > 0) {
         const defaults = buildDefaultAssets();
         const find = (pred: (n: string) => boolean) => ghAssets.find((a) => pred(a.name));
         const a65 = find((n) => n.endsWith('-x64-setup.exe') && !n.includes('108key'));
-        const aMac = find((n) => n.endsWith('-macos-universal.dmg'));
+        const aMac = find((n) => n.endsWith('-macos-universal.dmg')) ?? find((n) => n.endsWith('-macos-arm64.dmg'));
 
         const updated: ReleaseAssetMap = {
           win65: a65
@@ -231,24 +225,23 @@ async function syncGithubMetadata(): Promise<void> {
       }
     }
   } catch {
-    // Gracefully stay on fast local mirror defaults if GitHub API is unreachable
+    // Keep the releases page available when the GitHub API cannot be reached.
   } finally {
     window.clearTimeout(timer);
   }
 }
 
 function initPlayground(): void {
-  const canvas = document.getElementById('kurocat-canvas') as HTMLCanvasElement | null;
-  const canvas3d = document.getElementById('kurocat-canvas-3d') as HTMLCanvasElement | null;
+  const canvas = document.getElementById('kurofufu-canvas') as HTMLCanvasElement | null;
+  const canvas3d = document.getElementById('kurofufu-canvas-3d') as HTMLCanvasElement | null;
   const viewport = document.getElementById('canvas-viewport') as HTMLDivElement | null;
   if (!canvas || !viewport) return;
 
-  const engine = new KuroCatEngine(canvas, { embedded: true });
-  let engine3d: KuroCatEngine3D | null = null;
+  const engine = new KuroFufuEngine(canvas, { embedded: true });
+  let engine3d: KuroFufuEngine3D | null = null;
   let loading3d: Promise<void> | null = null;
   let webgl3dBlocked = false;
   let active3d = false;
-  let preferredRenderMode: '3d' | '2d' = '3d';
   let currentCollar: CollarColorId = 'none';
   let headphonesOn = false;
   let orbitMode = false;
@@ -257,54 +250,48 @@ function initPlayground(): void {
   let lastOrbitY = 0;
 
   let currentLayout: KeyboardLayoutId = '65';
-  let currentOrient: KeyboardOrientation = 'cat';
-  let currentSkinId = 'black';
-  let currentTailMode: TailKeyMode = 'smart';
-  let currentTailKeyIds: string[] = [...DEFAULT_TAIL_KEY_IDS];
-  let tailPickerOpen = false;
-  let tailPickerHintOverride: (() => string) | null = null;
+  let currentOrient: KeyboardOrientation = 'fufu';
+  const currentSkinId = FUFU_SKIN.id;
+  let currentTwinTailMode: TwinTailKeyMode = 'smart';
+  let currentTwinTailKeyIds: string[] = [...DEFAULT_TWIN_TAIL_KEY_IDS];
+  let twinTailPickerOpen = false;
+  let twinTailPickerHintOverride: (() => string) | null = null;
   let autoDemoRunning = true;
   let autoDemoTimer: number | null = null;
 
   const statusPill = document.getElementById('stage-status-pill');
   const stageHint = document.getElementById('stage-hint');
-  const webTailPickerBar = document.getElementById('web-tail-picker-bar');
-  const webTailPickerTitle = document.getElementById('web-tail-picker-title');
-  const btnWebTailPicker = document.getElementById('btn-web-tail-picker');
-  const btnWebTailDone = document.getElementById('btn-web-tail-done');
+  const webTwinTailPickerBar = document.getElementById('web-twin-tail-picker-bar');
+  const webTwinTailPickerTitle = document.getElementById('web-twin-tail-picker-title');
+  const btnWebTwinTailPicker = document.getElementById('btn-web-twin-tail-picker');
+  const btnWebTwinTailDone = document.getElementById('btn-web-twin-tail-done');
   const webCollarRow = document.getElementById('web-collar-row');
   const btnWebHeadphones = document.getElementById('btn-web-headphones');
   const btnWebOrbit = document.getElementById('btn-web-orbit');
 
-  const getActiveSkin = () => BUILTIN_WEB_CATS.find((c) => c.id === currentSkinId) ?? BUILTIN_WEB_CATS[0];
-
   const wants3D = () =>
     Boolean(canvas3d) &&
-    preferredRenderMode === '3d' &&
-    currentSkinId !== 'dafeiyu' &&
-    !tailPickerOpen &&
+    supports3D(currentSkinId) &&
+    !twinTailPickerOpen &&
     !webgl3dBlocked;
 
   const sync3DState = () => {
     if (!engine3d) return;
     engine3d.showKeyBubbles = engine.showKeyBubbles;
     engine3d.setRenderStyle('3d');
-    engine3d.setCatSkin(getActiveSkin());
+    engine3d.setFufuSkin(FUFU_SKIN);
     engine3d.setCollar(currentCollar);
-    engine3d.setHeadphones(headphonesOn && currentSkinId !== 'dafeiyu');
+    engine3d.setHeadphones(headphonesOn && currentSkinId !== 'dafeiyu' && currentSkinId !== FUFU_ID);
     engine3d.setKeyboardConfig(currentLayout, currentOrient);
-    engine3d.setTailKeyConfig(currentTailMode, currentTailKeyIds);
+    engine3d.setTwinTailKeyConfig(currentTwinTailMode, currentTwinTailKeyIds);
     engine3d.setPrivacyMode(engine.privacyMode);
   };
 
   const syncRenderEngine = () => {
     const use3d = wants3D();
-    document.querySelectorAll<HTMLButtonElement>('[data-web-rendermode]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.webRendermode === preferredRenderMode);
-    });
-    webCollarRow?.classList.toggle('hidden', !use3d);
+    webCollarRow?.classList.toggle('hidden', !use3d || currentSkinId === FUFU_ID);
     btnWebOrbit?.classList.toggle('hidden', !use3d);
-    btnWebHeadphones?.classList.toggle('hidden', currentSkinId === 'dafeiyu');
+    btnWebHeadphones?.classList.toggle('hidden', currentSkinId === 'dafeiyu' || currentSkinId === FUFU_ID);
     if (!use3d) {
       orbitMode = false;
       orbitDragging = false;
@@ -335,15 +322,14 @@ function initPlayground(): void {
     }
 
     if (canvas3d && !loading3d) {
-      loading3d = import('../../src/catEngine3d')
-        .then(({ KuroCatEngine3D }) => {
-          engine3d = new KuroCatEngine3D(canvas3d, { embedded: true });
+      loading3d = import('../../src/fufuEngine3d')
+        .then(({ KuroFufuEngine3D }) => {
+          engine3d = new KuroFufuEngine3D(canvas3d, { embedded: true });
           sync3DState();
           syncRenderEngine();
         })
         .catch(() => {
           webgl3dBlocked = true;
-          preferredRenderMode = '2d';
           syncRenderEngine();
         })
         .finally(() => {
@@ -357,71 +343,71 @@ function initPlayground(): void {
     const layoutText = i18n.fmt.layout(currentLayout);
     const orientText = i18n.fmt.orient(currentOrient);
     const modeTag = wants3D() ? '3D' : '2D';
-    statusPill.textContent = `${modeTag} · ${layoutText} · ${orientText} · ${i18n.tailModeShort[currentTailMode]}`;
+    statusPill.textContent = `${modeTag} · ${layoutText} · ${orientText} · ${i18n.twinTailModeShort[currentTwinTailMode]}`;
   };
 
-  const syncTailUI = () => {
-    engine.setTailKeyConfig(currentTailMode, currentTailKeyIds);
-    engine3d?.setTailKeyConfig(currentTailMode, currentTailKeyIds);
-    document.querySelectorAll<HTMLButtonElement>('[data-web-tailmode]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.webTailmode === currentTailMode);
+  const syncTwinTailUI = () => {
+    engine.setTwinTailKeyConfig(currentTwinTailMode, currentTwinTailKeyIds);
+    engine3d?.setTwinTailKeyConfig(currentTwinTailMode, currentTwinTailKeyIds);
+    document.querySelectorAll<HTMLButtonElement>('[data-web-twin-tail-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.webTwinTailMode === currentTwinTailMode);
     });
-    if (btnWebTailPicker) {
-      btnWebTailPicker.classList.toggle('active', tailPickerOpen);
-      btnWebTailPicker.textContent = i18n.fmt.tailPickerBtn(tailPickerOpen, currentTailKeyIds.length);
+    if (btnWebTwinTailPicker) {
+      btnWebTwinTailPicker.classList.toggle('active', twinTailPickerOpen);
+      btnWebTwinTailPicker.textContent = i18n.fmt.twinTailPickerBtn(twinTailPickerOpen, currentTwinTailKeyIds.length);
     }
-    if (webTailPickerBar) {
-      webTailPickerBar.classList.toggle('hidden', !tailPickerOpen);
+    if (webTwinTailPickerBar) {
+      webTwinTailPickerBar.classList.toggle('hidden', !twinTailPickerOpen);
     }
     if (stageHint) {
-      stageHint.style.display = tailPickerOpen ? 'none' : '';
+      stageHint.style.display = twinTailPickerOpen ? 'none' : '';
     }
-    if (webTailPickerTitle) {
-      webTailPickerTitle.textContent = tailPickerHintOverride
-        ? tailPickerHintOverride()
-        : i18n.fmt.tailPickerTitleDefault(currentTailKeyIds.length);
+    if (webTwinTailPickerTitle) {
+      webTwinTailPickerTitle.textContent = twinTailPickerHintOverride
+        ? twinTailPickerHintOverride()
+        : i18n.fmt.twinTailPickerTitleDefault(currentTwinTailKeyIds.length);
     }
     updateStatusPill();
   };
 
-  const setTailPickerOpen = (open: boolean) => {
-    tailPickerOpen = open;
-    tailPickerHintOverride = null;
+  const setTwinTailPickerOpen = (open: boolean) => {
+    twinTailPickerOpen = open;
+    twinTailPickerHintOverride = null;
     if (open) {
       if (autoDemoRunning) stopAutoDemo();
-      currentTailMode = 'custom';
+      currentTwinTailMode = 'custom';
     } else {
-      viewport.classList.remove('tail-key-hover');
+      viewport.classList.remove('twin-tail-key-hover');
     }
-    engine.setTailPickerActive(open);
+    engine.setTwinTailPickerActive(open);
     syncRenderEngine();
-    syncTailUI();
+    syncTwinTailUI();
   };
 
-  const toggleWebTailKey = (specId: string, label?: string) => {
-    const idx = currentTailKeyIds.indexOf(specId);
+  const toggleWebTwinTailKey = (specId: string, label?: string) => {
+    const idx = currentTwinTailKeyIds.indexOf(specId);
     let added = false;
     if (idx >= 0) {
-      currentTailKeyIds.splice(idx, 1);
+      currentTwinTailKeyIds.splice(idx, 1);
     } else {
-      currentTailKeyIds.push(specId);
+      currentTwinTailKeyIds.push(specId);
       added = true;
     }
-    currentTailMode = 'custom';
+    currentTwinTailMode = 'custom';
     const keyText = label || specId.toUpperCase();
-    const count = currentTailKeyIds.length;
-    tailPickerHintOverride = () =>
-      added ? i18n.fmt.tailKeyAdded(keyText, count) : i18n.fmt.tailKeyRemoved(keyText, count);
-    syncTailUI();
+    const count = currentTwinTailKeyIds.length;
+    twinTailPickerHintOverride = () =>
+      added ? i18n.fmt.twinTailKeyAdded(keyText, count) : i18n.fmt.twinTailKeyRemoved(keyText, count);
+    syncTwinTailUI();
     if (added) {
-      engine.previewTailTap(specId);
+      engine.previewTwinTailTap(specId);
     }
   };
 
-  engine.setCatAppearance('black', BUILTIN_WEB_CATS[0]);
+  engine.setFufuAppearance(currentSkinId, FUFU_SKIN);
   engine.setKeyboardConfig(currentLayout, currentOrient);
   engine.start();
-  syncTailUI();
+  syncTwinTailUI();
   syncRenderEngine();
 
   const ro = new ResizeObserver(() => {
@@ -430,33 +416,12 @@ function initPlayground(): void {
   });
   ro.observe(viewport);
 
-  // 3D / 2D visual mode switch
-  document.querySelectorAll<HTMLButtonElement>('[data-web-rendermode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const m = btn.dataset.webRendermode === '2d' ? '2d' : '3d';
-      preferredRenderMode = m;
-      if (m === '3d' && currentSkinId === 'dafeiyu') {
-        const black = BUILTIN_WEB_CATS[0];
-        currentSkinId = black.id;
-        engine.setCatAppearance(black.id, black);
-        skinHost?.querySelectorAll('.skin-btn').forEach((el) => {
-          el.classList.toggle('active', (el as HTMLElement).dataset.skinId === black.id);
-        });
-      }
-      if (m === '3d' && tailPickerOpen) {
-        setTailPickerOpen(false);
-      }
-      syncRenderEngine();
-      updateStatusPill();
-    });
-  });
-
   // Gaming headset toggle (works in both 3D & 2D!)
   btnWebHeadphones?.addEventListener('click', () => {
     headphonesOn = !headphonesOn;
     btnWebHeadphones.classList.toggle('active', headphonesOn);
-    engine.setHeadphones(headphonesOn && currentSkinId !== 'dafeiyu');
-    engine3d?.setHeadphones(headphonesOn && currentSkinId !== 'dafeiyu');
+    engine.setHeadphones(headphonesOn && currentSkinId !== 'dafeiyu' && currentSkinId !== FUFU_ID);
+    engine3d?.setHeadphones(headphonesOn && currentSkinId !== 'dafeiyu' && currentSkinId !== FUFU_ID);
   });
 
   // 3D collar switcher
@@ -486,44 +451,6 @@ function initPlayground(): void {
     }
   });
 
-  // Build 7 skin buttons (re-labeled automatically when switching language)
-  const skinHost = document.getElementById('skin-pills');
-  const syncSkinLabels = () => {
-    if (!skinHost) return;
-    skinHost.querySelectorAll<HTMLButtonElement>('.skin-btn').forEach((btn) => {
-      const id = btn.dataset.skinId || '';
-      const skin = BUILTIN_WEB_CATS.find((c) => c.id === id);
-      if (skin) {
-        const displayName = i18n.skins[skin.id] || skin.name;
-        btn.textContent = `${skin.emoji || '🐱'} ${displayName}`;
-      }
-    });
-  };
-  if (skinHost) {
-    BUILTIN_WEB_CATS.forEach((skin) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `skin-btn${skin.id === currentSkinId ? ' active' : ''}`;
-      btn.dataset.skinId = skin.id;
-      btn.textContent = `${skin.emoji || '🐱'} ${i18n.skins[skin.id] || skin.name}`;
-      btn.addEventListener('click', () => {
-        currentSkinId = skin.id;
-        engine.setCatAppearance(skin.id, skin);
-        engine.setHeadphones(headphonesOn && skin.id !== 'dafeiyu');
-        if (skin.id !== 'dafeiyu') {
-          engine3d?.setCatSkin(skin);
-          engine3d?.setHeadphones(headphonesOn);
-        }
-        syncRenderEngine();
-        updateStatusPill();
-        skinHost.querySelectorAll('.skin-btn').forEach((el) => {
-          el.classList.toggle('active', (el as HTMLElement).dataset.skinId === skin.id);
-        });
-      });
-      skinHost.appendChild(btn);
-    });
-  }
-
   // Layout & Orientation buttons
   const setLayout = (layout: KeyboardLayoutId) => {
     currentLayout = layout;
@@ -545,127 +472,76 @@ function initPlayground(): void {
     updateStatusPill();
   };
 
-  document.querySelectorAll('[data-layout]').forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>('[data-layout]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const val = (btn as HTMLElement).dataset.layout === '108' ? '108' : '65';
+      if (btn.disabled) return;
+      const val = btn.dataset.layout === '108' ? '108' : '65';
       setLayout(val);
     });
   });
 
   document.querySelectorAll('[data-orient]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const val = (btn as HTMLElement).dataset.orient === 'viewer' ? 'viewer' : 'cat';
+      const val = (btn as HTMLElement).dataset.orient === 'viewer' ? 'viewer' : 'fufu';
       setOrient(val);
     });
   });
 
   // Tail key mode pills & visual keycap picker controls
-  document.querySelectorAll<HTMLButtonElement>('[data-web-tailmode]').forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>('[data-web-twin-tail-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const val = btn.dataset.webTailmode;
+      const val = btn.dataset.webTwinTailMode;
       if (val === 'smart' || val === 'custom' || val === 'edge' || val === 'off') {
-        currentTailMode = val;
-        if (val !== 'custom' && tailPickerOpen) {
-          setTailPickerOpen(false);
+        currentTwinTailMode = val;
+        if (val !== 'custom' && twinTailPickerOpen) {
+          setTwinTailPickerOpen(false);
         } else {
-          syncTailUI();
+          syncTwinTailUI();
         }
       }
     });
   });
 
-  btnWebTailPicker?.addEventListener('click', () => {
-    setTailPickerOpen(!tailPickerOpen);
+  btnWebTwinTailPicker?.addEventListener('click', () => {
+    setTwinTailPickerOpen(!twinTailPickerOpen);
   });
 
-  btnWebTailDone?.addEventListener('click', (e) => {
+  btnWebTwinTailDone?.addEventListener('click', (e) => {
     e.stopPropagation();
-    setTailPickerOpen(false);
+    setTwinTailPickerOpen(false);
   });
 
-  webTailPickerBar?.addEventListener('pointerdown', (e) => {
+  webTwinTailPickerBar?.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
   });
 
-  webTailPickerBar?.addEventListener('click', (e) => {
-    const presetBtn = (e.target as HTMLElement).closest<HTMLElement>('[data-web-tailpreset]');
+  webTwinTailPickerBar?.addEventListener('click', (e) => {
+    const presetBtn = (e.target as HTMLElement).closest<HTMLElement>('[data-web-twin-tail-preset]');
     if (!presetBtn) return;
     e.stopPropagation();
-    const preset = presetBtn.dataset.webTailpreset;
+    const preset = presetBtn.dataset.webTwinTailPreset;
     if (preset === 'office') {
-      currentTailKeyIds = [...TAIL_KEY_PRESETS.office.ids];
-      const count = currentTailKeyIds.length;
-      tailPickerHintOverride = () => i18n.fmt.tailPresetApplied('office', count);
+      currentTwinTailKeyIds = [...TWIN_TAIL_KEY_PRESETS.office.ids];
+      const count = currentTwinTailKeyIds.length;
+      twinTailPickerHintOverride = () => i18n.fmt.twinTailPresetApplied('office', count);
     } else if (preset === 'rightFn') {
-      currentTailKeyIds = [...TAIL_KEY_PRESETS.rightFn.ids];
-      const count = currentTailKeyIds.length;
-      tailPickerHintOverride = () => i18n.fmt.tailPresetApplied('rightFn', count);
+      currentTwinTailKeyIds = [...TWIN_TAIL_KEY_PRESETS.rightFn.ids];
+      const count = currentTwinTailKeyIds.length;
+      twinTailPickerHintOverride = () => i18n.fmt.twinTailPresetApplied('rightFn', count);
     } else if (preset === 'edgeMods') {
-      currentTailKeyIds = [...TAIL_KEY_PRESETS.edgeMods.ids];
-      const count = currentTailKeyIds.length;
-      tailPickerHintOverride = () => i18n.fmt.tailPresetApplied('edgeMods', count);
+      currentTwinTailKeyIds = [...TWIN_TAIL_KEY_PRESETS.edgeMods.ids];
+      const count = currentTwinTailKeyIds.length;
+      twinTailPickerHintOverride = () => i18n.fmt.twinTailPresetApplied('edgeMods', count);
     } else if (preset === 'clear') {
-      currentTailKeyIds = [];
-      tailPickerHintOverride = () => i18n.fmt.tailCleared();
+      currentTwinTailKeyIds = [];
+      twinTailPickerHintOverride = () => i18n.fmt.twinTailCleared();
     }
-    currentTailMode = 'custom';
-    syncTailUI();
-    if (currentTailKeyIds.length > 0) {
-      engine.previewTailTap(currentTailKeyIds[0]);
+    currentTwinTailMode = 'custom';
+    syncTwinTailUI();
+    if (currentTwinTailKeyIds.length > 0) {
+      engine.previewTwinTailTap(currentTwinTailKeyIds[0]);
     }
   });
-
-  // Feature card button to jump & test 108-key
-  const try108Btn = document.getElementById('try-108-btn');
-  if (try108Btn) {
-    try108Btn.addEventListener('click', () => {
-      setLayout('108');
-      setOrient('viewer');
-      document.getElementById('playground')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      startAutoDemo();
-    });
-  }
-
-  // Feature card button to switch live playground directly to BigFish (鲸鱼娘)
-  const tryDafeiyuBtn = document.getElementById('try-dafeiyu-btn');
-  if (tryDafeiyuBtn) {
-    tryDafeiyuBtn.addEventListener('click', () => {
-      const fish = BUILTIN_WEB_CATS.find((c) => c.id === 'dafeiyu');
-      if (fish) {
-        currentSkinId = fish.id;
-        engine.setCatAppearance(fish.id, fish);
-        syncRenderEngine();
-        skinHost?.querySelectorAll('.skin-btn').forEach((el) => {
-          el.classList.toggle('active', (el as HTMLElement).dataset.skinId === fish.id);
-        });
-      }
-      setLayout('65');
-      setOrient('viewer');
-      document.getElementById('playground')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      startAutoDemo();
-    });
-  }
-
-  // Whale demo vertical video sound toggle
-  const whaleVideo = document.getElementById('whale-demo-video') as HTMLVideoElement | null;
-  const whaleSoundBtn = document.getElementById('whale-sound-toggle');
-  const syncSoundBtn = () => {
-    if (!whaleVideo || !whaleSoundBtn) return;
-    const muted = whaleVideo.muted;
-    whaleSoundBtn.classList.toggle('active', !muted);
-    whaleSoundBtn.textContent = i18n.fmt.whaleSoundBtn(muted);
-  };
-  if (whaleVideo && whaleSoundBtn) {
-    whaleSoundBtn.addEventListener('click', () => {
-      whaleVideo.muted = !whaleVideo.muted;
-      if (!whaleVideo.muted && whaleVideo.paused) {
-        void whaleVideo.play().catch(() => {});
-      }
-      syncSoundBtn();
-    });
-    whaleVideo.addEventListener('volumechange', syncSoundBtn);
-    syncSoundBtn();
-  }
 
   // Backdrop switcher (Dark / Light desktop wallpaper preview)
   document.querySelectorAll('[data-backdrop]').forEach((btn) => {
@@ -694,7 +570,7 @@ function initPlayground(): void {
   if (btnPurr) {
     btnPurr.addEventListener('click', () => {
       purrEnabled = !purrEnabled;
-      catAudio.setEnabled(purrEnabled);
+      fufuAudio.setEnabled(purrEnabled);
       btnPurr.classList.toggle('active', purrEnabled);
     });
   }
@@ -736,38 +612,26 @@ function initPlayground(): void {
     });
   }
 
-  // Alive cat emotion quick-test buttons (also trigger organically via fast cursor / key mash / idle!)
-  const ensureCatForEmotion = () => {
+  // Alive fufu emotion quick-test buttons (also trigger organically via fast cursor / key mash / idle!)
+  const prepareEmotionDemo = () => {
     if (autoDemoRunning) stopAutoDemo();
     if (manualPrivacyPinned) {
       manualPrivacyPinned = false;
       syncPrivacyState();
     }
-    if (currentSkinId === 'dafeiyu') {
-      const black = BUILTIN_WEB_CATS.find((c) => c.id === 'black');
-      if (black) {
-        currentSkinId = black.id;
-        engine.setCatAppearance(black.id, black);
-        engine3d?.setCatSkin(black);
-        syncRenderEngine();
-        skinHost?.querySelectorAll('.skin-btn').forEach((el) => {
-          el.classList.toggle('active', (el as HTMLElement).dataset.skinId === black.id);
-        });
-      }
-    }
   };
   document.getElementById('btn-curious-demo')?.addEventListener('click', () => {
-    ensureCatForEmotion();
+    prepareEmotionDemo();
     engine.triggerCuriousDemo(3600);
     engine3d?.triggerCuriousDemo(3.6);
   });
   document.getElementById('btn-cross-demo')?.addEventListener('click', () => {
-    ensureCatForEmotion();
+    prepareEmotionDemo();
     engine.triggerCrossDemo();
     engine3d?.triggerCrossDemo();
   });
   document.getElementById('btn-sleep-demo')?.addEventListener('click', () => {
-    ensureCatForEmotion();
+    prepareEmotionDemo();
     engine.triggerSleepDemo();
     engine3d?.triggerSleepDemo();
   });
@@ -796,9 +660,10 @@ function initPlayground(): void {
     { type: 'key', vk: 0x55, hold: 85, gap: 155 }, // U
     { type: 'key', vk: 0x52, hold: 90, gap: 160 }, // R
     { type: 'key', vk: 0x4f, hold: 85, gap: 170 }, // O
-    { type: 'key', vk: 0x43, hold: 90, gap: 160 }, // C
-    { type: 'key', vk: 0x41, hold: 85, gap: 155 }, // A
-    { type: 'key', vk: 0x54, hold: 95, gap: 220 }, // T
+    { type: 'key', vk: 0x46, hold: 90, gap: 160 }, // F
+    { type: 'key', vk: 0x55, hold: 85, gap: 155 }, // U
+    { type: 'key', vk: 0x46, hold: 90, gap: 160 }, // F
+    { type: 'key', vk: 0x55, hold: 95, gap: 220 }, // U
     { type: 'key', vk: 0x20, hold: 90, gap: 260 }, // Space
     { type: 'mouse', btn: 'left', hold: 240, gap: 360 },
     { type: 'mouse', btn: 'right', hold: 240, gap: 420 },
@@ -853,9 +718,7 @@ function initPlayground(): void {
   };
 
   localeListeners.push(() => {
-    syncSkinLabels();
-    syncTailUI();
-    syncSoundBtn();
+    syncTwinTailUI();
     syncPrivacyState();
     if (btnAutoDemo) {
       btnAutoDemo.textContent = i18n.fmt.autoDemoBtn(autoDemoRunning);
@@ -904,14 +767,14 @@ function initPlayground(): void {
     const vk = keyboardEventToVk(e);
     if (vk !== null) {
       if (autoDemoRunning) stopAutoDemo();
-      if (tailPickerOpen) {
+      if (twinTailPickerOpen) {
         if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
           e.preventDefault();
         }
         if (!e.repeat) {
           const spec = resolveKeyByVk(vk, currentLayout);
           if (spec) {
-            toggleWebTailKey(spec.id, spec.bubble || spec.label);
+            toggleWebTwinTailKey(spec.id, spec.bubble || spec.label);
           }
         }
         return;
@@ -922,7 +785,7 @@ function initPlayground(): void {
   });
 
   window.addEventListener('keyup', (e) => {
-    if (tailPickerOpen) return;
+    if (twinTailPickerOpen) return;
     const vk = keyboardEventToVk(e);
     if (vk !== null) {
       engine.onKeyUp(vk);
@@ -955,30 +818,26 @@ function initPlayground(): void {
       return;
     }
 
-    if (tailPickerOpen) {
+    if (twinTailPickerOpen) {
       if (insideViewport) {
         const hit = engine.hitTestKeyAtClientPoint(e.clientX, e.clientY);
-        engine.setTailPickerHover(hit ? hit.id : null);
-        viewport.classList.toggle('tail-key-hover', Boolean(hit));
+        engine.setTwinTailPickerHover(hit ? hit.id : null);
+        viewport.classList.toggle('twin-tail-key-hover', Boolean(hit));
       } else {
-        engine.setTailPickerHover(null);
-        viewport.classList.remove('tail-key-hover');
+        engine.setTwinTailPickerHover(null);
+        viewport.classList.remove('twin-tail-key-hover');
       }
       viewport.classList.remove('petting');
       return;
     }
 
-    // Map cursor across the ENTIRE webpage smoothly into cat logical space so eyes track seamlessly everywhere!
+    const point = engine.clientPointToLogical(e.clientX, e.clientY);
+    if (!point) return;
     const { w: lw, h: lh } = engine.getLogicalSize();
-    const fit = Math.min((rect.width * 0.86) / lw, (rect.height * 0.86) / lh);
-    const drawW = lw * fit;
-    const drawH = lh * fit;
-    const ox = (rect.width - drawW) * 0.5;
-    const oy = (rect.height - drawH) * 0.52;
-    const relX = (e.clientX - rect.left - ox) / Math.max(1, drawW);
-    const relY = (e.clientY - rect.top - oy) / Math.max(1, drawH);
+    const relX = point.x / lw;
+    const relY = point.y / lh;
 
-    // Cat head/body zone for intentional head petting (only inside the canvas stage)
+    // Fufu head/body zone for intentional head petting (only inside the canvas stage)
     const overHead =
       insideViewport && relX >= 0.30 && relX <= 0.72 && relY >= 0.14 && relY <= 0.52;
     viewport.classList.toggle('petting', overHead);
@@ -995,8 +854,8 @@ function initPlayground(): void {
 
   viewport.addEventListener('pointerleave', () => {
     viewport.classList.remove('petting');
-    viewport.classList.remove('tail-key-hover');
-    engine.setTailPickerHover(null);
+    viewport.classList.remove('twin-tail-key-hover');
+    engine.setTwinTailPickerHover(null);
   });
 
   viewport.addEventListener('pointerdown', (e) => {
@@ -1009,11 +868,11 @@ function initPlayground(): void {
       return;
     }
     if (autoDemoRunning) stopAutoDemo();
-    if (tailPickerOpen && e.button === 0) {
+    if (twinTailPickerOpen && e.button === 0) {
       const hit = engine.hitTestKeyAtClientPoint(e.clientX, e.clientY);
       if (hit) {
         e.preventDefault();
-        toggleWebTailKey(hit.id, hit.bubble || hit.label);
+        toggleWebTwinTailKey(hit.id, hit.bubble || hit.label);
         return;
       }
     }
@@ -1044,83 +903,6 @@ function initPlayground(): void {
 
   // Kick off gentle live demo on load!
   startAutoDemo();
-}
-
-function initMcpCodeTabs(): void {
-  let active: 'win' | 'mac' | 'http' = 'win';
-  const codeEl = document.getElementById('mcp-code');
-  const copyBtn = document.getElementById('copy-mcp-btn');
-
-  const render = (key: 'win' | 'mac' | 'http') => {
-    active = key;
-    if (codeEl) codeEl.innerHTML = i18n.mcpSnippets[key].html;
-  };
-  render('win');
-  localeListeners.push(() => render(active));
-
-  document.querySelectorAll('[data-mcp-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const raw = (btn as HTMLElement).dataset.mcpTab;
-      const key: 'win' | 'mac' | 'http' = raw === 'mac' || raw === 'http' ? raw : 'win';
-      document.querySelectorAll('[data-mcp-tab]').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      render(key);
-    });
-  });
-
-  if (copyBtn) {
-    copyBtn.addEventListener('click', () => {
-      navigator.clipboard.writeText(i18n.mcpSnippets[active].raw).then(() => {
-        copyBtn.textContent = i18n.fmt.copied();
-        window.setTimeout(() => {
-          copyBtn.textContent = i18n.fmt.copyConfig();
-        }, 1600);
-      });
-    });
-  }
-
-  // macOS xattr copy
-  const xattrBtn = document.getElementById('copy-xattr-btn');
-  if (xattrBtn) {
-    xattrBtn.addEventListener('click', () => {
-      navigator.clipboard.writeText('xattr -cr /Applications/KuroCat.app && open /Applications/KuroCat.app').then(() => {
-        xattrBtn.textContent = i18n.fmt.copied();
-        window.setTimeout(() => {
-          xattrBtn.textContent = i18n.fmt.copyCmd();
-        }, 1600);
-      });
-    });
-  }
-
-  // Prompt chips copy
-  document.querySelectorAll('.prompt-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      const prompt = (chip as HTMLElement).dataset.prompt || '';
-      const em = chip.querySelector('em');
-      navigator.clipboard.writeText(prompt).then(() => {
-        if (em) {
-          em.textContent = i18n.fmt.copied();
-          window.setTimeout(() => {
-            em.textContent = i18n.fmt.copyShort();
-          }, 1500);
-        }
-      });
-    });
-  });
-  // Donate EVM address copy
-  const donateBtn = document.getElementById('copy-donate-btn');
-  const donateAddrEl = document.getElementById('donate-evm-addr');
-  if (donateBtn && donateAddrEl) {
-    donateBtn.addEventListener('click', () => {
-      const addr = (donateAddrEl.textContent || '0x40995b4c9ad8cd4356417a34ab94fa20d5844617').trim();
-      navigator.clipboard.writeText(addr).then(() => {
-        donateBtn.textContent = i18n.fmt.copied();
-        window.setTimeout(() => {
-          donateBtn.textContent = i18n.text['donate.copy'] || i18n.fmt.copyShort();
-        }, 1600);
-      });
-    });
-  }
 }
 
 function initPolish(): void {
@@ -1448,7 +1230,7 @@ function initGrowthChart(): void {
 
   const refresh = async () => {
     try {
-      const res = await fetch('/kurocat/api/growth', { cache: 'no-store' });
+      const res = await fetch('/kurofufu/api/growth', { cache: 'no-store' });
       if (!res.ok) return;
       const data = (await res.json()) as GrowthSeries;
       if (data && Array.isArray(data.points) && data.points.length > 0) {
@@ -1472,10 +1254,9 @@ function initGrowthChart(): void {
   }, 60_000);
 }
 
-applyReleaseUI(LOCAL_MIRROR_VERSION, buildDefaultAssets());
+applyReleaseUI(CURRENT_VERSION, buildDefaultAssets());
 initDownloadTracking();
 initPlayground();
-initMcpCodeTabs();
 initLanguageSwitcher();
 initGrowthChart();
 setLocale(currentLocale, false);

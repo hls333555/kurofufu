@@ -1,13 +1,14 @@
+import { FUFU_ID } from './fufuMotion';
 import {
-  DEFAULT_TAIL_KEY_IDS,
-  KuroCatEngine,
+  DEFAULT_TWIN_TAIL_KEY_IDS,
+  KuroFufuEngine,
   type KeyboardOrientation,
-  type TailKeyMode,
-} from './catEngine';
-import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, type CatSkinConfig } from './catSkins';
+  type TwinTailKeyMode,
+} from './fufuEngine';
+import { fufuAudio } from './audio';
+import { FUFU_SKIN, supports3D, type FufuSkinConfig } from './fufuSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
-import type { CollarColorId, KuroCatEngine3D } from './catEngine3d';
+import type { CollarColorId, KuroFufuEngine3D } from './fufuEngine3d';
 
 type ObsRenderMode = '2d' | '3d';
 type ObsHeadphoneMode = 'auto' | 'on' | 'off';
@@ -15,11 +16,10 @@ type ObsHeadphoneMode = 'auto' | 'on' | 'off';
 interface ObsAppSettings {
   scale?: number;
   showKeyBubbles?: boolean;
-  catBreed?: string;
   keyboardLayout?: KeyboardLayoutId;
   keyboardOrientation?: KeyboardOrientation;
-  tailKeyMode?: TailKeyMode;
-  tailKeyIds?: string[];
+  twinTailKeyMode?: TwinTailKeyMode;
+  twinTailKeyIds?: string[];
   renderMode?: ObsRenderMode;
   collarColor?: CollarColorId;
   headphoneMode?: ObsHeadphoneMode;
@@ -36,16 +36,15 @@ type InputEvent =
 
 interface ObsStateSnapshot {
   settings?: ObsAppSettings;
-  cats?: CatSkinConfig[];
   privacy?: boolean;
   gameActive?: boolean;
 }
 
 const canvas = document.getElementById('obs-canvas') as HTMLCanvasElement;
 const canvas3d = document.getElementById('obs-canvas-3d') as HTMLCanvasElement;
-const engine = new KuroCatEngine(canvas);
+const engine = new KuroFufuEngine(canvas);
 
-let engine3d: KuroCatEngine3D | null = null;
+let engine3d: KuroFufuEngine3D | null = null;
 let loading3d: Promise<void> | null = null;
 let active3d = false;
 let webglBlocked = false;
@@ -53,18 +52,10 @@ let privacyActive = false;
 let gameActive = false;
 
 // Mute audio inside OBS Browser Source so purring never double-plays on stream
-catAudio.setEnabled(false);
+fufuAudio.setEnabled(false);
 
-// Optional query overrides for streamers (e.g. /obs?mode=3d&collar=red&scale=1.15&bubbles=0&breed=ragdoll&layout=108&orient=viewer)
+// Optional query overrides for streamers (e.g. /obs?scale=1.15&bubbles=0&layout=108&orient=viewer)
 const params = new URLSearchParams(window.location.search);
-const overrideBreed = params.get('breed')?.trim() || null;
-const overrideModeRaw = params.get('mode')?.trim().toLowerCase() || null;
-const overrideMode: ObsRenderMode | null =
-  overrideModeRaw === '3d' || overrideModeRaw === '3d-flat'
-    ? '3d'
-    : overrideModeRaw === '2d'
-      ? '2d'
-      : null;
 const overrideCollarRaw = params.get('collar')?.trim().toLowerCase() || null;
 const overrideCollar: CollarColorId | null =
   overrideCollarRaw === 'none' ||
@@ -80,7 +71,10 @@ const overrideHeadphones: ObsHeadphoneMode | null =
     ? overrideHeadphoneRaw
     : null;
 const overrideLayout = params.get('layout') === '108' ? '108' : params.get('layout') === '65' ? '65' : null;
-const overrideOrient = params.get('orient') === 'viewer' ? 'viewer' : params.get('orient') === 'cat' ? 'cat' : null;
+const overrideOrientRaw = params.get('orient');
+const overrideOrient =
+  overrideOrientRaw === 'viewer' ? 'viewer' :
+    overrideOrientRaw === 'fufu' || overrideOrientRaw === 'cat' ? 'fufu' : null;
 const overrideBubbles = params.has('bubbles') ? params.get('bubbles') !== '0' && params.get('bubbles') !== 'false' : null;
 const rawScaleParam = params.get('scale');
 const overrideScale =
@@ -88,22 +82,20 @@ const overrideScale =
     ? Math.max(0.2, Math.min(2.0, Number(rawScaleParam)))
     : null;
 
-let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
 let currentSettings: ObsAppSettings = {
   scale: 1,
   showKeyBubbles: true,
-  catBreed: 'black',
   keyboardLayout: '65',
-  keyboardOrientation: 'cat',
-  tailKeyMode: 'smart',
-  tailKeyIds: [...DEFAULT_TAIL_KEY_IDS],
-  renderMode: '3d',
+  keyboardOrientation: 'fufu',
+  twinTailKeyMode: 'smart',
+  twinTailKeyIds: [...DEFAULT_TWIN_TAIL_KEY_IDS],
+  renderMode: '2d',
   collarColor: 'none',
   headphoneMode: 'off',
 };
 
-function computeObsHeadphonesOn(activeCat: CatSkinConfig | undefined): boolean {
-  if (activeCat?.id === 'dafeiyu') return false;
+function computeObsHeadphonesOn(activeFufu: FufuSkinConfig | undefined): boolean {
+  if (activeFufu?.id === 'dafeiyu' || activeFufu?.id === FUFU_ID) return false;
   const hm: ObsHeadphoneMode =
     overrideHeadphones ||
     (currentSettings.headphoneMode === 'auto' || currentSettings.headphoneMode === 'on'
@@ -115,16 +107,16 @@ function computeObsHeadphonesOn(activeCat: CatSkinConfig | undefined): boolean {
 }
 
 function syncObs3D(
-  activeCat: CatSkinConfig | undefined,
+  activeFufu: FufuSkinConfig | undefined,
   mode: ObsRenderMode,
   collar: CollarColorId,
   layout: KeyboardLayoutId,
   orient: KeyboardOrientation,
-  tailMode: TailKeyMode,
-  tailIds: string[],
+  twinTailMode: TwinTailKeyMode,
+  twinTailIds: string[],
   showBubbles: boolean,
 ): void {
-  const want3d = mode === '3d' && activeCat?.id !== 'dafeiyu' && !webglBlocked;
+  const want3d = mode === '3d' && Boolean(activeFufu && supports3D(activeFufu.id)) && !webglBlocked;
   if (!want3d) {
     if (active3d) {
       engine3d?.stop();
@@ -140,11 +132,11 @@ function syncObs3D(
   if (engine3d) {
     engine3d.showKeyBubbles = showBubbles;
     engine3d.setRenderStyle('3d');
-    if (activeCat) engine3d.setCatSkin(activeCat);
+    if (activeFufu) engine3d.setFufuSkin(activeFufu);
     engine3d.setCollar(collar);
-    engine3d.setHeadphones(computeObsHeadphonesOn(activeCat));
+    engine3d.setHeadphones(computeObsHeadphonesOn(activeFufu));
     engine3d.setKeyboardConfig(layout, orient);
-    engine3d.setTailKeyConfig(tailMode, tailIds);
+    engine3d.setTwinTailKeyConfig(twinTailMode, twinTailIds);
     engine3d.setRenderScale(overrideScale ?? 1.0);
     engine3d.setPrivacyMode(privacyActive);
     if (!active3d) {
@@ -159,9 +151,9 @@ function syncObs3D(
   }
 
   if (!loading3d) {
-    loading3d = import('./catEngine3d')
-      .then(({ KuroCatEngine3D }) => {
-        engine3d = new KuroCatEngine3D(canvas3d, { embedded: false });
+    loading3d = import('./fufuEngine3d')
+      .then(({ KuroFufuEngine3D }) => {
+        engine3d = new KuroFufuEngine3D(canvas3d, { embedded: false });
         window.addEventListener('resize', () => engine3d?.resize());
         applyState();
       })
@@ -175,25 +167,23 @@ function syncObs3D(
 }
 
 function applyState(): void {
-  const breedId = overrideBreed || currentSettings.catBreed || 'black';
-  const activeCat = catList.find((c) => c.id === breedId) ?? catList[0];
+  const activeFufu = FUFU_SKIN;
   const layout: KeyboardLayoutId =
     overrideLayout || (currentSettings.keyboardLayout === '108' ? '108' : '65');
   const orient: KeyboardOrientation =
-    overrideOrient || (currentSettings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat');
-  const tailMode: TailKeyMode =
-    currentSettings.tailKeyMode === 'custom' ||
-    currentSettings.tailKeyMode === 'edge' ||
-    currentSettings.tailKeyMode === 'off'
-      ? currentSettings.tailKeyMode
+    overrideOrient || (currentSettings.keyboardOrientation === 'viewer' ? 'viewer' : 'fufu');
+  const twinTailMode: TwinTailKeyMode =
+    currentSettings.twinTailKeyMode === 'custom' ||
+    currentSettings.twinTailKeyMode === 'edge' ||
+    currentSettings.twinTailKeyMode === 'off'
+      ? currentSettings.twinTailKeyMode
       : 'smart';
-  const tailIds = Array.isArray(currentSettings.tailKeyIds)
-    ? currentSettings.tailKeyIds
-    : [...DEFAULT_TAIL_KEY_IDS];
+  const twinTailIds = Array.isArray(currentSettings.twinTailKeyIds)
+    ? currentSettings.twinTailKeyIds
+    : [...DEFAULT_TWIN_TAIL_KEY_IDS];
   const showBubbles =
     overrideBubbles !== null ? overrideBubbles : currentSettings.showKeyBubbles !== false;
-  const mode: ObsRenderMode =
-    overrideMode || (currentSettings.renderMode === '2d' ? '2d' : '3d');
+  const mode: ObsRenderMode = currentSettings.renderMode === '3d' ? '3d' : '2d';
   const collar: CollarColorId =
     overrideCollar ||
     (currentSettings.collarColor === 'red' ||
@@ -204,12 +194,12 @@ function applyState(): void {
       : 'none');
 
   engine.showKeyBubbles = showBubbles;
-  engine.setCatAppearance(activeCat?.id || 'black', activeCat);
-  engine.setHeadphones(computeObsHeadphonesOn(activeCat));
+  engine.setFufuAppearance(activeFufu.id, activeFufu);
+  engine.setHeadphones(computeObsHeadphonesOn(activeFufu));
   engine.setKeyboardConfig(layout, orient);
-  engine.setTailKeyConfig(tailMode, tailIds);
+  engine.setTwinTailKeyConfig(twinTailMode, twinTailIds);
   engine.setRenderScale(overrideScale ?? 1.0);
-  syncObs3D(activeCat, mode, collar, layout, orient, tailMode, tailIds, showBubbles);
+  syncObs3D(activeFufu, mode, collar, layout, orient, twinTailMode, twinTailIds, showBubbles);
 }
 
 function handleInput(p: InputEvent): void {
@@ -256,9 +246,6 @@ function connectStream(): void {
   es.addEventListener('state', (ev) => {
     try {
       const snap = JSON.parse((ev as MessageEvent).data) as ObsStateSnapshot;
-      if (Array.isArray(snap.cats) && snap.cats.length > 0) {
-        catList = snap.cats;
-      }
       if (snap.settings) {
         currentSettings = { ...currentSettings, ...snap.settings };
       }
@@ -279,16 +266,6 @@ function connectStream(): void {
       const next = JSON.parse((ev as MessageEvent).data) as ObsAppSettings;
       currentSettings = { ...currentSettings, ...next };
       applyState();
-    } catch {}
-  });
-
-  es.addEventListener('cats', (ev) => {
-    try {
-      const next = JSON.parse((ev as MessageEvent).data) as CatSkinConfig[];
-      if (Array.isArray(next) && next.length > 0) {
-        catList = next;
-        applyState();
-      }
     } catch {}
   });
 

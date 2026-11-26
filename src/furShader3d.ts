@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CatSkinConfig, CatSpot } from './catSkins';
+import type { FufuSkinConfig, FufuSpot } from './fufuSkins';
 
 const MAX_CUSTOM_SPOTS = 8;
 
@@ -75,7 +75,7 @@ export interface FurPalette3D {
   accentSide: string;
 }
 
-export function resolveFurPalette3D(skin: CatSkinConfig, style: RenderStyle3D): FurPalette3D {
+export function resolveFurPalette3D(skin: FufuSkinConfig, style: RenderStyle3D): FurPalette3D {
   const is3D = style === '3d';
   const accent = skin.accentColor || '#d4f044';
   const accentSide = skin.accentSideColor || '#92ba12';
@@ -86,7 +86,7 @@ export function resolveFurPalette3D(skin: CatSkinConfig, style: RenderStyle3D): 
     case 'black':
       return {
         id: 'black',
-        // Pure deep velvety obsidian black matching original KuroCat (#141314) & app icon
+        // Pure deep velvety obsidian black matching original KuroFufu (#141314) & app icon
         fur: '#0d0d0f',
         light: '#0d0d0f',
         dark: '#0d0d0f',
@@ -102,7 +102,7 @@ export function resolveFurPalette3D(skin: CatSkinConfig, style: RenderStyle3D): 
         calico: 0,
         tuxedo: 0,
         points: 0,
-        // Subtle dark slate inner ear scoop in 3D mode (like kurocat-icon.png), pure black in 2D flat mode
+        // Subtle dark slate inner ear scoop in 3D mode (like kurofufu-icon.png), pure black in 2D flat mode
         innerAmt: is3D ? 0.42 : 0,
         shade: is3D ? 1.0 : 0,
         paw: '#0e0e11',
@@ -371,11 +371,11 @@ export function resolveFurPalette3D(skin: CatSkinConfig, style: RenderStyle3D): 
   }
 }
 
-export type FurPart = 'CAT_BODY' | 'EAR' | 'TAIL' | 'ARM' | 'PAW';
+export type FurPart = 'FUFU_BODY' | 'EAR' | 'TAIL' | 'ARM' | 'PAW';
 
 /**
- * Unified rest-space GLSL fur shader crafted specifically for KuroCat's
- * continuous one-piece mochi-pear silhouette & soft designer-vinyl studio lighting (NO KeyCat white sticker rim!).
+ * Unified rest-space GLSL fur shader crafted specifically for KuroFufu's
+ * continuous one-piece mochi-pear silhouette & soft designer-vinyl studio lighting (NO KeyFufu white sticker rim!).
  */
 export class FurShaderSystem {
   public readonly uniforms: Record<string, THREE.IUniform>;
@@ -433,7 +433,7 @@ export class FurShaderSystem {
     const vertexShader = `
       attribute vec3 rest;
       attribute float along;
-      #ifdef CAT_BODY
+      #ifdef FUFU_BODY
         uniform vec4 uBend;
         uniform vec3 uHeadRot;
       #endif
@@ -442,7 +442,7 @@ export class FurShaderSystem {
       varying vec3 vViewDir;
       varying float vAlong;
       void main() {
-        #if defined(CAT_BODY) || defined(EAR)
+        #if defined(FUFU_BODY) || defined(EAR)
           vRest = rest;
         #else
           vRest = position;
@@ -452,7 +452,7 @@ export class FurShaderSystem {
         vec3 localPos = position;
         vec3 localNrm = normal;
 
-        #ifdef CAT_BODY
+        #ifdef FUFU_BODY
           const float HEAD_CY = 1.56;
           const float BODY_H = 1.98;
           const float W_HEAD = 0.8226517; // pow(smoothstep(0.14, 1.75, 1.56), 1.45)
@@ -550,13 +550,13 @@ export class FurShaderSystem {
         float light = 0.0, dark = 0.0, inner = 0.0, point = 0.0;
         float pa = 0.0, pb = 0.0;
 
-        #ifdef CAT_BODY
-          // Unified one-piece KuroCat body+head rest coordinates (y: 0.0 desk -> 1.98 crown, head center at y=1.56)
+        #ifdef FUFU_BODY
+          // Unified one-piece KuroFufu body+head rest coordinates (y: 0.0 desk -> 1.98 crown, head center at y=1.56)
           vec3 hp = vec3(p.x / 0.62, (p.y - 1.56) / 0.44, p.z / 0.50);
           float headZone = smoothstep(1.22, 1.42, p.y);
           float torsoZone = 1.0 - smoothstep(1.18, 1.42, p.y);
 
-          // Uniform-coherent early skips: solid Black Cat skips 100% of procedural pattern ALU ops!
+          // Uniform-coherent early skips: solid Black Fufu skips 100% of procedural pattern ALU ops!
           float hasHeadMark = uPoints + uMuzzle + uTuxedo + uStripes;
           if (hasHeadMark > 0.01 && hp.z > -0.10) {
             vec2 q = hp.xy;
@@ -568,7 +568,7 @@ export class FurShaderSystem {
             }
 
             if (uMuzzle > 0.01 || uTuxedo > 0.01) {
-              // Soft pale cat muzzle pads & chin
+              // Soft pale fufu muzzle pads & chin
               float m = max(
                 max(blob(q, vec2(-0.18, -0.34), vec2(0.28, 0.24)), blob(q, vec2(0.18, -0.34), vec2(0.28, 0.24))),
                 blob(q, vec2(0.0, -0.54), vec2(0.32, 0.24))
@@ -706,7 +706,7 @@ export class FurShaderSystem {
               float rot = spMeta.y;
               float smask = 0.0;
 
-              #ifdef CAT_BODY
+              #ifdef FUFU_BODY
                 if (partCode < 0.5) {
                   // Head spot (matches 2D head spot coordinates: +x right, -y up in 3D)
                   vec2 d = vec2(hp.x - spPos.x, hp.y - spPos.y);
@@ -748,7 +748,7 @@ export class FurShaderSystem {
           }
         #endif
 
-        // Designer-vinyl / soft matte-velvet 3D studio lighting (inspired by KuroCat app icon — ZERO KeyCat white outline!)
+        // Designer-vinyl / soft matte-velvet 3D studio lighting (inspired by KuroFufu app icon — ZERO KeyFufu white outline!)
         vec3 n = normalize(vNormal);
         vec3 v = normalize(vViewDir);
         float ndv = clamp(dot(n, v), 0.0, 1.0);
@@ -757,7 +757,7 @@ export class FurShaderSystem {
         float fillLit = dot(n, vec3(0.7510, 0.3108, 0.5827));
 
         // Keep crown-to-ear join seamlessly unified in value
-        #ifdef CAT_BODY
+        #ifdef FUFU_BODY
           float earJoin = smoothstep(1.66, 1.94, p.y);
           keyLit = mix(keyLit, max(keyLit, 0.56), earJoin * 0.55);
           // Subtle cozy contact AO right at desk base
@@ -800,7 +800,7 @@ export class FurShaderSystem {
     });
   }
 
-  public applyPalette(p: FurPalette3D, spots: CatSpot[] = []): void {
+  public applyPalette(p: FurPalette3D, spots: FufuSpot[] = []): void {
     const setColor = (key: string, hex: string) => {
       (this.uniforms[key].value as THREE.Color).set(hex);
     };

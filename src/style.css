@@ -1,3 +1,10 @@
+:root {
+  --fufu-accent-rgb: 89, 198, 193;
+  --fufu-accent: rgb(var(--fufu-accent-rgb));
+  --fufu-accent-hover: #78d7d2;
+  --fufu-accent-text: #a9e6e3;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -15,7 +22,7 @@ body {
   font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
 }
 
-/* On Windows 7/8 ULW mode, the cat renders via native 256-level UpdateLayeredWindow while
+/* On Windows 7/8 ULW mode, the fufu renders via native 256-level UpdateLayeredWindow while
    #context-menu and #update-toast pop in via rounded Win32 overlay regions with crisp dark surfaces. */
 html.win7-ulw-mode .context-menu {
   background: #18191e;
@@ -24,7 +31,7 @@ html.win7-ulw-mode .context-menu {
 }
 
 html.win7-ulw-mode .update-toast,
-html.win7-ulw-mode .tail-picker-bar {
+html.win7-ulw-mode .twin-tail-picker-bar {
   background: #14161c;
   backdrop-filter: none;
   box-shadow: none;
@@ -79,7 +86,7 @@ html.win7-ulw-mode #collar-row {
   display: none !important;
 }
 
-#pet-canvas.tail-key-hover {
+#pet-canvas.twin-tail-key-hover {
   cursor: pointer;
 }
 
@@ -116,7 +123,7 @@ html.win7-ulw-mode #collar-row {
   padding: 6px 10px 7px;
   font-weight: 600;
   font-size: 12px;
-  color: #c8f538;
+  color: var(--fufu-accent);
   letter-spacing: 0.3px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   margin-bottom: 4px;
@@ -152,7 +159,7 @@ html.win7-ulw-mode #collar-row {
 }
 
 .menu-check {
-  color: #c8f538;
+  color: var(--fufu-accent);
   font-weight: 700;
   width: 14px;
   text-align: center;
@@ -186,7 +193,7 @@ html.win7-ulw-mode #collar-row {
 
 .menu-hint.copied {
   color: #111214;
-  background: #c8f538;
+  background: var(--fufu-accent);
   font-weight: 700;
 }
 
@@ -217,9 +224,9 @@ html.win7-ulw-mode #collar-row {
 }
 
 .breed-pill.active {
-  background: var(--pill-accent, #c8f538);
+  background: var(--pill-accent, var(--fufu-accent));
   color: #111214;
-  border-color: var(--pill-accent, #c8f538);
+  border-color: var(--pill-accent, var(--fufu-accent));
   font-weight: 700;
 }
 
@@ -232,8 +239,8 @@ html.win7-ulw-mode #collar-row {
 .scale-value-btn {
   border: none;
   border-radius: 5px;
-  background: rgba(200, 245, 56, 0.16);
-  color: #c8f538;
+  background: rgba(var(--fufu-accent-rgb), 0.16);
+  color: var(--fufu-accent);
   font-size: 11px;
   font-weight: 700;
   padding: 1.5px 6px;
@@ -242,7 +249,7 @@ html.win7-ulw-mode #collar-row {
 }
 
 .scale-value-btn:hover {
-  background: #c8f538;
+  background: var(--fufu-accent);
   color: #111214;
 }
 
@@ -260,8 +267,8 @@ html.win7-ulw-mode #collar-row {
   border-radius: 999px;
   background: linear-gradient(
     to right,
-    #c8f538 0%,
-    #c8f538 var(--pct, 61.5%),
+    var(--fufu-accent) 0%,
+    var(--fufu-accent) var(--pct, 61.5%),
     rgba(255, 255, 255, 0.16) var(--pct, 61.5%),
     rgba(255, 255, 255, 0.16) 100%
   );
@@ -275,9 +282,9 @@ html.win7-ulw-mode #collar-row {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #c8f538;
+  background: var(--fufu-accent);
   border: 2px solid #181a20;
-  box-shadow: 0 0 0 1px rgba(200, 245, 56, 0.7), 0 2px 6px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 0 1px rgba(var(--fufu-accent-rgb), 0.7), 0 2px 6px rgba(0, 0, 0, 0.45);
   cursor: grab;
   transition: transform 0.1s ease;
 }
@@ -335,30 +342,30 @@ html.win7-ulw-mode #collar-row {
 }
 
 .kb-pill:hover {
-  background: rgba(200, 245, 56, 0.18);
-  border-color: rgba(200, 245, 56, 0.45);
+  background: rgba(var(--fufu-accent-rgb), 0.18);
+  border-color: rgba(var(--fufu-accent-rgb), 0.45);
 }
 
 .kb-pill.active {
-  background: #c8f538;
+  background: var(--fufu-accent);
   color: #111214;
-  border-color: #c8f538;
+  border-color: var(--fufu-accent);
   font-weight: 700;
 }
 
-.tail-mode-badge {
+.twin-tail-mode-badge {
   font-size: 10.5px;
-  color: #c8f538;
+  color: var(--fufu-accent);
   font-weight: 600;
 }
 
-.tail-mode-pills {
+.twin-tail-mode-pills {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
 }
 
-.tail-pick-trigger {
+.twin-tail-pick-trigger {
   width: 100%;
   display: flex;
   align-items: center;
@@ -366,30 +373,30 @@ html.win7-ulw-mode #collar-row {
   gap: 6px;
   padding: 5px 8px;
   border-radius: 7px;
-  border: 1px dashed rgba(200, 245, 56, 0.45);
-  background: rgba(200, 245, 56, 0.08);
-  color: #edf7c4;
+  border: 1px dashed rgba(var(--fufu-accent-rgb), 0.45);
+  background: rgba(var(--fufu-accent-rgb), 0.08);
+  color: #d6f5f3;
   font-size: 11.2px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease;
 }
 
-.tail-pick-trigger > span:first-child {
+.twin-tail-pick-trigger > span:first-child {
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.tail-pick-trigger:hover {
-  background: rgba(200, 245, 56, 0.18);
-  border-color: rgba(200, 245, 56, 0.85);
+.twin-tail-pick-trigger:hover {
+  background: rgba(var(--fufu-accent-rgb), 0.18);
+  border-color: rgba(var(--fufu-accent-rgb), 0.85);
 }
 
-.tail-picker-bar {
-  --tail-picker-action-width: 46px;
-  --tail-picker-button-height: 23px;
+.twin-tail-picker-bar {
+  --twin-tail-picker-action-width: 46px;
+  --twin-tail-picker-button-height: 23px;
   position: fixed;
   top: 22px;
   left: 50%;
@@ -399,7 +406,7 @@ html.win7-ulw-mode #collar-row {
   padding: 7px 8px;
   border-radius: 13px;
   background: rgba(20, 22, 28, 0.94);
-  border: 1px solid rgba(200, 245, 56, 0.58);
+  border: 1px solid rgba(var(--fufu-accent-rgb), 0.58);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(14px);
   color: #f4f6f8;
@@ -410,57 +417,57 @@ html.win7-ulw-mode #collar-row {
   animation: toastPop 0.18s ease-out;
 }
 
-.tail-picker-bar.hidden {
+.twin-tail-picker-bar.hidden {
   display: none;
 }
 
-.tail-picker-top,
-.tail-picker-actions {
+.twin-tail-picker-top,
+.twin-tail-picker-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--tail-picker-action-width);
+  grid-template-columns: minmax(0, 1fr) var(--twin-tail-picker-action-width);
   align-items: center;
   gap: 6px;
 }
 
-.tail-picker-title {
+.twin-tail-picker-title {
   font-size: 11.5px;
   font-weight: 600;
   color: #f4f6f8;
   line-height: 1.35;
 }
 
-.tail-picker-done,
-.tail-preset-btn {
+.twin-tail-picker-done,
+.twin-tail-preset-btn {
   border: 0;
   border-radius: 7px;
-  min-height: var(--tail-picker-button-height);
+  min-height: var(--twin-tail-picker-button-height);
   padding: 3px 6px;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.tail-picker-done {
-  background: #c5ee46;
-  color: #151911;
+.twin-tail-picker-done {
+  background: var(--fufu-accent);
+  color: #141a1a;
   font-size: 11px;
   font-weight: 600;
   transition: background-color 0.12s ease;
 }
 
-.tail-picker-done:hover {
-  background: #d2f56a;
+.twin-tail-picker-done:hover {
+  background: var(--fufu-accent-hover);
 }
 
-.tail-picker-actions {
+.twin-tail-picker-actions {
   align-items: start;
 }
 
-.tail-picker-presets {
+.twin-tail-picker-presets {
   display: flex;
   gap: 4px;
 }
 
-.tail-preset-btn {
+.twin-tail-preset-btn {
   background: #2b2f34;
   color: #e4e8ec;
   font-size: 10.5px;
@@ -468,22 +475,22 @@ html.win7-ulw-mode #collar-row {
   transition: background-color 0.12s ease;
 }
 
-.tail-preset-btn:hover {
+.twin-tail-preset-btn:hover {
   background: #363c43;
 }
 
-.tail-picker-presets .tail-preset-btn {
+.twin-tail-picker-presets .twin-tail-preset-btn {
   position: relative;
   padding-inline-start: 13px;
 }
 
-.tail-preset-btn[aria-pressed='true'] {
-  background: #343e28;
-  color: #daeeb1;
-  box-shadow: inset 0 0 0 1px #a7c468;
+.twin-tail-preset-btn[aria-pressed='true'] {
+  background: #243d3d;
+  color: var(--fufu-accent-text);
+  box-shadow: inset 0 0 0 1px #529f9a;
 }
 
-.tail-preset-btn[aria-pressed='true']::before {
+.twin-tail-preset-btn[aria-pressed='true']::before {
   content: '';
   position: absolute;
   left: 4px;
@@ -495,16 +502,16 @@ html.win7-ulw-mode #collar-row {
   transform: rotate(-45deg);
 }
 
-.tail-preset-btn.danger {
+.twin-tail-preset-btn.danger {
   background: #30292e;
   color: #edafb7;
 }
 
-.tail-preset-btn.danger:hover {
+.twin-tail-preset-btn.danger:hover {
   background: #413039;
 }
 
-.tail-picker-close {
+.twin-tail-picker-close {
   position: absolute;
   top: -15px;
   right: -16px;
@@ -519,8 +526,8 @@ html.win7-ulw-mode #collar-row {
   transition: background-color 0.12s ease;
 }
 
-.tail-picker-close::before,
-.tail-picker-close::after {
+.twin-tail-picker-close::before,
+.twin-tail-picker-close::after {
   content: "";
   position: absolute;
   top: calc(50% - 0.75px);
@@ -532,54 +539,54 @@ html.win7-ulw-mode #collar-row {
   transform: rotate(45deg);
 }
 
-.tail-picker-close::after {
+.twin-tail-picker-close::after {
   transform: rotate(-45deg);
 }
 
-.tail-picker-close:hover {
+.twin-tail-picker-close:hover {
   background: #3a4350;
 }
 
-.tail-picker-done:focus-visible,
-.tail-preset-btn:focus-visible,
-.tail-picker-close:focus-visible {
-  outline: 1px solid #c5ee46;
+.twin-tail-picker-done:focus-visible,
+.twin-tail-preset-btn:focus-visible,
+.twin-tail-picker-close:focus-visible {
+  outline: 1px solid var(--fufu-accent);
   outline-offset: 2px;
 }
 
-.tail-picker-done:disabled,
-.tail-picker-close:disabled {
+.twin-tail-picker-done:disabled,
+.twin-tail-picker-close:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
 @media (max-width: 330px) {
-  .tail-picker-bar {
-    --tail-picker-action-width: 40px;
+  .twin-tail-picker-bar {
+    --twin-tail-picker-action-width: 40px;
     left: calc(50% - 4px);
     max-width: calc(100vw - 28px);
     padding-inline: 6px;
   }
 
-  .tail-picker-top,
-  .tail-picker-actions {
+  .twin-tail-picker-top,
+  .twin-tail-picker-actions {
     gap: 4px;
   }
 
-  .tail-picker-title {
+  .twin-tail-picker-title {
     font-size: 10.5px;
   }
 
-  .tail-picker-presets {
+  .twin-tail-picker-presets {
     gap: 3px;
   }
 
-  .tail-picker-presets .tail-preset-btn {
+  .twin-tail-picker-presets .twin-tail-preset-btn {
     padding-inline: 3px;
     font-size: 10px;
   }
 
-  .tail-preset-btn[aria-pressed='true']::before {
+  .twin-tail-preset-btn[aria-pressed='true']::before {
     left: auto;
     right: 3px;
     top: 2px;
@@ -600,20 +607,20 @@ html.win7-ulw-mode #collar-row {
 }
 
 .scale-pill:hover {
-  background: rgba(200, 245, 56, 0.2);
-  border-color: rgba(200, 245, 56, 0.5);
+  background: rgba(var(--fufu-accent-rgb), 0.2);
+  border-color: rgba(var(--fufu-accent-rgb), 0.5);
 }
 
 .scale-pill.active {
-  background: #c8f538;
+  background: var(--fufu-accent);
   color: #111214;
-  border-color: #c8f538;
+  border-color: var(--fufu-accent);
   font-weight: 700;
 }
 
 .menu-hint.update-ready {
   color: #111214;
-  background: #c8f538;
+  background: var(--fufu-accent);
   font-weight: 700;
 }
 
@@ -634,7 +641,7 @@ html.win7-ulw-mode #collar-row {
   padding: 6px 8px 6px 11px;
   border-radius: 999px;
   background: rgba(20, 22, 28, 0.92);
-  border: 1px solid rgba(200, 245, 56, 0.5);
+  border: 1px solid rgba(var(--fufu-accent-rgb), 0.5);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
   backdrop-filter: blur(12px);
   color: #f4f6f8;
@@ -659,7 +666,7 @@ html.win7-ulw-mode #collar-row {
 .update-toast-btn {
   border: none;
   border-radius: 999px;
-  background: #c8f538;
+  background: var(--fufu-accent);
   color: #111214;
   font-size: 11px;
   font-weight: 700;
@@ -856,10 +863,10 @@ html.win7-ulw-mode .floating-side-menu {
 }
 
 .menu-tab-btn.active {
-  background: #c8f538;
+  background: var(--fufu-accent);
   color: #111214;
   font-weight: 700;
-  box-shadow: 0 2px 8px rgba(200, 245, 56, 0.25);
+  box-shadow: 0 2px 8px rgba(var(--fufu-accent-rgb), 0.25);
 }
 
 .tab-body {
@@ -946,13 +953,13 @@ html.win7-ulw-mode .floating-side-menu {
 }
 
 .footer-btn.update-ready {
-  border-color: rgba(200, 245, 56, 0.55);
-  background: rgba(200, 245, 56, 0.15);
-  color: #dffb7f;
+  border-color: rgba(var(--fufu-accent-rgb), 0.55);
+  background: rgba(var(--fufu-accent-rgb), 0.15);
+  color: var(--fufu-accent-text);
 }
 
 .footer-btn.update-ready:hover {
-  background: rgba(200, 245, 56, 0.24);
+  background: rgba(var(--fufu-accent-rgb), 0.24);
 }
 
 .footer-btn.danger {
@@ -964,4 +971,9 @@ html.win7-ulw-mode .floating-side-menu {
 
 .footer-btn.danger:hover {
   background: rgba(255, 92, 92, 0.18);
+}
+
+.kb-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
 }

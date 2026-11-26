@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CatSpot {
+pub struct FufuSpot {
     /// "head" | "body" | "leftArm" | "rightArm"
     pub part: String,
     /// Normalized offset (-1..1 for head/body; 0..1 along arm from shoulder to paw)
@@ -24,9 +24,9 @@ fn default_opacity() -> f64 {
     0.85
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CatSkinConfig {
+pub struct FufuSkinConfig {
     pub id: String,
     pub name: String,
     #[serde(default)]
@@ -121,18 +121,18 @@ pub struct CatSkinConfig {
 
     // Unique pet birthmarks / patches
     #[serde(default)]
-    pub spots: Vec<CatSpot>,
+    pub spots: Vec<FufuSpot>,
 }
 
 fn default_eye_top() -> String {
     "#d4f044".to_string()
 }
 
-pub fn cats_path() -> PathBuf {
-    crate::config::app_data_dir().join("cats.json")
+pub fn fufus_path() -> PathBuf {
+    crate::config::app_data_dir().join("fufus.json")
 }
 
-pub fn sanitize_cat_id(raw: &str) -> String {
+pub fn sanitize_fufu_id(raw: &str) -> String {
     let cleaned: String = raw
         .trim()
         .to_lowercase()
@@ -147,15 +147,15 @@ pub fn sanitize_cat_id(raw: &str) -> String {
         .collect();
     let trimmed = cleaned.trim_matches('-').to_string();
     if trimmed.is_empty() {
-        "custom-cat".to_string()
+        "custom-fufu".to_string()
     } else {
         trimmed.chars().take(36).collect()
     }
 }
 
-pub fn builtin_cats() -> Vec<CatSkinConfig> {
+pub fn builtin_fufus() -> Vec<FufuSkinConfig> {
     vec![
-        CatSkinConfig {
+        FufuSkinConfig {
             id: "black".to_string(),
             name: "小黑猫".to_string(),
             emoji: Some("🐈‍⬛".to_string()),
@@ -198,7 +198,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#8cb014".to_string()),
             spots: vec![],
         },
-        CatSkinConfig {
+        FufuSkinConfig {
             id: "ragdoll".to_string(),
             name: "布偶猫".to_string(),
             emoji: Some("🐱".to_string()),
@@ -241,7 +241,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#4690d8".to_string()),
             spots: vec![],
         },
-        CatSkinConfig {
+        FufuSkinConfig {
             id: "orange-tabby".to_string(),
             name: "大橘猫".to_string(),
             emoji: Some("🍊".to_string()),
@@ -284,7 +284,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#cc7a16".to_string()),
             spots: vec![],
         },
-        CatSkinConfig {
+        FufuSkinConfig {
             id: "calico".to_string(),
             name: "三花猫".to_string(),
             emoji: Some("🌸".to_string()),
@@ -327,7 +327,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#cc6c8b".to_string()),
             spots: vec![],
         },
-        CatSkinConfig {
+        FufuSkinConfig {
             id: "tuxedo".to_string(),
             name: "奶牛猫".to_string(),
             emoji: Some("🐄".to_string()),
@@ -370,7 +370,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#3aa666".to_string()),
             spots: vec![],
         },
-        CatSkinConfig {
+        FufuSkinConfig {
             id: "siamese".to_string(),
             name: "暹罗猫".to_string(),
             emoji: Some("🤎".to_string()),
@@ -413,7 +413,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#3a84c8".to_string()),
             spots: vec![],
         },
-        CatSkinConfig {
+        FufuSkinConfig {
             id: "dafeiyu".to_string(),
             name: "大肥鱼".to_string(),
             emoji: Some("🐳".to_string()),
@@ -456,15 +456,25 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#2563eb".to_string()),
             spots: vec![],
         },
+        FufuSkinConfig {
+            id: "miku-fufu".to_string(),
+            name: "初音未来 fufu".to_string(),
+            emoji: Some("🎵".to_string()),
+            builtin: true,
+            fur_color: "#63c7c8".to_string(),
+            eye_color_top: "#2b7382".to_string(),
+            accent_color: Some("#59c6c1".to_string()),
+            accent_side_color: Some("#288681".to_string()),
+            ..FufuSkinConfig::default()
+        },
     ]
 }
 
-pub fn load_custom_cats() -> Vec<CatSkinConfig> {
-    let path = cats_path();
-    if let Ok(content) = fs::read_to_string(&path) {
-        if let Ok(mut parsed) = serde_json::from_str::<Vec<CatSkinConfig>>(&content) {
+pub fn load_custom_fufus() -> Vec<FufuSkinConfig> {
+    if let Ok(content) = crate::config::read_data_file("fufus.json", "cats.json") {
+        if let Ok(mut parsed) = serde_json::from_str::<Vec<FufuSkinConfig>>(&content) {
             for c in &mut parsed {
-                c.id = sanitize_cat_id(&c.id);
+                c.id = sanitize_fufu_id(&c.id);
                 c.builtin = false;
             }
             return parsed;
@@ -473,18 +483,18 @@ pub fn load_custom_cats() -> Vec<CatSkinConfig> {
     vec![]
 }
 
-pub fn save_custom_cats(cats: &[CatSkinConfig]) -> Result<(), String> {
-    let path = cats_path();
+pub fn save_custom_fufus(fufus: &[FufuSkinConfig]) -> Result<(), String> {
+    let path = fufus_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let json = serde_json::to_string_pretty(cats).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(fufus).map_err(|e| e.to_string())?;
     fs::write(path, json).map_err(|e| e.to_string())
 }
 
-pub fn all_cats() -> Vec<CatSkinConfig> {
-    let mut list = builtin_cats();
-    let custom = load_custom_cats();
+pub fn all_fufus() -> Vec<FufuSkinConfig> {
+    let mut list = builtin_fufus();
+    let custom = load_custom_fufus();
     for c in custom {
         if let Some(existing) = list.iter_mut().find(|x| x.id == c.id) {
             // Allow user to customize even built-in look while preserving id
@@ -498,45 +508,40 @@ pub fn all_cats() -> Vec<CatSkinConfig> {
     list
 }
 
-pub fn upsert_custom_cat(mut cat: CatSkinConfig) -> Result<CatSkinConfig, String> {
-    cat.id = sanitize_cat_id(&cat.id);
-    if cat.name.trim().is_empty() {
-        cat.name = cat.id.clone();
+pub fn upsert_custom_fufu(mut fufu: FufuSkinConfig) -> Result<FufuSkinConfig, String> {
+    fufu.id = sanitize_fufu_id(&fufu.id);
+    if fufu.name.trim().is_empty() {
+        fufu.name = fufu.id.clone();
     }
-    cat.builtin = false;
+    fufu.builtin = false;
 
-    let mut custom = load_custom_cats();
-    if let Some(existing) = custom.iter_mut().find(|c| c.id == cat.id) {
-        *existing = cat.clone();
+    let mut custom = load_custom_fufus();
+    if let Some(existing) = custom.iter_mut().find(|c| c.id == fufu.id) {
+        *existing = fufu.clone();
     } else {
-        custom.push(cat.clone());
+        custom.push(fufu.clone());
     }
-    save_custom_cats(&custom)?;
-    Ok(cat)
+    save_custom_fufus(&custom)?;
+    Ok(fufu)
 }
 
-pub fn delete_custom_cat(id: &str) -> Result<bool, String> {
-    let clean_id = sanitize_cat_id(id);
-    let mut custom = load_custom_cats();
+pub fn delete_custom_fufu(id: &str) -> Result<bool, String> {
+    let clean_id = sanitize_fufu_id(id);
+    let mut custom = load_custom_fufus();
     let before = custom.len();
     custom.retain(|c| c.id != clean_id);
     if custom.len() == before {
         return Ok(false);
     }
-    save_custom_cats(&custom)?;
+    save_custom_fufus(&custom)?;
     Ok(true)
 }
 
-pub fn cat_exists(id: &str) -> bool {
-    let clean = sanitize_cat_id(id);
-    all_cats().iter().any(|c| c.id == clean)
-}
-
-pub fn cat_schema_guide() -> serde_json::Value {
+pub fn fufu_schema_guide() -> serde_json::Value {
     serde_json::json!({
-        "description": "KuroCat Custom Cat Skin Schema. Pass any custom cat JSON to upsert_cat (with activate: true) to immediately add and render it live on the user's desktop!",
+        "description": "KuroFufu Custom Fufu Skin Schema. Use upsert_fufu to save a custom fufu JSON for later use. Skin selection is temporarily unavailable.",
         "patterns": {
-            "solid": "Single coat color (e.g., British Shorthair blue, white Persian, golden chinchilla, black cat)",
+            "solid": "Single coat color (e.g., British Shorthair blue, white Persian, golden chinchilla, black coat)",
             "bicolor": "Ragdoll / bicolor inverted-V face mask (uses maskColor, foreheadBridgeColor, flankColor)",
             "tuxedo": "Black/dark hood & back with clean white chin/chest bib and white mittens (uses furColor + bellyBibColor + pawColor)",
             "tabby": "Forehead M stripes, cheek stripes, back/flank stripes, and ringed tail (uses furColor + stripeColor + bellyBibColor + tailStripes: true)",

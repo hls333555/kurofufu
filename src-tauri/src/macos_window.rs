@@ -31,7 +31,7 @@ struct Display {
     visible_frame: NSRect,
 }
 
-struct DisplayMenu(Submenu<tauri::Wry>);
+struct DisplayMenu(std::sync::Mutex<Submenu<tauri::Wry>>);
 
 fn displays(mtm: MainThreadMarker) -> Vec<Display> {
     // AppKit returns the primary display first.
@@ -174,8 +174,13 @@ pub fn configure_fullscreen(window: &WebviewWindow, always_on_top: bool) {
 
 pub fn create_display_menu(app: &AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
     let menu = Submenu::with_id(app, "mac_display_menu", "选择显示器", true)?;
-    app.manage(DisplayMenu(menu.clone()));
-    refresh_menu(app)?;
+    populate_menu(app, &menu)?;
+    if let Some(current) = app.try_state::<DisplayMenu>() {
+        let old = std::mem::replace(&mut *current.0.lock().unwrap(), menu.clone());
+        drop(old);
+        return Ok(menu);
+    }
+    app.manage(DisplayMenu(std::sync::Mutex::new(menu.clone())));
 
     let handle = app.clone();
     let observer = RcBlock::new(move |_: NonNull<NSNotification>| {
@@ -198,6 +203,11 @@ pub fn refresh_menu(app: &AppHandle) -> tauri::Result<()> {
     let Some(menu) = app.try_state::<DisplayMenu>() else {
         return Ok(());
     };
+    let menu = menu.0.lock().unwrap().clone();
+    populate_menu(app, &menu)
+}
+
+fn populate_menu(app: &AppHandle, menu: &Submenu<tauri::Wry>) -> tauri::Result<()> {
     let Some(mtm) = MainThreadMarker::new() else {
         return Ok(());
     };
@@ -213,8 +223,8 @@ pub fn refresh_menu(app: &AppHandle) -> tauri::Result<()> {
         .as_deref()
         .and_then(|id| target_display(&connected, Some(id)));
 
-    for index in (0..menu.0.items()?.len()).rev() {
-        menu.0.remove_at(index)?;
+    for index in (0..menu.items()?.len()).rev() {
+        menu.remove_at(index)?;
     }
     for (index, display) in connected.iter().enumerate() {
         let label = if index == 0 {
@@ -230,7 +240,7 @@ pub fn refresh_menu(app: &AppHandle) -> tauri::Result<()> {
             selected.is_some_and(|selected| selected.id == display.id),
             None::<&str>,
         )?;
-        menu.0.append(&item)?;
+        menu.append(&item)?;
     }
     let free = CheckMenuItem::with_id(
         app,
@@ -240,7 +250,7 @@ pub fn refresh_menu(app: &AppHandle) -> tauri::Result<()> {
         preferred.is_none(),
         None::<&str>,
     )?;
-    menu.0.append(&free)
+    menu.append(&free)
 }
 
 pub fn restore_pinned_position(app: &AppHandle) {

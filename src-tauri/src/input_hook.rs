@@ -192,7 +192,7 @@ impl KeyDeduplicator {
 }
 
 /// Maps USB HID Usage ID (Usage Page 0x07: Keyboard/Keypad) to Windows VK codes
-/// used by the KuroCat frontend keyboard layout.
+/// used by the KuroFufu frontend keyboard layout.
 #[allow(dead_code)]
 pub fn hid_usage_to_vk(usage: u32) -> Option<u32> {
     let vk = match usage {
@@ -258,7 +258,7 @@ pub fn hid_usage_to_vk(usage: u32) -> Option<u32> {
 }
 
 /// Maps Linux evdev keycodes (`<linux/input-event-codes.h>`, also X11 evdev keycode - 8)
-/// to Windows VK codes used by the KuroCat frontend keyboard layout.
+/// to Windows VK codes used by the KuroFufu frontend keyboard layout.
 #[allow(dead_code)]
 pub fn linux_evdev_to_vk(code: u16) -> Option<u32> {
     let vk = match code {
@@ -546,14 +546,14 @@ pub fn start_global_hooks(app: AppHandle) {
                         emit_input(&app, InputEvent::MouseWheel { delta });
                     }
                     RawHookMsg::MouseMove { x, y } => {
-                        // Drop synthetic 0px repeats and 1px optical sensor desk vibration so sleeping cats are never falsely woken!
+                        // Drop synthetic 0px repeats and 1px optical sensor desk vibration so sleeping fufus are never falsely woken!
                         if let Some((lx, ly)) = last_mouse_xy {
                             if (x - lx).abs() <= 1 && (y - ly).abs() <= 1 {
                                 continue;
                             }
                         }
                         let now = Instant::now();
-                        // Cat eye-tracking & mouse springs smoothly interpolate 30Hz (20Hz in PC games),
+                        // Fufu eye-tracking & mouse springs smoothly interpolate 30Hz (20Hz in PC games),
                         // cutting 1000Hz-8000Hz gaming mouse IPC/JSON storms dramatically.
                         let min_gap = if crate::game_detect::is_game_active() {
                             Duration::from_millis(50)
@@ -1193,7 +1193,7 @@ pub mod macos_hook {
             "未运行（需输入监控权限）"
         };
         let tip = if !st.accessibility || !st.input_monitoring {
-            "若系统设置里开关亮着但这里显示「未生效」，说明更新版本后系统权限缓存过期：请直接点击托盘「重置旧权限并重新授权」，或在系统设置中先点「-」删除旧 KuroCat 再点「+」重新添加。"
+            "若系统设置里开关亮着但这里显示「未生效」，说明更新版本后系统权限缓存过期：请直接点击托盘「重置旧权限并重新授权」，或在系统设置中先点「-」删除旧 KuroFufu 再点「+」重新添加。"
         } else if st.key_events_received == 0 {
             "权限均已生效！请先随便敲几下键盘测试；若使用 Karabiner-Elements 仍无响应，可点击托盘「重新连接键盘监听」。"
         } else {
@@ -1209,7 +1209,7 @@ pub mod macos_hook {
             .replace('"', "\\\"")
             .replace('\n', "\\n");
         let script = format!(
-            "display dialog \"{}\" with title \"KuroCat 键盘监听诊断\" buttons {{\"确定\"}} default button \"确定\"",
+            "display dialog \"{}\" with title \"KuroFufu 键盘监听诊断\" buttons {{\"确定\"}} default button \"确定\"",
             escaped
         );
         let _ = std::process::Command::new("osascript")
@@ -1236,7 +1236,7 @@ pub mod macos_hook {
         }
     }
 
-    const MACOS_BUNDLE_ID: &str = "com.kurocat.pet";
+    const MACOS_BUNDLE_ID: &str = "com.kurofufu.pet";
 
     fn current_macos_app_bundle() -> Option<std::path::PathBuf> {
         let exe = std::env::current_exe().ok()?;
@@ -2616,15 +2616,15 @@ mod tests {
 
     #[test]
     fn parses_macos_adhoc_cdhash_and_skips_developer_id() {
-        let universal_adhoc = "Executable=/Applications/KuroCat.app/Contents/MacOS/KuroCat\n\
+        let universal_adhoc = "Executable=/Applications/KuroFufu.app/Contents/MacOS/KuroFufu\n\
             designated => cdhash H\"c5869ec4f5a71deee3cb204dc12605e18d490ce6\" or cdhash H\"263fe7dab4d157a259f8eded6c69135e7c1658ac\"";
         assert_eq!(
             parse_macos_adhoc_cdhash(universal_adhoc).as_deref(),
             Some("cdhash:263fe7dab4d157a259f8eded6c69135e7c1658ac|c5869ec4f5a71deee3cb204dc12605e18d490ce6")
         );
 
-        let dev_id = "Executable=/Applications/KuroCat.app/Contents/MacOS/KuroCat\n\
-            designated => identifier \"com.kurocat.pet\" and anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\"";
+        let dev_id = "Executable=/Applications/KuroFufu.app/Contents/MacOS/KuroFufu\n\
+            designated => identifier \"com.kurofufu.pet\" and anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\"";
         assert_eq!(parse_macos_adhoc_cdhash(dev_id), None);
     }
 

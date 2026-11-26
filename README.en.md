@@ -1,4 +1,4 @@
-# 🐈‍⬛ KuroCat — Free Open-Source Desktop Typing Cat Pet (Bongo Cat Alternative)
+# 🎵 KuroFufu — Hatsune Miku Fufu Desktop Pet
 
 <p align="center">
   <a href="./README.md">🇨🇳 简体中文</a> &nbsp;|&nbsp;
@@ -7,188 +7,153 @@
 </p>
 
 <p align="center">
-  <a href="https://qianyi.one/kurocat/?lang=en"><img src="https://img.shields.io/badge/Website-qianyi.one%2Fkurocat-d4f044?style=flat-square&logo=googlechrome&logoColor=111" alt="KuroCat Official Website" /></a>
-  <a href="https://github.com/qianyiai/kurocat/releases/latest"><img src="https://img.shields.io/github/v/release/qianyiai/kurocat?style=flat-square&color=38bdf8" alt="Latest Release" /></a>
-  <a href="https://github.com/qianyiai/kurocat/blob/main/LICENSE"><img src="https://img.shields.io/github/license/qianyiai/kurocat?style=flat-square&color=22c55e" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Platform-Win11%2F10%2F7%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-818cf8?style=flat-square" alt="Cross Platform" />
+  <a href="https://github.com/hls333555/kurofufu/releases"><img src="https://img.shields.io/badge/GitHub-Releases-59c6c1?style=flat-square&amp;logo=github" alt="KuroFufu Releases" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Code-MIT-22c55e?style=flat-square" alt="MIT software license" /></a>
+  <img src="https://img.shields.io/badge/Build-Windows%20%7C%20macOS%20%7C%20Linux-818cf8?style=flat-square" alt="Desktop build targets for Windows, macOS, and Linux" />
 </p>
 
-> 🌐 **Official Website, Live Web Playground & Fast Downloads**: [**https://qianyi.one/kurocat/**](https://qianyi.one/kurocat/) ([English UI](https://qianyi.one/kurocat/?lang=en))
+KuroFufu is a transparent, always-on-top desktop pet featuring Hatsune Miku Fufu. Fufu follows the cursor, types, uses the mouse, and taps keys with her twin ponytails. The desktop app uses Tauri v2, Rust, and Canvas 2D.
 
-A lightweight, transparent, always-on-top desktop typing & mouse companion for **Windows (Win11/10 & Win7 SP1) / macOS (10.15+ Apple Silicon & Intel) / Linux (Ubuntu / Debian / KylinOS / UOS)** — built with **Tauri v2 (native Rust global hooks + built-in MCP server + Three.js 3D / HTML5 Canvas 2D dual engine)**. Zero external runtime dependencies, ~24 MB RAM footprint. Defaults to **✨ 3D Volumetric Figurine Mode** with one-click switching to **🎨 2D Classic Hand-Drawn**, and ships out of the box with **6 hand-crafted cat skins + 🐳 BigFish (whale-girl)** (Classic Black Cat, Ragdoll, Orange Tabby, Calico, Tuxedo, Siamese, and BigFish), **optional 3D collar bells & gaming headset (auto-equips in PC games, both off by default)**, **system-level password privacy guard**, **4 customizable tail-key patting modes**, **native OBS transparent Browser Source**, and a **built-in MCP server** so AI can create your own cat from a photo in one sentence (with 1:1 `spots[]` markings synced across 3D & 2D)!
+[Download](https://github.com/hls333555/kurofufu/releases) · [Run the web playground locally](#playground)
 
-## 🎬 Live Web Playground & 14s BigFish Demo Video
+## 🎬 Animation Demo
 
-<table>
-  <tr>
-    <td align="center" width="54%" valign="top">
-      <a href="https://qianyi.one/kurocat/?lang=en" target="_blank" rel="noopener">
-        <img src="docs/playground-demo.webp" alt="KuroCat live interactive web playground (7 skins · 65%/108-key · password privacy guard)" width="400" />
-      </a>
-      <br/>
-      <strong>🎮 <a href="https://qianyi.one/kurocat/?lang=en">Try the Live Web Playground (type on your keyboard &amp; pet the cat) →</a></strong>
-      <br/>
-      <sub>3D &amp; 2D toggle · 3D collar &amp; headset · 360° orbit · 6 cats + 🐳 BigFish · 65%/108-key · Dual orientation · Customizable tail keys · Password guard · 20%–150% scale</sub>
-    </td>
-    <td align="center" width="46%" valign="top">
-      <a href="https://qianyi.one/kurocat/?lang=en#whale-demo" target="_blank" rel="noopener">
-        <img src="docs/whale-demo.webp" alt="KuroCat 🐳 BigFish (whale-girl) 14s vertical demo video" width="272" />
-      </a>
-      <br/>
-      <strong>🐳 <a href="https://qianyi.one/kurocat/?lang=en#whale-demo">Watch 1080×1920 60fps Demo Video with Audio →</a></strong>
-      <br/>
-      <sub>
-        3-limb mouse + typing + whale-tail slaps → speed-reactive blush &amp; happy laugh → hands-over-eyes password privacy<br/>
-        📥 <a href="https://qianyi.one/kurocat/media/whale-douyin-14s.mp4">Direct MP4 Mirror</a> · <a href="https://github.com/qianyiai/kurocat/releases/download/v4.7.0/KuroCat-whale-demo-14s.mp4">GitHub Original</a>
-      </sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="Hatsune Miku Fufu idling, following the cursor, typing while holding the mouse, tapping with her ponytails, and covering her eyes in privacy mode" /></a>
+</p>
 
-## 📥 Direct Downloads (Windows / Win7 / macOS / Linux)
+<p align="center"><sub>Recorded with the v1.0.0 2D renderer. The loop shows single and simultaneous ponytail taps, mouse input, and password privacy.</sub></p>
 
-Visit [Releases](https://github.com/qianyiai/kurocat/releases) or grab the latest **`v5.1.1`** installers below (featuring **5-language Desktop i18n (`zh-CN` / `zh-TW` / `en-US` / `ja-JP` / `ko-KR` + system auto)**, **deep memory slimming (~50 MB reclaimed via 25s side-menu auto-destroy, 8s 3D→2D WebGL dispose, 9× smaller keycap atlas)**, **2D shadowBlur removal speedup + 60/30 FPS Eco cap**, **3D/2D wake-from-sleep grumpy "morning mood" + head-pet calm-down**, **macOS ad-hoc upgrade TCC auto-reset**, plus **✨ 3D Volumetric Figurine / 🎨 2D Classic dual engine**, **3D collar bells & auto gaming headset**, **MCP AI `spots[]` studio**, **OBS transparent Browser Source**, and **password privacy guard**):
+## 📥 Downloads and Platforms
 
-- **🪟 Windows 10 / 11 (65% Installer · `v5.1.1`)**: [**`KuroCat-5.1.1-x64-setup.exe`**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-5.1.1-x64-setup.exe) (2.15 MB) | [**Fast Mirror**](https://qianyi.one/kurocat/?lang=en#download)
-  - Defaults to the 65% mechanical keyboard and creates Desktop, Start Menu, and Uninstaller entries. Switch anytime via right-click or system tray to **108-key full-size**, **🐳 BigFish**, **OBS transparent source**, or **Check for Updates**.
-  - **Tips & FAQ**:
-    - **Browser "isn't commonly downloaded" / Windows SmartScreen prompt**: KuroCat is 100% open-source without a commercial EV code-signing certificate.
-      - **Edge**: Hover the download → click **`···`** → **Keep** → click the arrow **`▾` (Show more)** next to Delete → **Keep anyway**.
-      - **Chrome**: Press `Ctrl + J` → **Keep dangerous file** → **Keep anyway**.
-      - **SmartScreen blue dialog**: Click **More info** → **Run anyway**.
-    - On stripped Win10 / LTSC builds missing `WebView2 Runtime`, install Microsoft's official 1.8 MB bootstrapper (Run as Administrator): [`MicrosoftEdgeWebview2Setup.exe`](https://go.microsoft.com/fwlink/p/?LinkId=2124703).
-    - **Fullscreen Games / Admin Elevation / OBS Streaming**: Features a non-focus-stealing topmost Z-order guard for borderless & FSO games (enable **Lock Click-Through** and hold `Alt` anytime to move/right-click). If a game runs elevated, right-click the tray icon → **Restart as Administrator**. For OBS streaming without chroma-key, right-click → **Copy OBS Transparent Source URL** (`http://127.0.0.1:27421/obs`, supports **OBS-Only Mode** + synced password privacy). For kernel anti-cheat games (e.g. Valorant), use tray → **Pause Hook & Hide (Anti-Cheat Safe Mode)**.
-- **🖥️ Windows 7 SP1 (64-bit Dedicated Portable · `v5.1.1`)**: [**`KuroCat-v5.1.1-win7-x64-portable.zip`**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-win7-x64-portable.zip) (178.94 MB) | [**Fast Mirror**](https://qianyi.one/kurocat/releases/v5.1.1/KuroCat-v5.1.1-win7-x64-portable.zip)
-  - Native PE 6.01 build (zero Win8/Win10 DLL imports), bundles Microsoft's final Win7 offline **WebView2 109.0.1518.78** runtime, and uses native Win7 **256-level per-pixel anti-aliased `UpdateLayeredWindow`** compositing (zero white box with or without Aero). Extract all files and run `KuroCat.exe` alongside `WebView2Runtime`.
-- **🍎 macOS 10.15 Catalina+ (Apple Silicon M1–M4 & Intel Universal · `v5.1.1`)**: [**`KuroCat-v5.1.1-macos-universal.dmg`**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-macos-universal.dmg) (5.93 MB) | [**Fast Mirror**](https://qianyi.one/kurocat/releases/v5.1.1/KuroCat-v5.1.1-macos-universal.dmg)
-  - Open `.dmg` and drag `KuroCat.app` into **Applications**. Includes 3D/2D switcher, 65%/108-key layouts, and all 7 skins.
-  - **First Launch (unsigned open-source app)**: If Gatekeeper warns "cannot be verified" or "damaged", run `xattr -cr /Applications/KuroCat.app` once in Terminal (future in-app updates handle this automatically).
-  - **Input Permissions**: Enable `KuroCat` in **System Settings → Privacy & Security → Accessibility** and **Input Monitoring** (takes effect immediately; compatible with Karabiner-Elements).
-  - **macOS Stdio MCP Path**: `/Applications/KuroCat.app/Contents/MacOS/KuroCat` with args `["--mcp"]`, or connect to `http://127.0.0.1:27420/mcp` while running.
-- **🐧 Linux / Ubuntu 22.04+ / Debian 12+ / KylinOS V11+ / UOS (`v5.1.1`)**:
-  - **x86_64**: [**`.deb` (2.38 MB)**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-linux-amd64.deb) · [**`.AppImage` (77.52 MB)**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-linux-amd64.AppImage)
-  - **ARM64**: [**`.deb` (2.34 MB)**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-linux-arm64.deb) · [**`.AppImage` (75.69 MB)**](https://github.com/qianyiai/kurocat/releases/download/v5.1.1/KuroCat-v5.1.1-linux-arm64.AppImage)
-  - **Requirements**: Built on Tauri v2 / Ubuntu 22.04 baseline; requires **`glibc >= 2.34`** (`.deb` requires **`libwebkit2gtk-4.1-0`** and **`libayatana-appindicator3-1`**; not compatible with Ubuntu 20.04 / `glibc 2.31` systems such as KylinOS V10 SP1).
-  - Dynamically loads X11 `XRecord` for rootless global input (with automatic `evdev` fallback on Wayland). Fast mirrors available at [`https://qianyi.one/kurocat/?lang=en#linux-download`](https://qianyi.one/kurocat/?lang=en#linux-download).
+Find installers and release notes in [KuroFufu Releases](https://github.com/hls333555/kurofufu/releases). The Build from Source section also covers local builds.
+
+| Platform | Artifacts from the current release workflow |
+| --- | --- |
+| Windows x64 | NSIS installer `KuroFufu-*-x64-setup.exe` |
+| macOS Apple silicon and Intel | Universal `.dmg` and `.app.tar.gz`. |
+| Linux x86_64 and ARM64 | `.deb` and, when its build succeeds, `.AppImage`. Global input prefers X11. The evdev fallback needs permission to read input devices. |
+
+On macOS, grant Accessibility and Input Monitoring in System Settings → Privacy & Security for global keyboard and mouse reactions. macOS may ask for those permissions again after replacing an ad hoc signed build. [Desktop release workflow](.github/workflows/release.yml)
 
 ## ✨ Core Features
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="website/public/assets/showcase-108key.webp" alt="65% Compact / 108-Key Full-Size × Cat-Facing / Viewer-Facing Dual Perspective" />
-      <br/><sub>65% Compact / 108-Key Full-Size × Cat-Facing / Viewer-Facing Perspective</sub>
+      <img src="docs/fufu-keyboard.webp" alt="The compact 65% keyboard facing Fufu and facing the viewer" />
+      <br/><sub>Both orientations of the compact 65% keyboard</sub>
     </td>
     <td align="center" width="50%">
-      <img src="website/public/assets/showcase-mouse.webp" alt="Independent L/R Mouse Highlight + Built-in Auto Updater" />
-      <br/><sub>Independent L/R Mouse Button Highlights + In-App Auto Updater</sub>
+      <img src="docs/fufu-mouse.webp" alt="Fufu holding the mouse with independent left and right button highlights" />
+      <br/><sub>Separate feedback for left and right mouse clicks</sub>
     </td>
   </tr>
 </table>
 
-- **✨ 3D Volumetric Figurine & 🎨 2D Classic Dual Engine + Optional Accessories**:
-  - Defaults to **3D Volumetric Figurine Mode** powered by Three.js with soft rim lighting, plush arm proportions, and smooth fur blending; switch to **2D Classic Hand-Drawn** anytime in one click via the right-click menu or system tray.
-  - **Optional 3D Collar Bells & Gaming Headset (both off by default)**: Pick from 4 collar colors (red, blue, pink, green) with a jingling bell, or enable the gaming headset with automatic PC game detection that puts it on and takes it off silently.
-- **7 Built-in Skins (6 Cats + 🐳 BigFish Whale-Girl) + Unlimited AI Custom Skins via MCP**:
-  - **🐈‍⬛ Black Cat** / **🐱 Ragdoll** / **🍊 Orange Tabby** / **🌸 Calico** / **🐄 Tuxedo** / **🤎 Siamese** / **🐳 BigFish (Whale-Girl)** (3-limb simultaneous mouse + typing + splashing whale-tail slaps, Live2D eye gaze tracking, typing-speed blush & joyful laugh). Switch seamlessly in 0.1s.
-  - **🐾 4 Customizable Tail-Patting Modes & On-Keyboard Picker**: Choose **Smart 3rd Hand** (paws handle normal typing; tail jumps in when both hands are busy or on fast Enter), **Custom Keys** (click any keycap right on the pet's keyboard or press physical keys to toggle, with non-clipping far-key arcs & presets), **Edge Only** (protects `WASD`), or **Wag Only**.
-  - **🙈 System-Level Password Privacy Guard**: Automatically detects password fields on Windows (UI Automation `CurrentIsPassword` + Win32 `ES_PASSWORD`) and macOS (`IsSecureEventInputEnabled` + `AXSecureTextField`). Real keystrokes are intercepted in Rust without forwarding — cats gently close their eyes, BigFish covers her eyes with both hands, and the keyboard & bubbles are masked.
-  - **🎥 Native OBS Transparent Browser Source**: Zero-overhead loopback server (`http://127.0.0.1:27421/obs`, off by default) for crystal-clear Alpha-channel streaming in OBS Studio without chroma-key, complete with **OBS-Only Mode** and synced password masking.
-  - **🤖 Built-in MCP Server (Create Your Cat with AI)**: No Node.js or Python needed. Share a photo of your real cat with **Claude Desktop / Cursor / Antigravity / Windsurf / Cline**, and AI creates a custom breed with markings, eye colors, and accent theme — hot-reloading onto your desktop in **0.4 seconds**!
-- **65% / 108-Key Layouts + Dual Perspective + Independent L/R/M Mouse**:
-  - Switch between **65% compact** and **108-key full-size** (full F1–F12, nav cluster, media keys, numpad with 2U `+` & `Num↵`) and between **Cat-Facing (180°)** and **Viewer-Facing (upright legends)** with synchronized mouse button orientation.
-  - Independent `L`, `R`, and middle/scroll highlights with contrasting colors, 3D press shadows, and `LMB`/`RMB` badges — supports holding both buttons simultaneously.
-- **240Hz Spring Alive-Cat Micro-Emotions & Petting Purr**:
-  - Staggered spring physics (eyes → ears → head → spine), fast-cursor **Curious wide pupils**, key-mash **Grumpy airplane ears + 3-beat tail desk-thump**, idle **Sleepy loaf with floating Zzz**, and back-and-forth head petting with real-time Web Audio purring.
-- **In-App Auto-Updater, Click-Through Lock & Multi-Display Pinning**:
-  - Silent GitHub Releases check with SHA-256 verification and one-click upgrade; smart click-through lock (`Alt` temporary unlock); per-monitor pinning on Windows & macOS plus macOS 13+ fullscreen space overlay.
+- **Keyboard and mouse**. Fufu reaches for each key and highlights it on contact. She can type while holding the mouse. Left, right, and middle buttons and the scroll wheel have separate feedback. The floating key labels can be turned off.
+- **Twin ponytail key taps**. Each ponytail handles one half of the board. Smart, edge, custom, and off modes are available under Keyboard · OBS · System. Click keycaps to select custom targets. Ponytail taps produce drops and ripples. Where the hair passes over a hand or the mouse, the overlap fades briefly and returns to full opacity on contact.
+- **Expression and idle movement**. Fufu follows the cursor or the latest keyboard or mouse action. She breathes, blinks, and sways her hair at rest. Sustained typing takes her from shy to happy. Rubbing her head makes her lift her hands, smile with closed eyes, and emit floating particles. Active frame-rate caps are 60 or 30 FPS, with a normal idle target of 30 FPS.
+- **Keyboard orientation**. The default is a Fufu-facing compact 65% board. Viewer-facing orientation is also available. The renderer still reads existing 108-key settings, and the 108-key button is temporarily disabled.
+- **Desktop controls**. Transparent regions pass clicks through. Click-through can be locked, with Alt or Option for a temporary override. The menu and tray offer always-on-top, launch at login, and 20%–150% scaling. Windows and macOS have display selection, and macOS has a transparent Fufu menu bar icon.
+- **Password privacy**. When Windows or macOS detects a password field, key forwarding is suppressed, Fufu covers her eyes, and the keyboard is masked. The web playground has a privacy button and a test password field.
+- **Transparent OBS source**. Enable the source in settings and copy its URL. The default is `http://127.0.0.1:27421/obs`. Add it as a Browser source in OBS to mirror keyboard, mouse, and privacy activity. OBS-only mode hides the desktop window.
+- **Updates and languages**. The app checks this fork’s GitHub Releases. The Windows installer and macOS app support in-app updates. Linux opens the download in a browser. Desktop languages are Simplified Chinese, Traditional Chinese, English, Japanese, and Korean, with a system-language option.
 
-## 🤖 MCP Integration Guide (Design Your Cat with AI)
+The available appearance is **Hatsune Miku Fufu in 2D**. BigFish remains in the source as an animation reference. Skin switching and 3D are temporarily disabled.
 
-KuroCat `v4.0.0+` ships with native **Stdio** and **Local Streamable HTTP (`127.0.0.1:27420`)** MCP servers built right into the single binary!
+## 🤖 MCP Integration
 
-### Quick Setup
-1. Launch `KuroCat`, right-click the pet → ensure **Enable MCP Server** is checked → click **Copy MCP Config**.
-2. Paste into your MCP client config (Claude Desktop / Cursor / Antigravity / Windsurf / Cline):
+The MCP settings controls are hidden. Existing clients can still connect over Stdio or use local HTTP while the desktop app is running with MCP enabled. The server name is `kurofufu`. Local HTTP is enabled by default. For Stdio-only use, set `mcpEnabled` to `false` in `settings.json`.
 
-**Option A: Stdio Mode (Recommended — supported by all MCP clients)**
+### Option A · Stdio
+
+This example assumes the app is installed in Applications on macOS. On Windows, use the path to your `KuroFufu.exe`.
+
 ```json
 {
   "mcpServers": {
-    "kurocat": {
-      "command": "C:\\Users\\<YourUsername>\\AppData\\Local\\KuroCat\\KuroCat.exe",
+    "kurofufu": {
+      "command": "/Applications/KuroFufu.app/Contents/MacOS/KuroFufu",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-**Option B: Local Streamable HTTP Mode (connect while KuroCat is running)**
+### Option B · Local HTTP
+
 ```json
 {
   "mcpServers": {
-    "kurocat": {
+    "kurofufu": {
       "url": "http://127.0.0.1:27420/mcp"
     }
   }
 }
 ```
 
-### Example Prompts
-- *"Use KuroCat MCP to create a British Shorthair blue cat with amber eyes and ice-blue keycaps, and switch to it right away."*
-- *"Look at this photo of my calico cat and design a custom KuroCat pet matching its fur patches and eye color!"*
-- *"Scale KuroCat to 85%, switch to the 108-key viewer-facing layout, and set tail keys to Enter and Space."*
-
-### Built-in MCP Tools
-| Tool | Description |
+| Tool | Current use |
 | --- | --- |
-| `list_cats` | List all built-in and custom skins plus the active skin ID |
-| `get_cat_schema` | Inspect full skin schema, 6 patterns (`solid`/`bicolor`/`tuxedo`/`tabby`/`calico`/`siamese`), spot coordinates & presets |
-| `upsert_cat` | Create or update any custom cat skin with instant live hot-reload |
-| `switch_cat` | Switch active desktop pet by ID |
-| `delete_cat` | Delete a custom skin (or restore a built-in skin) |
-| `get_settings` / `update_settings` | Read or live-update scale, layout, orientation, tail-key mode/keys, bubbles, purr sound, always-on-top, click-through lock, OBS source & autostart |
+| `get_settings` / `update_settings` | Read or save scale, bubbles, always-on-top, click-through, keyboard orientation, `twinTailKeyMode`, and `twinTailKeyIds`. |
+| `list_fufus` / `get_fufu_schema` | Inspect built-in and custom appearance records and the existing customization schema. |
+| `upsert_fufu` / `delete_fufu` | Save or delete custom appearance records. The current desktop app displays Fufu in 2D. |
 
-Custom skins are stored at:
-- **Windows**: `%APPDATA%\kuro-cat-pet\cats.json`
-- **macOS**: `~/Library/Application Support/kuro-cat-pet/cats.json`
+Settings are stored under `%APPDATA%\kuro-fufu-pet` on Windows, `~/Library/Application Support/kuro-fufu-pet` on macOS, and `~/.config/kuro-fufu-pet` on Linux. Existing `tailKeyMode` and `tailKeyIds` fields are accepted and saved with the new twin-ponytail names.
 
 ## 🛠️ Build from Source
 
-Prerequisites: Windows 10/11 or macOS 11+, Node.js 18+, Rust toolchain (`cargo`).
+Install the Tauri build prerequisites for your platform, Rust stable, and Node.js. The release workflow uses Node.js 22.
 
 ```bash
-git clone https://github.com/qianyiai/kurocat.git
-cd kurocat
-npm install
-npm run tauri:dev      # Live hot-reload development
-npm run tauri:build    # Production release bundle & installer
+git clone https://github.com/hls333555/kurofufu.git
+cd kurofufu
+npm ci
+npm run tauri:dev
+npm run tauri:build
 ```
 
-## 📈 Live Growth
+<a name="playground"></a>
 
-<a href="https://qianyi.one/kurocat/?lang=en#growth">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://qianyi.one/kurocat/api/growth-chart?theme=dark&amp;lang=en" />
-    <source media="(prefers-color-scheme: light)" srcset="https://qianyi.one/kurocat/api/growth-chart?theme=light&amp;lang=en" />
-    <img alt="KuroCat Live Downloads and GitHub Stars Growth Chart" src="https://qianyi.one/kurocat/api/growth-chart?theme=dark&amp;lang=en" width="100%" />
-  </picture>
-</a>
+### Local web playground
 
-> 📡 Live-synced cumulative downloads and GitHub Stars (auto-adapts to GitHub dark/light themes). [Explore the interactive dual-axis chart on the website →](https://qianyi.one/kurocat/?lang=en#growth)
+Use this command to run the web playground locally.
 
-## ☕ Support & Donate
+```bash
+npm run dev -- --config vite.web.config.ts
+```
 
-KuroCat is completely free and open-source under the MIT License. If this tiny desktop cat has brightened your coding, work, or streams, consider starring the repo ⭐ or buying the author a coffee:
+Open the `/kurofufu/` address printed in the terminal. Run `npm run build:web` for a static site in `dist-web/`. The Android directory currently builds WebView assets with `npm run build:android-web`. The native APK entry points are still pending.
 
-- **ETH / BNB / USDT / USDC (EVM Address)**  
-  Supported networks: `Ethereum (ERC-20)` · `BNB Smart Chain (BEP-20)` · `Base` · `Arbitrum`
-  ```text
-  0x40995b4c9ad8cd4356417a34ab94fa20d5844617
-  ```
+<details>
+  <summary>View the playground</summary>
 
-## 📄 License & Credits
+  <p align="center"><img src="docs/fufu-playground.webp" width="580" alt="The KuroFufu 1.0.0 web playground running locally" /></p>
 
-Released under the [MIT License](LICENSE).
+</details>
 
-- The built-in **🐳 BigFish (whale-girl)** skin uses runtime sprite assets derived from the MIT-licensed project [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet) (with reference to [QCYTSN/dsh-dafeiyu](https://github.com/QCYTSN/dsh-dafeiyu)). See `src/assets/dafeiyu/LICENSE-MIT.txt` for full license details.
+### macOS release signing
+
+The workflow builds a Universal app and verifies the signature inside the DMG and `.app.tar.gz`. Maintainers can use the [macOS signing script](scripts/macos-codesign.sh) to generate a certificate outside the repository, then store the Base64 P12 and its password in `MACOS_SIGNING_CERT_P12_BASE64` and `MACOS_SIGNING_CERT_PASSWORD`. The workflow uses ad hoc signing when the secrets are absent. Apple notarization is a separate step.
+
+```bash
+scripts/macos-codesign.sh create-cert /path/outside/repo/kurofufu-signing
+gh secret set MACOS_SIGNING_CERT_P12_BASE64 < /path/outside/repo/kurofufu-signing/kurofufu-signing.p12.base64
+gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurofufu-signing/kurofufu-signing.password
+```
+
+## 📈 Releases and Project Progress
+
+The current source version is **1.0.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
+
+## ☕ Feedback and Support
+
+Contributions are welcome through [Pull Requests](https://github.com/hls333555/kurofufu/pulls). For a bug fix, include the affected operating system, reproduction steps, and screenshots. You can also star the project on [GitHub](https://github.com/hls333555/kurofufu).
+
+## 📄 License and Credits
+
+Upstream project · [KuroCat](https://github.com/qianyiai/kurocat)
+
+The software code is released under the [MIT License](LICENSE). Desktop bundles include the original MIT text and the third-party notices.
+
+Hatsune Miku Fufu is an unofficial fan adaptation. See the [third-party notices](THIRD-PARTY-NOTICES.md) for Hatsune Miku and BigFish credits, asset sources, and licensing terms.

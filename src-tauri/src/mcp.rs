@@ -1,6 +1,6 @@
-use crate::cats::{
-    all_cats, cat_exists, cat_schema_guide, cats_path, delete_custom_cat, sanitize_cat_id,
-    upsert_custom_cat, CatSkinConfig,
+use crate::fufus::{
+    all_fufus, fufu_schema_guide, fufus_path, delete_custom_fufu, sanitize_fufu_id,
+    upsert_custom_fufu, FufuSkinConfig,
 };
 use crate::config::{load_settings, save_settings, set_windows_autostart};
 use serde_json::{json, Value};
@@ -9,14 +9,14 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-const SERVER_NAME: &str = "kurocat";
+const SERVER_NAME: &str = "kurofufu";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn tool_definitions() -> Value {
     json!([
         {
-            "name": "list_cats",
-            "description": "List all available KuroCat desktop pet skins (built-in and custom cats) and show which cat is currently active on screen.",
+            "name": "list_fufus",
+            "description": "List all available KuroFufu desktop pet skins (built-in and custom fufus) and show which fufu is currently active on screen.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -24,8 +24,8 @@ fn tool_definitions() -> Value {
             }
         },
         {
-            "name": "get_cat_schema",
-            "description": "Get the full CatSkinConfig JSON schema, pattern options (solid, bicolor, tuxedo, tabby, calico, siamese), spot coordinate guide, and ready-to-use breed examples before creating or editing a custom cat.",
+            "name": "get_fufu_schema",
+            "description": "Get the full FufuSkinConfig JSON schema, pattern options (solid, bicolor, tuxedo, tabby, calico, siamese), spot coordinate guide, and ready-to-use breed examples before creating or editing a custom fufu.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -33,18 +33,18 @@ fn tool_definitions() -> Value {
             }
         },
         {
-            "name": "upsert_cat",
-            "description": "Create a new custom cat or update an existing cat's fur colors, coat pattern, ears, eyes, tail, whiskers, keyboard highlight color, and unique pet spots/birthmarks. Changes hot-reload immediately on the running desktop pet!",
+            "name": "upsert_fufu",
+            "description": "Create a new custom fufu or update an existing fufu's fur colors, coat pattern, ears, eyes, tail, whiskers, keyboard highlight color, and unique pet spots/birthmarks. Skin selection is temporarily unavailable.",
             "inputSchema": {
                 "type": "object",
-                "required": ["cat"],
+                "required": ["fufu"],
                 "properties": {
-                    "cat": {
+                    "fufu": {
                         "type": "object",
                         "required": ["id", "name", "furColor"],
                         "properties": {
                             "id": { "type": "string", "description": "Unique lowercase slug ID, e.g. 'orange-tabby', 'my-calico', 'my-ragdoll'" },
-                            "name": { "type": "string", "description": "Display name shown in menu, e.g. '大橘猫', '我家三花'" },
+                            "name": { "type": "string", "description": "Display name, e.g. '大橘猫', '我家三花'" },
                             "emoji": { "type": "string", "description": "Optional emoji badge, e.g. '🍊'" },
                             "furColor": { "type": "string", "description": "Base coat hex color, e.g. '#f2a452'" },
                             "furSecondaryColor": { "type": "string" },
@@ -101,40 +101,24 @@ fn tool_definitions() -> Value {
                                 }
                             }
                         }
-                    },
-                    "activate": {
-                        "type": "boolean",
-                        "default": true,
-                        "description": "Immediately switch the live desktop pet to this cat (default: true)."
                     }
                 }
             }
         },
         {
-            "name": "switch_cat",
-            "description": "Switch the active cat displayed on the user's Windows desktop by ID (e.g. 'black', 'ragdoll', or any custom cat ID).",
+            "name": "delete_fufu",
+            "description": "Delete a custom fufu skin (or reset a customized built-in fufu back to default).",
             "inputSchema": {
                 "type": "object",
                 "required": ["id"],
                 "properties": {
-                    "id": { "type": "string", "description": "Cat ID to activate" }
-                }
-            }
-        },
-        {
-            "name": "delete_cat",
-            "description": "Delete a custom cat skin (or reset a customized built-in cat back to default).",
-            "inputSchema": {
-                "type": "object",
-                "required": ["id"],
-                "properties": {
-                    "id": { "type": "string", "description": "Custom cat ID to delete" }
+                    "id": { "type": "string", "description": "Custom fufu ID to delete" }
                 }
             }
         },
         {
             "name": "get_settings",
-            "description": "Read current KuroCat desktop pet settings (active cat, scale, bubbles, petting purr sound, always-on-top, click-through lock, MCP status).",
+            "description": "Read current KuroFufu desktop pet settings (active fufu, scale, bubbles, petting purr sound, always-on-top, click-through lock, MCP status).",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -143,22 +127,20 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "update_settings",
-            "description": "Update KuroCat desktop pet settings live (scale 0.2-1.5, showKeyBubbles, soundEnabled, alwaysOnTop, clickThroughLocked, catBreed, keyboardLayout 65|108, keyboardOrientation cat|viewer, tailKeyMode smart|custom|edge|off, tailKeyIds string[], autostart).",
+            "description": "Update KuroFufu desktop pet settings live (scale 0.2-1.5, showKeyBubbles, soundEnabled, alwaysOnTop, clickThroughLocked, keyboardLayout 65|108, keyboardOrientation fufu|viewer, twinTailKeyMode smart|custom|edge|off, twinTailKeyIds string[], autostart).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "catBreed": { "type": "string" },
-                    "renderMode": { "type": "string", "enum": ["2d", "3d"], "description": "Visual engine mode: '2d' (classic 2D Canvas) or '3d' (Three.js 3D volumetric lighting)." },
                     "collarColor": { "type": "string", "enum": ["none", "red", "blue", "pink", "green"], "description": "Optional 3D collar & gold bell color in 3D mode." },
                     "headphoneMode": { "type": "string", "enum": ["auto", "on", "off"], "description": "Gaming headset mode: 'auto' (automatically wears headphones when a PC game is active), 'on' (always on), or 'off'." },
                     "scale": { "type": "number", "minimum": 0.2, "maximum": 1.5 },
                     "keyboardLayout": { "type": "string", "enum": ["65", "108"] },
-                    "keyboardOrientation": { "type": "string", "enum": ["cat", "viewer"] },
-                    "tailKeyMode": { "type": "string", "enum": ["smart", "custom", "edge", "off"] },
-                    "tailKeyIds": {
+                    "keyboardOrientation": { "type": "string", "enum": ["fufu", "viewer"] },
+                    "twinTailKeyMode": { "type": "string", "enum": ["smart", "custom", "edge", "off"] },
+                    "twinTailKeyIds": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Logical key IDs tapped by the tail when tailKeyMode is 'custom' (e.g. ['enter', 'space', 'bs', 'esc', 'r', 'tab', 'up', 'down', 'left', 'right', 'np_0'])."
+                        "description": "Logical key IDs tapped by the twin ponytails when twinTailKeyMode is 'custom' (e.g. ['enter', 'space', 'bs', 'esc', 'r', 'tab', 'up', 'down', 'left', 'right', 'np_0'])."
                     },
                     "showKeyBubbles": { "type": "boolean" },
                     "soundEnabled": { "type": "boolean" },
@@ -188,108 +170,63 @@ fn err_text(msg: &str) -> Value {
 
 fn execute_tool(name: &str, args: &Value, on_change: &dyn Fn()) -> Value {
     match name {
-        "list_cats" => {
+        "list_fufus" | "list_cats" => {
             let settings = load_settings();
-            let cats = all_cats();
+            let fufus = all_fufus();
             ok_text(json!({
-                "activeCatId": settings.cat_breed,
-                "storagePath": cats_path().to_string_lossy(),
-                "count": cats.len(),
-                "cats": cats
+                "activeFufuId": settings.fufu_breed,
+                "storagePath": fufus_path().to_string_lossy(),
+                "count": fufus.len(),
+                "fufus": fufus
             }))
         }
-        "get_cat_schema" => ok_text(cat_schema_guide()),
-        "upsert_cat" => {
-            let Some(cat_val) = args.get("cat") else {
-                return err_text("Missing required 'cat' object argument.");
+        "get_fufu_schema" | "get_cat_schema" => ok_text(fufu_schema_guide()),
+        "upsert_fufu" | "upsert_cat" => {
+            let Some(fufu_val) = args.get("fufu").or_else(|| args.get("cat")) else {
+                return err_text("Missing required 'fufu' object argument.");
             };
-            let parsed: CatSkinConfig = match serde_json::from_value(cat_val.clone()) {
+            let parsed: FufuSkinConfig = match serde_json::from_value(fufu_val.clone()) {
                 Ok(c) => c,
-                Err(e) => return err_text(&format!("Invalid cat skin JSON: {}", e)),
+                Err(e) => return err_text(&format!("Invalid fufu skin JSON: {}", e)),
             };
-            match upsert_custom_cat(parsed) {
+            match upsert_custom_fufu(parsed) {
                 Ok(saved) => {
-                    let activate = args
-                        .get("activate")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(true);
-                    if activate {
-                        let mut s = load_settings();
-                        s.cat_breed = saved.id.clone();
-                        save_settings(&s);
-                    }
                     on_change();
                     ok_text(json!({
                         "status": "saved",
-                        "activated": activate,
-                        "cat": saved
+                        "activated": false,
+                        "fufu": saved
                     }))
                 }
-                Err(e) => err_text(&format!("Failed to save custom cat: {}", e)),
+                Err(e) => err_text(&format!("Failed to save custom fufu: {}", e)),
             }
         }
-        "switch_cat" => {
+        "switch_fufu" | "switch_cat" => err_text("Skin selection is temporarily unavailable."),
+        "delete_fufu" | "delete_cat" => {
             let Some(id_raw) = args.get("id").and_then(|v| v.as_str()) else {
                 return err_text("Missing required 'id' string argument.");
             };
-            let id = sanitize_cat_id(id_raw);
-            if !cat_exists(&id) {
-                let ids: Vec<String> = all_cats().into_iter().map(|c| c.id).collect();
-                return err_text(&format!(
-                    "Cat '{}' not found. Available IDs: {:?}",
-                    id, ids
-                ));
-            }
-            let mut s = load_settings();
-            s.cat_breed = id.clone();
-            save_settings(&s);
-            on_change();
-            ok_text(json!({
-                "status": "switched",
-                "activeCatId": id
-            }))
-        }
-        "delete_cat" => {
-            let Some(id_raw) = args.get("id").and_then(|v| v.as_str()) else {
-                return err_text("Missing required 'id' string argument.");
-            };
-            let id = sanitize_cat_id(id_raw);
-            match delete_custom_cat(&id) {
+            let id = sanitize_fufu_id(id_raw);
+            match delete_custom_fufu(&id) {
                 Ok(removed) => {
                     if removed {
-                        let mut s = load_settings();
-                        if s.cat_breed == id && !cat_exists(&id) {
-                            s.cat_breed = "black".to_string();
-                            save_settings(&s);
-                        }
                         on_change();
                         ok_text(json!({
                             "status": "deleted",
                             "id": id
                         }))
                     } else {
-                        err_text(&format!("No custom cat entry found for '{}'.", id))
+                        err_text(&format!("No custom fufu entry found for '{}'.", id))
                     }
                 }
-                Err(e) => err_text(&format!("Failed to delete cat: {}", e)),
+                Err(e) => err_text(&format!("Failed to delete fufu: {}", e)),
             }
         }
         "get_settings" => ok_text(serde_json::to_value(load_settings()).unwrap_or(json!({}))),
         "update_settings" => {
             let mut s = load_settings();
-            if let Some(breed) = args.get("catBreed").and_then(|v| v.as_str()) {
-                let clean = sanitize_cat_id(breed);
-                if cat_exists(&clean) {
-                    s.cat_breed = clean;
-                } else {
-                    return err_text(&format!("Unknown catBreed '{}'.", clean));
-                }
-            }
             if let Some(scale) = args.get("scale").and_then(|v| v.as_f64()) {
                 s.scale = scale.clamp(0.20, 1.50);
-            }
-            if let Some(rm) = args.get("renderMode").and_then(|v| v.as_str()) {
-                s.render_mode = crate::config::normalize_render_mode(rm);
             }
             if let Some(cc) = args.get("collarColor").and_then(|v| v.as_str()) {
                 s.collar_color = crate::config::normalize_collar_color(cc);
@@ -303,15 +240,15 @@ fn execute_tool(name: &str, args: &Value, on_change: &dyn Fn()) -> Value {
             if let Some(orient) = args.get("keyboardOrientation").and_then(|v| v.as_str()) {
                 s.keyboard_orientation = crate::config::normalize_keyboard_orientation(orient);
             }
-            if let Some(mode) = args.get("tailKeyMode").and_then(|v| v.as_str()) {
-                s.tail_key_mode = crate::config::normalize_tail_key_mode(mode);
+            if let Some(mode) = args.get("twinTailKeyMode").or_else(|| args.get("tailKeyMode")).and_then(|v| v.as_str()) {
+                s.twin_tail_key_mode = crate::config::normalize_twin_tail_key_mode(mode);
             }
-            if let Some(arr) = args.get("tailKeyIds").and_then(|v| v.as_array()) {
+            if let Some(arr) = args.get("twinTailKeyIds").or_else(|| args.get("tailKeyIds")).and_then(|v| v.as_array()) {
                 let raw: Vec<String> = arr
                     .iter()
                     .filter_map(|v| v.as_str().map(|s| s.to_string()))
                     .collect();
-                s.tail_key_ids = crate::config::normalize_tail_key_ids(&raw);
+                s.twin_tail_key_ids = crate::config::normalize_twin_tail_key_ids(&raw);
             }
             if let Some(b) = args.get("showKeyBubbles").and_then(|v| v.as_bool()) {
                 s.show_key_bubbles = b;
@@ -368,7 +305,7 @@ pub fn handle_jsonrpc(req: &Value, on_change: &dyn Fn()) -> Option<Value> {
                     "name": SERVER_NAME,
                     "version": SERVER_VERSION
                 },
-                "instructions": "Use get_cat_schema to inspect the custom cat design format, then call upsert_cat (with activate: true) to create or customize desktop pet cats in real time on the user's Windows desktop."
+                "instructions": "Use get_fufu_schema to inspect the custom fufu design format and upsert_fufu to save a skin for later use. Skin selection is temporarily unavailable."
             }))
         }
         "ping" => Ok(json!({})),
@@ -395,7 +332,7 @@ pub fn handle_jsonrpc(req: &Value, on_change: &dyn Fn()) -> Option<Value> {
     })
 }
 
-/// Transport 1: Zero-dependency native Stdio MCP server (`KuroCatPet.exe --mcp`)
+/// Transport 1: Zero-dependency native Stdio MCP server (`KuroFufu --mcp`)
 pub fn run_stdio_mcp() {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -512,7 +449,7 @@ fn handle_http_conn(mut stream: TcpStream, enabled: &AtomicBool, on_change: &dyn
             &mut stream,
             "403 Forbidden",
             "application/json; charset=utf-8",
-            r#"{"error":"MCP server is disabled in KuroCat settings"}"#,
+            r#"{"error":"MCP server is disabled in KuroFufu settings"}"#,
         );
         return;
     }

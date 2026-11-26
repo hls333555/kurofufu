@@ -1,4 +1,4 @@
-class CatAudio {
+class FufuAudio {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private graphReady = false;
@@ -110,7 +110,7 @@ class CatAudio {
   }
 
   /**
-   * Smoothly drives real-time organic cat purring (0 = silent, 1 = full cozy purr).
+   * Smoothly drives real-time organic fufu purring (0 = silent, 1 = full cozy purr).
    */
   public setPurrIntensity(intensity: number): void {
     const target = this.enabled ? Math.max(0, Math.min(1, intensity)) : 0;
@@ -132,4 +132,4 @@ class CatAudio {
   }
 }
 
-export const catAudio = new CatAudio();
+export const fufuAudio = new FufuAudio();

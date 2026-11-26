@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter};
 /// Starts a lightweight background watcher that detects when the OS focus is inside a
 /// password field (Windows UI Automation `IsPassword` + Win32 `ES_PASSWORD`; macOS native
 /// `IsSecureEventInputEnabled` + `AXSecureTextField`), immediately suppressing keystroke
-/// forwarding in `input_hook` and notifying the frontend to close the cat's eyes / cover BigFish's eyes.
+/// forwarding in `input_hook` and notifying the frontend to close the fufu's eyes / cover BigFish's eyes.
 pub fn start_password_privacy_watcher(
     app: AppHandle,
     settings: Arc<Mutex<AppSettings>>,
@@ -181,7 +181,7 @@ mod win_impl {
             // ES_PASSWORD (0x0020) is ONLY valid on Edit / RichEdit window classes!
             // On other Win32 controls (e.g. SysTreeView32 TVS_SHOWSELALWAYS, SysTabControl32
             // TCS_FORCELABELLEFT, Explorer/WPS widgets), bit 0x0020 has an unrelated meaning
-            // and would falsely lock KuroCat in closed-eyes password mode.
+            // and would falsely lock KuroFufu in closed-eyes password mode.
             let mut cls_buf = [0u16; 128];
             let cls_len = GetClassNameW(info.hwndFocus, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
             if cls_len <= 0 {

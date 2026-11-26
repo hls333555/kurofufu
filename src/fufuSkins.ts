@@ -1,4 +1,6 @@
-export interface CatSpot {
+import { FUFU_ACCENT, FUFU_ACCENT_SIDE, FUFU_ID } from './fufuMotion';
+
+export interface FufuSpot {
   part: 'head' | 'body' | 'leftArm' | 'rightArm';
   x: number;
   y: number;
@@ -9,9 +11,9 @@ export interface CatSpot {
   opacity?: number;
 }
 
-export type CatPattern = 'solid' | 'bicolor' | 'tuxedo' | 'tabby' | 'calico' | 'siamese';
+export type FufuPattern = 'solid' | 'bicolor' | 'tuxedo' | 'tabby' | 'calico' | 'siamese';
 
-export interface CatSkinConfig {
+export interface FufuSkinConfig {
   id: string;
   name: string;
   emoji?: string;
@@ -22,7 +24,7 @@ export interface CatSkinConfig {
   outlineColor?: string;
   legLineColor?: string;
 
-  pattern?: CatPattern;
+  pattern?: FufuPattern;
   maskColor?: string;
   foreheadBridgeColor?: string;
   flankColor?: string;
@@ -60,7 +62,7 @@ export interface CatSkinConfig {
   accentColor?: string;
   accentSideColor?: string;
 
-  spots?: CatSpot[];
+  spots?: FufuSpot[];
 }
 
 export interface ResolvedSkin {
@@ -71,7 +73,7 @@ export interface ResolvedSkin {
   furSecondaryColor: string;
   outlineColor: string | null;
   legLineColor: string;
-  pattern: CatPattern;
+  pattern: FufuPattern;
   maskColor: string | null;
   foreheadBridgeColor: string | null;
   flankColor: string | null;
@@ -103,7 +105,7 @@ export interface ResolvedSkin {
   armCreaseColor: string | null;
   accentColor: string;
   accentSideColor: string;
-  spots: CatSpot[];
+  spots: FufuSpot[];
 }
 
 function parseHexLuminance(hex: string): number {
@@ -121,10 +123,10 @@ export function isLightColor(hex: string): boolean {
   return parseHexLuminance(hex) > 0.48;
 }
 
-export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
+export function resolveCustomSkin(raw: FufuSkinConfig): ResolvedSkin {
   const fur = raw.furColor || '#f2a452';
   const darkBase = !isLightColor(fur);
-  const pattern: CatPattern = raw.pattern || 'solid';
+  const pattern: FufuPattern = raw.pattern || 'solid';
   const defaultOutline = darkBase ? null : '#524840';
   const outlineColor = raw.outlineColor !== undefined ? (raw.outlineColor || null) : defaultOutline;
   const pawColor = raw.pawColor || (pattern === 'tuxedo' ? '#faf9f5' : fur);
@@ -186,7 +188,23 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
   };
 }
 
-export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
+export const FUFU_SKIN: FufuSkinConfig = {
+  id: FUFU_ID,
+  name: '初音未来 fufu',
+  emoji: '🎵',
+  builtin: true,
+  furColor: '#63c7c8',
+  eyeColorTop: '#2b7382',
+  accentColor: FUFU_ACCENT,
+  accentSideColor: FUFU_ACCENT_SIDE,
+};
+
+export function supports3D(skinId: string): boolean {
+  // TODO: Re-enable Fufu after its 3D appearance and animations are ready.
+  return skinId !== 'dafeiyu' && skinId !== FUFU_ID;
+}
+
+export const DEFAULT_BUILTIN_FUFUS: FufuSkinConfig[] = [
   {
     id: 'black',
     name: '小黑猫',
@@ -217,4 +235,5 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     accentColor: '#5cc8ff',
     accentSideColor: '#2563eb',
   },
+  FUFU_SKIN,
 ];

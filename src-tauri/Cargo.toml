@@ -1,16 +1,16 @@
 [package]
-name = "kuro-cat-pet"
-version = "5.1.1"
-description = "Cross-platform desktop cat typing & mouse companion for Windows and macOS"
+name = "kuro-fufu"
+version = "1.0.0"
+description = "Cross-platform desktop fufu typing & mouse companion for Windows and macOS"
 authors = ["Kevin Hao"]
 edition = "2021"
 
 [lib]
-name = "kuro_cat_pet_lib"
+name = "kuro_fufu_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
-name = "KuroCat"
+name = "KuroFufu"
 path = "src/main.rs"
 
 [features]
@@ -31,7 +31,7 @@ block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSGraphics", "NSScreen", "NSWindow"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFUUID"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSGeometry", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSValue", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSGeometry", "NSLocale", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSValue", "block2"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

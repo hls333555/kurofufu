@@ -6,30 +6,36 @@ import java.io.File
 import java.util.Properties
 
 android {
-    namespace = "com.kurocat.pet"
+    namespace = "com.kurofufu.pet"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.kurocat.pet"
+        applicationId = "com.kurofufu.pet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50101
-        versionName = "5.1.1"
+        versionCode = 50102
+        versionName = "1.0.0"
     }
 
-    val signingPropsFile = File("${System.getProperty("user.home")}/.kurocat-android/signing.properties")
+    val signingHome = File(System.getProperty("user.home"))
+    val signingDir = File(signingHome, ".kurofufu-android")
+    val legacySigningDir = File(signingHome, ".kurocat-android")
+    val signingPropsFile = File(signingDir, "signing.properties").takeIf { it.isFile }
+        ?: File(legacySigningDir, "signing.properties")
+    fun signingEnv(name: String) = System.getenv("KUROFUFU_ANDROID_$name")
+        ?: System.getenv("KUROCAT_ANDROID_$name")
     val signingProps = Properties().apply {
         if (signingPropsFile.exists()) {
             signingPropsFile.inputStream().use { load(it) }
         }
     }
-    val keystorePath = System.getenv("KUROCAT_ANDROID_KEYSTORE")
-        ?: signingProps.getProperty("storeFile")
-        ?: "${System.getProperty("user.home")}/.kurocat-android/kurocat-release.jks"
-    val keystoreFile = File(keystorePath)
-    val storePass = System.getenv("KUROCAT_ANDROID_STORE_PASS") ?: signingProps.getProperty("storePassword")
-    val keyAliasVal = System.getenv("KUROCAT_ANDROID_KEY_ALIAS") ?: signingProps.getProperty("keyAlias")
-    val keyPass = System.getenv("KUROCAT_ANDROID_KEY_PASS") ?: signingProps.getProperty("keyPassword")
+    val configuredKeystore = signingEnv("KEYSTORE") ?: signingProps.getProperty("storeFile")
+    val keystoreFile = configuredKeystore?.let { File(it) }
+        ?: File(signingDir, "kurofufu-release.jks").takeIf { it.isFile }
+        ?: File(legacySigningDir, "kurocat-release.jks")
+    val storePass = signingEnv("STORE_PASS") ?: signingProps.getProperty("storePassword")
+    val keyAliasVal = signingEnv("KEY_ALIAS") ?: signingProps.getProperty("keyAlias")
+    val keyPass = signingEnv("KEY_PASS") ?: signingProps.getProperty("keyPassword")
 
     signingConfigs {
         if (keystoreFile.exists() && !storePass.isNullOrBlank() && !keyAliasVal.isNullOrBlank() && !keyPass.isNullOrBlank()) {

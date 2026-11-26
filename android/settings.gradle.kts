@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "KuroCatAndroid"
+rootProject.name = "KuroFufuAndroid"
 include(":app")

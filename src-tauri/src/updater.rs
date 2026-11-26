@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
-const QIANYI_API_LATEST: &str = "https://qianyi.one/kurocat/releases/latest.json";
-const REPO_API_LATEST: &str = "https://api.github.com/repos/qianyiai/kurocat/releases/latest";
-const REPO_RELEASES_PAGE: &str = "https://github.com/qianyiai/kurocat/releases/latest";
+const REPO_API_LATEST: &str = "https://api.github.com/repos/hls333555/kurofufu/releases/latest";
+const REPO_API_RELEASES: &str = "https://api.github.com/repos/hls333555/kurofufu/releases?per_page=1";
+const REPO_RELEASES_PAGE: &str = "https://github.com/hls333555/kurofufu/releases";
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -587,7 +587,7 @@ mod winhttp_client {
 
 #[cfg(windows)]
 fn fetch_json_from_url(url: &str, accept: Option<&str>, timeout_ms: i32) -> Result<String, String> {
-    let ua = format!("KuroCat/{}", CURRENT_VERSION);
+    let ua = format!("KuroFufu/{}", CURRENT_VERSION);
     let mut body = Vec::with_capacity(8192);
     winhttp_client::get_stream(url, &ua, accept, timeout_ms, |chunk| {
         if body.len() + chunk.len() > 2 * 1024 * 1024 {
@@ -605,16 +605,9 @@ fn fetch_json_from_url(url: &str, accept: Option<&str>, timeout_ms: i32) -> Resu
 }
 
 #[cfg(windows)]
-fn fetch_latest_release_json() -> Result<String, String> {
-    // Primary: fast domestic CDN mirror (no proxy needed, zero GitHub API rate limit)
-    if let Ok(text) = fetch_json_from_url(QIANYI_API_LATEST, Some("Accept: application/json\r\n"), 8_000) {
-        if serde_json::from_str::<GhRelease>(&text).is_ok() {
-            return Ok(text);
-        }
-    }
-    // Fallback: official GitHub Releases API
+fn fetch_github_release_json(url: &str) -> Result<String, String> {
     fetch_json_from_url(
-        REPO_API_LATEST,
+        url,
         Some("Accept: application/vnd.github+json\r\n"),
         20_000,
     )
@@ -637,7 +630,7 @@ fn fetch_json_from_url(url: &str, accept: &str, connect_secs: &str, max_secs: &s
             "--max-time",
             max_secs,
             "-H",
-            &format!("User-Agent: KuroCat/{}", CURRENT_VERSION),
+            &format!("User-Agent: KuroFufu/{}", CURRENT_VERSION),
             "-H",
             accept,
             url,
@@ -662,21 +655,61 @@ fn fetch_json_from_url(url: &str, accept: &str, connect_secs: &str, max_secs: &s
 }
 
 #[cfg(not(windows))]
-fn fetch_latest_release_json() -> Result<String, String> {
-    // Primary: fast domestic CDN mirror (no proxy needed, zero GitHub API rate limit)
-    if let Ok(text) = fetch_json_from_url(QIANYI_API_LATEST, "Accept: application/json", "5", "9") {
-        if serde_json::from_str::<GhRelease>(&text).is_ok() {
-            return Ok(text);
-        }
+fn fetch_github_release_json(url: &str) -> Result<String, String> {
+    fetch_json_from_url(url, "Accept: application/vnd.github+json", "10", "20")
+}
+
+pub fn release_page(url: &str) -> &str {
+    if url
+        .strip_prefix(REPO_RELEASES_PAGE)
+        .is_some_and(|suffix| suffix.starts_with("/tag/") && suffix.len() > "/tag/".len())
+    {
+        url
+    } else {
+        REPO_RELEASES_PAGE
     }
-    // Fallback: official GitHub Releases API
-    fetch_json_from_url(REPO_API_LATEST, "Accept: application/vnd.github+json", "10", "20")
+}
+
+fn find_latest_release(
+    fetch: impl Fn(&str) -> Result<String, String>,
+) -> Result<Option<GhRelease>, String> {
+    match fetch(REPO_API_LATEST) {
+        Ok(json) => serde_json::from_str(&json)
+            .map(Some)
+            .map_err(|err| format!("解析最新版本信息失败: {err}")),
+        Err(err) if err.ends_with("HTTP 404") || err.ends_with("requested URL returned error: 404") => {
+            // GitHub returns 404 for an empty release list as well as for an inaccessible repository.
+            let list = fetch(REPO_API_RELEASES)?;
+            let releases: Vec<GhRelease> =
+                serde_json::from_str(&list).map_err(|err| format!("解析发布列表失败: {err}"))?;
+            if releases.is_empty() {
+                Ok(None)
+            } else {
+                Err(err)
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 pub fn check_latest_update() -> Result<UpdateInfo, String> {
-    let raw_json = fetch_latest_release_json()?;
-    let rel: GhRelease = serde_json::from_str(&raw_json)
-        .map_err(|e| format!("解析最新版本信息失败: {}", e))?;
+    let install_kind = detect_install_kind();
+    let Some(rel) = find_latest_release(fetch_github_release_json)? else {
+        let info = UpdateInfo {
+            current_version: CURRENT_VERSION.to_string(),
+            latest_version: String::new(),
+            has_update: false,
+            release_url: REPO_RELEASES_PAGE.to_string(),
+            asset_name: None,
+            download_url: None,
+            asset_sha256: None,
+            asset_size: None,
+            install_kind: install_kind.to_string(),
+            notes_summary: String::new(),
+        };
+        store_cached_update_info(&info);
+        return Ok(info);
+    };
 
     let latest_clean = rel
         .tag_name
@@ -684,16 +717,13 @@ pub fn check_latest_update() -> Result<UpdateInfo, String> {
         .trim_start_matches(['v', 'V'])
         .to_string();
     let has_update = is_newer_version(&latest_clean, CURRENT_VERSION);
-    let install_kind = detect_install_kind();
     let asset = select_asset(&rel.assets, install_kind);
 
     let info = UpdateInfo {
         current_version: CURRENT_VERSION.to_string(),
         latest_version: latest_clean,
         has_update,
-        release_url: rel
-            .html_url
-            .unwrap_or_else(|| REPO_RELEASES_PAGE.to_string()),
+        release_url: release_page(rel.html_url.as_deref().unwrap_or_default()).to_string(),
         asset_name: asset.map(|a| a.name.clone()),
         download_url: asset.map(|a| a.browser_download_url.clone()),
         asset_sha256: asset.and_then(|a| extract_sha256(&a.digest)),
@@ -755,7 +785,7 @@ fn download_and_verify_windows(url: &str, dest: &PathBuf, expected_sha256: Optio
     let mut file = std::fs::File::create(&part_path)
         .map_err(|e| format!("无法创建下载临时文件: {}", e))?;
 
-    let ua = format!("KuroCat/{}", CURRENT_VERSION);
+    let ua = format!("KuroFufu/{}", CURRENT_VERSION);
     let mut hasher = Sha256::new();
     let mut total_bytes: u64 = 0;
 
@@ -826,7 +856,7 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
     let asset_name = info
         .asset_name
         .as_deref()
-        .unwrap_or("KuroCat-update.exe");
+        .unwrap_or("KuroFufu-update.exe");
 
     emit_progress(
         app,
@@ -835,7 +865,7 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
         Some(info.clone()),
     );
 
-    let temp_dir = std::env::temp_dir().join("kurocat-updates");
+    let temp_dir = std::env::temp_dir().join("kurofufu-updates");
     let _ = std::fs::create_dir_all(&temp_dir);
     let safe_name = asset_name.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_");
     let target_file = temp_dir.join(safe_name);
@@ -921,7 +951,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
     let asset_name = info
         .asset_name
         .as_deref()
-        .unwrap_or("KuroCat-macos-universal.app.tar.gz");
+        .unwrap_or("KuroFufu-macos-universal.app.tar.gz");
 
     if !asset_name.to_ascii_lowercase().ends_with(".tar.gz") {
         open_url_in_browser(url);
@@ -929,7 +959,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
     }
 
     let app_bundle = find_current_macos_app_bundle()
-        .unwrap_or_else(|| PathBuf::from("/Applications/KuroCat.app"));
+        .unwrap_or_else(|| PathBuf::from("/Applications/KuroFufu.app"));
 
     emit_progress(
         app,
@@ -938,10 +968,10 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
         Some(info.clone()),
     );
 
-    let temp_dir = std::env::temp_dir().join(format!("kurocat-update-{}", info.latest_version));
+    let temp_dir = std::env::temp_dir().join(format!("kurofufu-update-{}", info.latest_version));
     let _ = std::fs::remove_dir_all(&temp_dir);
     std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
-    let archive_path = temp_dir.join("KuroCat-update.app.tar.gz");
+    let archive_path = temp_dir.join("KuroFufu-update.app.tar.gz");
 
     let dl = Command::new("/usr/bin/curl")
         .args([
@@ -951,9 +981,9 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
             "--max-time",
             "240",
             "-H",
-            &format!("User-Agent: KuroCat/{}", CURRENT_VERSION),
+            &format!("User-Agent: KuroFufu/{}", CURRENT_VERSION),
             "-o",
-            archive_path.to_str().unwrap_or("/tmp/KuroCat-update.app.tar.gz"),
+            archive_path.to_str().unwrap_or("/tmp/KuroFufu-update.app.tar.gz"),
             url,
         ])
         .output()
@@ -997,7 +1027,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
         return Err("解压更新包失败".to_string());
     }
 
-    // Find extracted .app (KuroCat.app or KuroCatPet.app)
+    // Locate the application bundle in the extracted update.
     let new_app = std::fs::read_dir(&extract_dir)
         .ok()
         .and_then(|mut it| {
@@ -1038,8 +1068,8 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
            /usr/bin/xattr -dr com.apple.quarantine '{dst}' 2>/dev/null || true; \
            REQ=$(/usr/bin/codesign -d -r- '{dst}' 2>&1 || true); \
            if printf '%s' \"$REQ\" | /usr/bin/grep -q 'cdhash' && ! printf '%s' \"$REQ\" | /usr/bin/grep -q 'anchor apple'; then \
-             /usr/bin/tccutil reset Accessibility com.kurocat.pet >/dev/null 2>&1 || true; \
-             /usr/bin/tccutil reset ListenEvent com.kurocat.pet >/dev/null 2>&1 || true; \
+             /usr/bin/tccutil reset Accessibility com.kurofufu.pet >/dev/null 2>&1 || true; \
+             /usr/bin/tccutil reset ListenEvent com.kurofufu.pet >/dev/null 2>&1 || true; \
              sleep 0.2; \
            fi; \
            /usr/bin/open -n '{dst}'; \
@@ -1148,36 +1178,55 @@ mod tests {
     }
 
     #[test]
-    fn qianyi_mirror_latest_json_parses_assets_and_digest() {
+    fn fork_release_json_parses_assets_and_digest() {
         let sample = r#"{
             "tag_name": "v9.9.9",
-            "html_url": "https://qianyi.one/kurocat/",
+            "html_url": "https://github.com/hls333555/kurofufu/releases/tag/v9.9.9",
             "body": "Performance & UX update",
             "assets": [
                 {
-                    "name": "KuroCat-9.9.9-x64-setup.exe",
-                    "browser_download_url": "https://qianyi.one/kurocat/releases/v9.9.9/KuroCat-9.9.9-x64-setup.exe",
+                    "name": "KuroFufu-9.9.9-x64-setup.exe",
+                    "browser_download_url": "https://github.com/hls333555/kurofufu/releases/download/v9.9.9/KuroFufu-9.9.9-x64-setup.exe",
                     "size": 2250000,
                     "digest": "sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950"
                 },
                 {
-                    "name": "KuroCat-9.9.9-macos-universal.app.tar.gz",
-                    "browser_download_url": "https://qianyi.one/kurocat/releases/v9.9.9/KuroCat-9.9.9-macos-universal.app.tar.gz",
+                    "name": "KuroFufu-9.9.9-macos-universal.app.tar.gz",
+                    "browser_download_url": "https://github.com/hls333555/kurofufu/releases/download/v9.9.9/KuroFufu-9.9.9-macos-universal.app.tar.gz",
                     "size": 3100000,
                     "digest": "sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950"
                 }
             ]
         }"#;
-        let rel: GhRelease = serde_json::from_str(sample).expect("parse mirror json");
+        let rel = find_latest_release(|url| {
+            assert_eq!(url, REPO_API_LATEST);
+            Ok(sample.into())
+        }).unwrap().unwrap();
         assert!(is_newer_version(&rel.tag_name, CURRENT_VERSION));
         let win_asset = select_asset(&rel.assets, "windows-nsis").expect("select win nsis");
-        assert!(win_asset.browser_download_url.starts_with("https://qianyi.one/"));
+        assert!(win_asset.browser_download_url.starts_with(REPO_RELEASES_PAGE));
         assert_eq!(
             extract_sha256(&win_asset.digest).as_deref(),
             Some("05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950")
         );
         let mac_asset = select_asset(&rel.assets, "macos-app").expect("select mac tar.gz");
         assert!(mac_asset.name.ends_with(".app.tar.gz"));
+    }
+
+    #[test]
+    fn empty_fork_releases_are_distinguished_from_an_inaccessible_repo() {
+        for not_found in ["服务器返回 HTTP 404", "检查更新失败: curl: (22) The requested URL returned error: 404"] {
+            let result = find_latest_release(|url| match url {
+                REPO_API_LATEST => Err(not_found.into()),
+                REPO_API_RELEASES => Ok("[]".into()),
+                _ => panic!("Unexpected releases URL: {url}"),
+            });
+            assert!(result.unwrap().is_none());
+            assert!(find_latest_release(|_| Err(not_found.into())).is_err());
+        }
+        assert_eq!(release_page("https://github.com/qianyiai/kurocat/releases/tag/v5"), REPO_RELEASES_PAGE);
+        let fork_tag = format!("{REPO_RELEASES_PAGE}/tag/v5");
+        assert_eq!(release_page(&fork_tag), fork_tag);
     }
 
     #[test]
@@ -1205,11 +1254,11 @@ mod tests {
     #[test]
     fn http_url_parser_handles_github_endpoints() {
         let (https, host, port, path) =
-            parse_http_url("https://api.github.com/repos/qianyiai/kurocat/releases/latest").unwrap();
+            parse_http_url(REPO_API_LATEST).unwrap();
         assert!(https);
         assert_eq!(host, "api.github.com");
         assert_eq!(port, 443);
-        assert_eq!(path, "/repos/qianyiai/kurocat/releases/latest");
+        assert_eq!(path, "/repos/hls333555/kurofufu/releases/latest");
 
         let (https2, host2, port2, path2) =
             parse_http_url("http://127.0.0.1:8080/dl?v=1").unwrap();
@@ -1222,8 +1271,10 @@ mod tests {
     #[test]
     #[ignore = "requires live internet access to GitHub API"]
     fn live_check_latest_update_uses_native_http() {
-        let info = check_latest_update().expect("native WinHTTP release check should succeed");
-        assert!(!info.latest_version.is_empty());
-        assert!(info.download_url.is_some());
+        let info = check_latest_update().expect("GitHub release check should succeed");
+        assert!(info.release_url.starts_with(REPO_RELEASES_PAGE));
+        if info.latest_version.is_empty() {
+            assert!(!info.has_update && info.download_url.is_none());
+        }
     }
 }

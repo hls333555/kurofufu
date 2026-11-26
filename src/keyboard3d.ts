@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import type { FufuButton } from './fufuMotion';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
   type KeyboardLayoutId,
   type KeySpec,
 } from './keyboardLayout';
-import type { KeyboardOrientation } from './catEngine';
+import type { KeyboardOrientation } from './fufuEngine';
 
 export class Spring1D {
   public x: number;
@@ -493,16 +494,21 @@ function makeRoundedSlabGeo(w: number, d: number, h: number, r: number, y: numbe
   return g;
 }
 
-function createInstancedKeyTopMaterial(atlasTex: THREE.CanvasTexture): THREE.ShaderMaterial {
+function createInstancedKeyTopMaterial(atlasTex: THREE.CanvasTexture, shadows: { value: boolean },
+  shadowEnds: THREE.Vector4[], shadowFalloff: THREE.Vector2[]): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uAtlas: { value: atlasTex },
+      uContactShadows: shadows,
+      uShadowEnds: { value: shadowEnds },
+      uShadowFalloff: { value: shadowFalloff },
     },
     vertexShader: `
       attribute vec4 aUvRect;
       attribute vec3 aTint;
       varying vec2 vAtlasUv;
       varying vec3 vTint;
+      varying vec2 vDeckXZ;
       void main() {
         vAtlasUv = aUvRect.xy + uv * aUvRect.zw;
         vTint = aTint;
@@ -510,17 +516,33 @@ function createInstancedKeyTopMaterial(atlasTex: THREE.CanvasTexture): THREE.Sha
         #ifdef USE_INSTANCING
           mvPosition = instanceMatrix * mvPosition;
         #endif
+        vDeckXZ = (modelMatrix * mvPosition).xz;
         mvPosition = modelViewMatrix * mvPosition;
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
     fragmentShader: `
       uniform sampler2D uAtlas;
+      uniform bool uContactShadows;
+      uniform vec4 uShadowEnds[4];
+      uniform vec2 uShadowFalloff[4];
       varying vec2 vAtlasUv;
       varying vec3 vTint;
+      varying vec2 vDeckXZ;
       void main() {
         vec4 texel = texture2D(uAtlas, vAtlasUv);
-        gl_FragColor = vec4(texel.rgb * vTint, 1.0);
+        float shade = 0.0;
+        if (uContactShadows) {
+          for (int i = 0; i < 4; i++) {
+            vec2 offset = vDeckXZ - uShadowEnds[i].xy;
+            vec2 axis = uShadowEnds[i].zw - uShadowEnds[i].xy;
+            float t = clamp(dot(offset, axis) / max(dot(axis, axis), 0.00001), 0.0, 1.0);
+            float radius = uShadowFalloff[i].x;
+            float soft = 1.0 - smoothstep(radius * 0.26, radius, length(offset - t * axis));
+            shade = max(shade, soft * uShadowFalloff[i].y);
+          }
+        }
+        gl_FragColor = vec4(texel.rgb * vTint * (1.0 - shade), 1.0);
         #include <colorspace_fragment>
       }
     `,
@@ -528,7 +550,7 @@ function createInstancedKeyTopMaterial(atlasTex: THREE.CanvasTexture): THREE.Sha
 }
 
 /**
- * KuroCat's iconic clean desktop gear in real 3D:
+ * KuroFufu's iconic clean desktop gear in real 3D:
  * - Slightly canted matte-charcoal mechanical keyboard rendered with 2 InstancedMeshes + 1 Texture Atlas
  * - Cordless oval split-plate L/R mini mouse with engraved L/R & dual-color highlight
  */
@@ -558,7 +580,7 @@ export class KeyboardAndMouse3D {
   private boardDisposables: Array<{ dispose(): void }> = [];
 
   private layoutId: KeyboardLayoutId = '65';
-  private orientation: KeyboardOrientation = 'cat';
+  private orientation: KeyboardOrientation = 'fufu';
   private hitColor = new THREE.Color('#d4f044');
   private rightBtnColor = new THREE.Color('#ff7b3b');
   private boardH = 0.115;
@@ -572,14 +594,21 @@ export class KeyboardAndMouse3D {
   private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpCol = new THREE.Color();
 
-  // Cordless 3D KuroCat Mini Mouse
+  // Cordless 3D KuroFufu Mini Mouse
   private readonly mouseShape = new THREE.Group();
+  private readonly mouseContacts = {
+    palm: new THREE.Vector3(), left: new THREE.Vector3(), right: new THREE.Vector3(), middle: new THREE.Vector3(),
+  };
   private readonly mouseBodyMat: THREE.MeshBasicMaterial;
   private readonly leftBtnMat: THREE.MeshBasicMaterial;
   private readonly rightBtnMat: THREE.MeshBasicMaterial;
   private readonly wheelMat: THREE.MeshBasicMaterial;
   private readonly mouseLabelLMat: THREE.MeshBasicMaterial;
   private readonly mouseLabelRMat: THREE.MeshBasicMaterial;
+  private fufuDesk = false;
+  private readonly contactShadows = { value: false };
+  private readonly shadowEnds = Array.from({ length: 4 }, () => new THREE.Vector4());
+  private readonly shadowFalloff = Array.from({ length: 4 }, () => new THREE.Vector2(1, 0));
   private readonly mouseHome = new THREE.Vector3(-1.32, 0.015, 1.04);
   private readonly mouseOffset = new THREE.Vector3();
   private readonly mouseTarget = new THREE.Vector3();
@@ -616,12 +645,12 @@ export class KeyboardAndMouse3D {
       depthTest: false,
     });
 
-    // Subtle playful KuroCat keyboard tilt matching original catEngine.ts
+    // Subtle playful KuroFufu keyboard tilt matching original fufuEngine.ts
     this.boardGroup.position.set(0.24, 0.015, 1.08);
     this.boardGroup.rotation.set(0.06, -0.042, 0);
     this.deskGroup.add(this.boardGroup);
 
-    // Build Cordless KuroCat Oval Split-Plate Mini Mouse
+    // Build Cordless KuroFufu Oval Split-Plate Mini Mouse
     this.mouseGroup.position.copy(this.mouseHome);
     this.mouseShape.rotation.y = -0.10;
     this.mouseGroup.add(this.mouseShape);
@@ -703,8 +732,15 @@ export class KeyboardAndMouse3D {
     wheel.scale.set(0.016, 0.013, 0.036);
     wheel.position.set(0, onTop(0, ML * 0.44) + 0.005, ML * 0.44);
     wheel.renderOrder = 7;
+    const contactX = MW * 0.23;
+    const contactZ = ML * 0.23;
+    this.mouseContacts.left.set(contactX, onTop(contactX, contactZ) + 0.004, contactZ);
+    this.mouseContacts.right.set(-contactX, onTop(-contactX, contactZ) + 0.004, contactZ);
+    this.mouseContacts.palm.set(0, onTop(0, ML * 0.06), ML * 0.06);
+    this.mouseContacts.middle.copy(wheel.position);
+    this.mouseContacts.middle.y += wheel.scale.y;
 
-    // Curved surface-hugging LMB (+X in cat-facing) & RMB (-X in cat-facing) highlight plates
+    // Curved surface-hugging LMB (+X in fufu-facing) & RMB (-X in fufu-facing) highlight plates
     const makeBtnPatch = (sideSign: -1 | 1) => {
       const geo = new THREE.PlaneGeometry(1, 1, 8, 8);
       const pos = geo.attributes.position;
@@ -782,7 +818,7 @@ export class KeyboardAndMouse3D {
     this.deskGroup.add(this.mouseGroup);
 
     scene.add(this.deskGroup);
-    this.rebuildBoard('65', 'cat');
+    this.rebuildBoard('65', 'fufu');
   }
 
   public setAccentColors(primaryHex: string, rightHex: string): void {
@@ -820,12 +856,12 @@ export class KeyboardAndMouse3D {
 
     const layout = getKeyboardLayout(layoutId);
     const is108 = layoutId === '108';
-    const isCatFacing = orientation === 'cat';
+    const isFufuFacing = orientation === 'fufu';
 
-    // Sync mouse orientation (180° cat-facing vs 0° viewer-facing)
-    this.mouseShape.rotation.y = isCatFacing ? -0.10 : Math.PI - 0.10;
-    this.mouseLabelLMat.map = makeMouseLabelTexture('L', isCatFacing);
-    this.mouseLabelRMat.map = makeMouseLabelTexture('R', isCatFacing);
+    // Sync mouse orientation (180° fufu-facing vs 0° viewer-facing)
+    this.mouseShape.rotation.y = isFufuFacing ? -0.10 : Math.PI - 0.10;
+    this.mouseLabelLMat.map = makeMouseLabelTexture('L', isFufuFacing);
+    this.mouseLabelRMat.map = makeMouseLabelTexture('R', isFufuFacing);
     this.mouseLabelLMat.needsUpdate = true;
     this.mouseLabelRMat.needsUpdate = true;
 
@@ -837,8 +873,7 @@ export class KeyboardAndMouse3D {
     this.boardH = 0.112;
     this.capH = is108 ? 0.048 : 0.056;
 
-    this.boardGroup.position.set(0.24, 0.015, 1.08);
-    this.mouseHome.set(is108 ? -1.46 : -1.16, 0.015, 0.96);
+    this.positionDeck();
 
     // Soft grounded desk shadow under keyboard
     const kbShadowGeo = new THREE.PlaneGeometry(W * 1.18, D * 1.38);
@@ -865,7 +900,7 @@ export class KeyboardAndMouse3D {
 
     // Single Texture Atlas + 2 InstancedMeshes for ALL 67 or 108 keycaps (2 draw calls total!)
     const keyCount = layout.keys.length;
-    const atlas = getKeycapAtlas(layoutId, layout.keys, isCatFacing);
+    const atlas = getKeycapAtlas(layoutId, layout.keys, isFufuFacing);
 
     const sideInst = new THREE.InstancedMesh(this.capSideGeo, this.capSideMat, keyCount);
     sideInst.frustumCulled = false;
@@ -879,7 +914,7 @@ export class KeyboardAndMouse3D {
     topGeo.setAttribute('aUvRect', uvAttr);
     topGeo.setAttribute('aTint', tintAttr);
 
-    const topMat = createInstancedKeyTopMaterial(atlas.tex);
+    const topMat = createInstancedKeyTopMaterial(atlas.tex, this.contactShadows, this.shadowEnds, this.shadowFalloff);
     const topInst = new THREE.InstancedMesh(topGeo, topMat, keyCount);
     topInst.frustumCulled = false;
     this.boardDisposables.push(topGeo, topMat);
@@ -892,8 +927,8 @@ export class KeyboardAndMouse3D {
       const uCenter = spec.uStart + spec.uWidth * 0.5;
       const rCenter = rY + rSpan * 0.5;
 
-      const screenU = isCatFacing ? layout.totalUnits - uCenter : uCenter;
-      const screenR = isCatFacing ? layout.totalRows - rCenter : rCenter;
+      const screenU = isFufuFacing ? layout.totalUnits - uCenter : uCenter;
+      const screenR = isFufuFacing ? layout.totalRows - rCenter : rCenter;
 
       const x = (screenU - layout.totalUnits * 0.5) * U;
       const z = (screenR - layout.totalRows * 0.5) * U;
@@ -966,6 +1001,30 @@ export class KeyboardAndMouse3D {
     this.boardGroup.updateMatrixWorld(false);
   }
 
+  public setFufuDesk(active: boolean): void {
+    if (this.fufuDesk === active) return;
+    this.fufuDesk = active;
+    this.contactShadows.value = active;
+    this.positionDeck();
+  }
+
+  public setContactShadow(slot: number, start: THREE.Vector3, end: THREE.Vector3, radius: number, opacity: number): void {
+    const height = Math.max(0, end.y - (this.boardH + this.capH));
+    const startHeight = Math.max(0, start.y - (this.boardH + this.capH));
+    this.shadowEnds[slot].set(start.x + 0.018 + startHeight * 0.28, start.z + 0.032 + startHeight * 0.21,
+      end.x + 0.018 + height * 0.28, end.z + 0.032 + height * 0.21);
+    this.shadowFalloff[slot].set(radius + height * 0.13, opacity * (1 - smoothstep(0.12, 0.64, height)));
+  }
+
+  private positionDeck(): void {
+    const is108 = this.layoutId === '108';
+    this.boardGroup.scale.x = this.fufuDesk ? 0.87 : 1;
+    this.boardGroup.scale.z = this.fufuDesk ? 0.90 : 1;
+    this.boardGroup.position.set(this.fufuDesk ? 0.16 : 0.24, 0.015, this.fufuDesk ? 0.98 : 1.08);
+    const mouseX = is108 ? -1.46 : -1.16;
+    this.mouseHome.set(mouseX + (this.fufuDesk ? 0.13 : 0), 0.015, this.fufuDesk ? 0.72 : 0.96);
+  }
+
   public getLayoutId(): KeyboardLayoutId {
     return this.layoutId;
   }
@@ -997,6 +1056,11 @@ export class KeyboardAndMouse3D {
     } else if (down) {
       this.activeKeys.add(k);
     }
+  }
+
+  public setContactKeys(ids: readonly string[]): void {
+    for (const key of this.activeKeys) key.down = ids.includes(key.spec.id);
+    for (const id of ids) this.setKeyDown(id, true);
   }
 
   public releaseAllKeys(): void {
@@ -1032,6 +1096,11 @@ export class KeyboardAndMouse3D {
     this.wheelGlow = 1;
   }
 
+  public mouseContactWorld(button: FufuButton | null, out = new THREE.Vector3()): THREE.Vector3 {
+    this.mouseShape.updateWorldMatrix(true, false);
+    return out.copy(this.mouseContacts[button ?? 'palm']).applyMatrix4(this.mouseShape.matrixWorld);
+  }
+
   public mouseTopWorld(out = new THREE.Vector3()): THREE.Vector3 {
     this.deskGroup.updateMatrixWorld(false);
     this.mouseGroup.updateMatrixWorld(false);
@@ -1059,12 +1128,17 @@ export class KeyboardAndMouse3D {
       const kDownDepth = approach(62, dt);
       const kUpDepth = approach(24, dt);
       const kDownGlow = approach(44, dt);
-      const kUpGlow = approach(6.5, dt);
+      const kUpGlow = approach(this.fufuDesk ? 18 : 6.5, dt);
 
       for (const k of this.activeKeys) {
-        const targetDepth = k.down ? 0.032 : 0;
-        k.depth += (targetDepth - k.depth) * (k.down ? kDownDepth : kUpDepth);
-        k.glow += ((k.down ? 1 : 0) - k.glow) * (k.down ? kDownGlow : kUpGlow);
+        const targetDepth = k.down ? (this.fufuDesk ? 0.014 : 0.032) : 0;
+        if (this.fufuDesk && k.down) {
+          k.depth = targetDepth;
+          k.glow = 1;
+        } else {
+          k.depth += (targetDepth - k.depth) * (k.down ? kDownDepth : kUpDepth);
+          k.glow += ((k.down ? 1 : 0) - k.glow) * (k.down ? kDownGlow : kUpGlow);
+        }
 
         const settled = !k.down && k.depth < 0.00025 && k.glow < 0.002;
         if (settled) {
