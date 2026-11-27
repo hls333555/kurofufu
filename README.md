@@ -19,10 +19,10 @@ KuroFufu 是一款透明、可置顶的初音未来 Fufu 桌宠。它会跟随�
 ## 🎬 动作演示
 
 <p align="center">
-  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="初音未来 Fufu 待机、追踪光标、握鼠标打字、单侧马尾拍键、隐私捂眼和摸头反馈的实机动画" /></a>
+  <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="初音未来 Fufu 待机、追踪光标、握鼠标打字、单侧马尾拍键、隐私捂眼和摸头反馈的实机动画" /></a>
 </p>
 
-<p align="center"><sub>v1.0.0 的 2D 实录，包含鼠标联动、一次单侧马尾拍键、隐私模式和摸头反馈。</sub></p>
+<p align="center"><sub>v1.0.0 的 8 秒 2D 实录。约第 3 秒，画面左侧的马尾按一次 N 键。</sub></p>
 
 ## 📥 下载与平台
 

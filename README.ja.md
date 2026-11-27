@@ -19,10 +19,10 @@ KuroFufu は、初音ミク Fufu が登場する背景透過のデスクトッ�
 ## 🎬 アニメーションデモ
 
 <p align="center">
-  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="初音ミク Fufu の待機、視線追従、マウスを持ちながらのタイピング、片側のツインテールでの打鍵、プライバシーモードの目隠し、なでたときの反応" /></a>
+  <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="初音ミク Fufu の待機、視線追従、マウスを持ちながらのタイピング、片側のツインテールでの打鍵、プライバシーモードの目隠し、なでたときの反応" /></a>
 </p>
 
-<p align="center"><sub>v1.0.0 の 2D 版で収録。マウス操作、片側のツインテールでの打鍵1回、プライバシーモード、なでたときの反応を収録しています。</sub></p>
+<p align="center"><sub>v1.0.0 の 2D 版で収録した8秒のデモです。約3秒で、画面左側のツインテールが N キーを1回押します。</sub></p>
 
 ## 📥 ダウンロードと対応環境
 

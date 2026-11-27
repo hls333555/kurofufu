@@ -19,10 +19,10 @@ KuroFufu is a transparent, always-on-top desktop pet featuring Hatsune Miku Fufu
 ## 🎬 Animation Demo
 
 <p align="center">
-  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="Hatsune Miku Fufu idling, following the cursor, typing while holding the mouse, tapping a key with one ponytail, covering her eyes in privacy mode, and smiling when petted" /></a>
+  <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="Hatsune Miku Fufu idling, following the cursor, typing while holding the mouse, tapping a key with one ponytail, covering her eyes in privacy mode, and smiling when petted" /></a>
 </p>
 
-<p align="center"><sub>Recorded with the v1.0.0 2D renderer. The loop shows mouse input, one ponytail key tap, password privacy, and head petting.</sub></p>
+<p align="center"><sub>An 8-second clip recorded in v1.0.0. At around 3 seconds, the ponytail on the left taps N once.</sub></p>
 
 ## 📥 Downloads and Platforms
 
