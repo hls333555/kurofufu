@@ -19,10 +19,10 @@ KuroFufu 是一款透明、可置顶的初音未来 Fufu 桌宠。它会跟随�
 ## 🎬 动作演示
 
 <p align="center">
-  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="初音未来 Fufu 待机、追踪光标、握鼠标打字、双马尾拍键和隐私捂眼的实机动画" /></a>
+  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="初音未来 Fufu 待机、追踪光标、握鼠标打字、单侧马尾拍键、隐私捂眼和摸头反馈的实机动画" /></a>
 </p>
 
-<p align="center"><sub>v1.0.0 的 2D 实录，包含单侧与双侧马尾拍键、鼠标联动和隐私模式。</sub></p>
+<p align="center"><sub>v1.0.0 的 2D 实录，包含鼠标联动、一次单侧马尾拍键、隐私模式和摸头反馈。</sub></p>
 
 ## 📥 下载与平台
 
@@ -62,45 +62,6 @@ macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予
 
 当前开放的外观是**初音未来 Fufu 2D**。大肥鱼保留在源码中作为动作基准，换肤与 3D 入口暂时关闭。
 
-## 🤖 MCP 接入指南
-
-MCP 设置入口已隐藏。已有客户端可继续使用 Stdio，或在桌宠运行且 MCP 已启用时连接本机 HTTP。连接名为 `kurofufu`。本机 HTTP 默认启用，只用 Stdio 时可在 `settings.json` 中将 `mcpEnabled` 设为 `false`。
-
-### 方式 A · Stdio
-
-下例使用 macOS 的默认应用路径。Windows 请换为实际的 `KuroFufu.exe` 路径。
-
-```json
-{
-  "mcpServers": {
-    "kurofufu": {
-      "command": "/Applications/KuroFufu.app/Contents/MacOS/KuroFufu",
-      "args": ["--mcp"]
-    }
-  }
-}
-```
-
-### 方式 B · 本机 HTTP
-
-```json
-{
-  "mcpServers": {
-    "kurofufu": {
-      "url": "http://127.0.0.1:27420/mcp"
-    }
-  }
-}
-```
-
-| 工具 | 当前用途 |
-| --- | --- |
-| `get_settings` / `update_settings` | 读取或保存缩放、气泡、置顶、穿透、键盘朝向，以及 `twinTailKeyMode` 和 `twinTailKeyIds`。 |
-| `list_fufus` / `get_fufu_schema` | 查看内置与自定义外观记录，以及旧有自定义外观格式。 |
-| `upsert_fufu` / `delete_fufu` | 保存或删除自定义外观记录。当前桌面固定使用 Fufu 2D。 |
-
-配置目录为 Windows 的 `%APPDATA%\kuro-fufu-pet`、macOS 的 `~/Library/Application Support/kuro-fufu-pet`、Linux 的 `~/.config/kuro-fufu-pet`。兼容读取旧配置的 `tailKeyMode`、`tailKeyIds`，保存时使用新的双马尾字段。
-
 ## 🛠️ 本地源码构建
 
 桌面端需要相应平台的 Tauri 构建环境、Rust stable 和 Node.js。发布工作流使用 Node.js 22。
@@ -112,6 +73,8 @@ npm ci
 npm run tauri:dev
 npm run tauri:build
 ```
+
+配置目录为 Windows 的 `%APPDATA%\kuro-fufu-pet`、macOS 的 `~/Library/Application Support/kuro-fufu-pet`、Linux 的 `~/.config/kuro-fufu-pet`。兼容读取旧配置的 `tailKeyMode`、`tailKeyIds`，保存时使用新的双马尾字段。
 
 <a name="playground"></a>
 

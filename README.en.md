@@ -19,10 +19,10 @@ KuroFufu is a transparent, always-on-top desktop pet featuring Hatsune Miku Fufu
 ## 🎬 Animation Demo
 
 <p align="center">
-  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="Hatsune Miku Fufu idling, following the cursor, typing while holding the mouse, tapping with her ponytails, and covering her eyes in privacy mode" /></a>
+  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="Hatsune Miku Fufu idling, following the cursor, typing while holding the mouse, tapping a key with one ponytail, covering her eyes in privacy mode, and smiling when petted" /></a>
 </p>
 
-<p align="center"><sub>Recorded with the v1.0.0 2D renderer. The loop shows single and simultaneous ponytail taps, mouse input, and password privacy.</sub></p>
+<p align="center"><sub>Recorded with the v1.0.0 2D renderer. The loop shows mouse input, one ponytail key tap, password privacy, and head petting.</sub></p>
 
 ## 📥 Downloads and Platforms
 
@@ -62,45 +62,6 @@ On macOS, grant Accessibility and Input Monitoring in System Settings → Privac
 
 The available appearance is **Hatsune Miku Fufu in 2D**. BigFish remains in the source as an animation reference. Skin switching and 3D are temporarily disabled.
 
-## 🤖 MCP Integration
-
-The MCP settings controls are hidden. Existing clients can still connect over Stdio or use local HTTP while the desktop app is running with MCP enabled. The server name is `kurofufu`. Local HTTP is enabled by default. For Stdio-only use, set `mcpEnabled` to `false` in `settings.json`.
-
-### Option A · Stdio
-
-This example assumes the app is installed in Applications on macOS. On Windows, use the path to your `KuroFufu.exe`.
-
-```json
-{
-  "mcpServers": {
-    "kurofufu": {
-      "command": "/Applications/KuroFufu.app/Contents/MacOS/KuroFufu",
-      "args": ["--mcp"]
-    }
-  }
-}
-```
-
-### Option B · Local HTTP
-
-```json
-{
-  "mcpServers": {
-    "kurofufu": {
-      "url": "http://127.0.0.1:27420/mcp"
-    }
-  }
-}
-```
-
-| Tool | Current use |
-| --- | --- |
-| `get_settings` / `update_settings` | Read or save scale, bubbles, always-on-top, click-through, keyboard orientation, `twinTailKeyMode`, and `twinTailKeyIds`. |
-| `list_fufus` / `get_fufu_schema` | Inspect built-in and custom appearance records and the existing customization schema. |
-| `upsert_fufu` / `delete_fufu` | Save or delete custom appearance records. The current desktop app displays Fufu in 2D. |
-
-Settings are stored under `%APPDATA%\kuro-fufu-pet` on Windows, `~/Library/Application Support/kuro-fufu-pet` on macOS, and `~/.config/kuro-fufu-pet` on Linux. Existing `tailKeyMode` and `tailKeyIds` fields are accepted and saved with the new twin-ponytail names.
-
 ## 🛠️ Build from Source
 
 Install the Tauri build prerequisites for your platform, Rust stable, and Node.js. The release workflow uses Node.js 22.
@@ -112,6 +73,8 @@ npm ci
 npm run tauri:dev
 npm run tauri:build
 ```
+
+Settings are stored under `%APPDATA%\kuro-fufu-pet` on Windows, `~/Library/Application Support/kuro-fufu-pet` on macOS, and `~/.config/kuro-fufu-pet` on Linux. Existing `tailKeyMode` and `tailKeyIds` fields are accepted and saved with the new twin-ponytail names.
 
 <a name="playground"></a>
 

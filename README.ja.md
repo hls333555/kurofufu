@@ -19,10 +19,10 @@ KuroFufu は、初音ミク Fufu が登場する背景透過のデスクトッ�
 ## 🎬 アニメーションデモ
 
 <p align="center">
-  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="初音ミク Fufu の待機、視線追従、マウスを持ちながらのタイピング、ツインテールでの打鍵、プライバシーモードの目隠し" /></a>
+  <a href="docs/fufu-demo.webp"><img src="docs/fufu-demo.webp" width="560" alt="初音ミク Fufu の待機、視線追従、マウスを持ちながらのタイピング、片側のツインテールでの打鍵、プライバシーモードの目隠し、なでたときの反応" /></a>
 </p>
 
-<p align="center"><sub>v1.0.0 の 2D 版で収録。片側と両側のツインテール打鍵、マウス操作、プライバシーモードを確認できます。</sub></p>
+<p align="center"><sub>v1.0.0 の 2D 版で収録。マウス操作、片側のツインテールでの打鍵1回、プライバシーモード、なでたときの反応を収録しています。</sub></p>
 
 ## 📥 ダウンロードと対応環境
 
@@ -62,45 +62,6 @@ macOS でキーボードとマウスに反応させるには「システム設�
 
 現在利用できる外観は **初音ミク Fufu の 2D 表示**です。大肥魚（BigFish）は動作の参照用としてソースに含まれています。スキン切り替えと 3D は一時停止中です。
 
-## 🤖 MCP 連携ガイド
-
-MCP の設定ボタンは非表示です。既存のクライアントは Stdio で接続できます。デスクトップ版を起動して MCP が有効な場合は、ローカル HTTP も利用できます。サーバー名は `kurofufu` です。ローカル HTTP は既定で有効です。Stdio だけを使う場合は `settings.json` の `mcpEnabled` を `false` に設定できます。
-
-### 方法 A · Stdio
-
-macOS で「アプリケーション」にインストールした場合の例です。Windows では実際の `KuroFufu.exe` のパスを指定してください。
-
-```json
-{
-  "mcpServers": {
-    "kurofufu": {
-      "command": "/Applications/KuroFufu.app/Contents/MacOS/KuroFufu",
-      "args": ["--mcp"]
-    }
-  }
-}
-```
-
-### 方法 B · ローカル HTTP
-
-```json
-{
-  "mcpServers": {
-    "kurofufu": {
-      "url": "http://127.0.0.1:27420/mcp"
-    }
-  }
-}
-```
-
-| ツール | 現在できること |
-| --- | --- |
-| `get_settings` / `update_settings` | 拡縮、吹き出し、最前面、クリック透過、キーボードの向き、`twinTailKeyMode`、`twinTailKeyIds` の読み取りと保存。 |
-| `list_fufus` / `get_fufu_schema` | 内蔵・カスタムの外観データと既存の外観設定形式の確認。 |
-| `upsert_fufu` / `delete_fufu` | カスタム外観データの保存と削除。現在のデスクトップ表示は Fufu 2D に固定されています。 |
-
-設定の保存先は Windows では `%APPDATA%\kuro-fufu-pet`、macOS では `~/Library/Application Support/kuro-fufu-pet`、Linux では `~/.config/kuro-fufu-pet` です。旧設定の `tailKeyMode` と `tailKeyIds` も読み込めます。保存時はツインテール用の新しい項目名になります。
-
 ## 🛠️ ソースからビルド
 
 各プラットフォーム向けの Tauri ビルド環境、Rust stable、Node.js が必要です。リリースワークフローは Node.js 22 を使用します。
@@ -112,6 +73,8 @@ npm ci
 npm run tauri:dev
 npm run tauri:build
 ```
+
+設定の保存先は Windows では `%APPDATA%\kuro-fufu-pet`、macOS では `~/Library/Application Support/kuro-fufu-pet`、Linux では `~/.config/kuro-fufu-pet` です。旧設定の `tailKeyMode` と `tailKeyIds` も読み込めます。保存時はツインテール用の新しい項目名になります。
 
 <a name="playground"></a>
 
