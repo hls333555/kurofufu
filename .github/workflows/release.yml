@@ -257,6 +257,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
@@ -278,6 +281,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          NOTES=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [[ -f "$NOTES" ]]; then
+            NOTES_ARGS=(--notes-file "$NOTES")
+          else
+            NOTES_ARGS=(--generate-notes)
+          fi
           gh release create "$GITHUB_REF_NAME" \
-            --verify-tag --generate-notes --title "KuroFufu $GITHUB_REF_NAME" \
+            --verify-tag "${NOTES_ARGS[@]}" --title "KuroFufu $GITHUB_REF_NAME" \
             release-assets/*

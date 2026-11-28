@@ -7,16 +7,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hls333555/kurofufu/releases"><img src="https://img.shields.io/badge/GitHub-Releases-59c6c1?style=flat-square&amp;logo=github" alt="KuroFufu Releases" /></a>
+  <a href="https://github.com/hls333555/kurofufu/releases/latest"><img src="https://img.shields.io/badge/GitHub-Releases-59c6c1?style=flat-square&amp;logo=github" alt="KuroFufu Releases" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Code-MIT-22c55e?style=flat-square" alt="MIT software license" /></a>
   <img src="https://img.shields.io/badge/Build-Windows%20%7C%20macOS%20%7C%20Linux-818cf8?style=flat-square" alt="Desktop build targets for Windows, macOS, and Linux" />
 </p>
 
 KuroFufu is a transparent, always-on-top desktop pet featuring Hatsune Miku Fufu. Fufu follows the cursor, types, uses the mouse, and taps keys with her twin ponytails. The desktop app uses Tauri v2, Rust, and Canvas 2D.
 
-[Download](https://github.com/hls333555/kurofufu/releases) · [Run the web playground locally](#playground)
+[Download](https://github.com/hls333555/kurofufu/releases/latest) · [Run the web playground locally](#playground)
 
 ## 🎬 Animation Demo
+
+<p align="center">
+  <a href="docs/fufu-demo-starry-eyes-v1.1.webp"><img src="docs/fufu-demo-starry-eyes-v1.1.webp" width="480" alt="Fufu with gold star pupils, an open mouth, and the hand on the right of the screen raised to her cheek" /></a>
+</p>
+
+<p align="center"><sub>The v1.1.0 starry-eyes reaction. Quickly shake the mouse back and forth to trigger it.</sub></p>
 
 <p align="center">
   <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="Hatsune Miku Fufu idling, following the cursor, typing while holding the mouse, tapping a key with one ponytail, covering her eyes in privacy mode, and smiling when petted" /></a>
@@ -26,13 +32,13 @@ KuroFufu is a transparent, always-on-top desktop pet featuring Hatsune Miku Fufu
 
 ## 📥 Downloads and Platforms
 
-Find installers and release notes in [KuroFufu Releases](https://github.com/hls333555/kurofufu/releases). The Build from Source section also covers local builds.
+Find installers and release notes in [KuroFufu v1.1.0](https://github.com/hls333555/kurofufu/releases/tag/v1.1.0). The Build from Source section also covers local builds.
 
 | Platform | Artifacts from the current release workflow |
 | --- | --- |
-| Windows x64 | NSIS installer `KuroFufu-*-x64-setup.exe` |
-| macOS Apple silicon (macOS 11 or later) | ARM64 `.dmg` and `.app.tar.gz`. |
-| Linux x86_64 and ARM64 | `.deb` and, when its build succeeds, `.AppImage`. Global input prefers X11. The evdev fallback needs permission to read input devices. |
+| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-1.1.0-x64-setup.exe) |
+| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.app.tar.gz) |
+| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
 
 On macOS, grant Accessibility and Input Monitoring in System Settings → Privacy & Security for global keyboard and mouse reactions. macOS may ask for those permissions again after replacing an ad hoc signed build. [Desktop release workflow](.github/workflows/release.yml)
 
@@ -54,6 +60,7 @@ On macOS, grant Accessibility and Input Monitoring in System Settings → Privac
 - **Keyboard and mouse**. Fufu reaches for each key and highlights it on contact. She can type while holding the mouse. Left, right, and middle buttons and the scroll wheel have separate feedback. The floating key labels can be turned off.
 - **Twin ponytail key taps**. Each ponytail handles one half of the board. Smart, edge, custom, and off modes are available under Keyboard · OBS · System. Click keycaps to select custom targets. Ponytail taps produce drops and ripples. Where the hair passes over a hand or the mouse, the overlap fades briefly and returns to full opacity on contact.
 - **Expression and idle movement**. Fufu follows the cursor or the latest keyboard or mouse action. She breathes, blinks, and sways her hair at rest. Sustained typing takes her from shy to happy. Rubbing her head makes her lift her hands, smile with closed eyes, and emit floating particles. Active frame-rate caps are 60 or 30 FPS, with a normal idle target of 30 FPS.
+- **New expressions**. Quickly shake the mouse back and forth for starry eyes. Fufu dozes off after about 28 seconds of inactivity (18 seconds in the web playground) and targets 20 FPS in deep sleep. Waking her by typing, clicking, or scrolling, or typing a rapid burst while she is awake, makes her puff her cheeks and flick her twin tails.
 - **Keyboard orientation**. The default is a Fufu-facing compact 65% board. Viewer-facing orientation is also available. The renderer still reads existing 108-key settings, and the 108-key button is temporarily disabled.
 - **Desktop controls**. Transparent regions pass clicks through. Click-through can be locked, with Alt or Option for a temporary override. The menu and tray offer always-on-top, launch at login, and 20%–150% scaling. Windows and macOS have display selection, and macOS has a transparent Fufu menu bar icon.
 - **Password privacy**. When Windows or macOS detects a password field, key forwarding is suppressed, Fufu covers her eyes, and the keyboard is masked. The web playground has a privacy button and a test password field.
@@ -91,7 +98,7 @@ Open the `/kurofufu/` address printed in the terminal. Run `npm run build:web` f
 <details>
   <summary>View the playground</summary>
 
-  <p align="center"><img src="docs/fufu-playground.webp" width="580" alt="The KuroFufu 1.0.0 web playground running locally" /></p>
+  <p align="center"><img src="docs/fufu-playground-v1.1.webp" width="580" alt="The KuroFufu 1.1.0 web playground running locally" /></p>
 
 </details>
 
@@ -107,7 +114,7 @@ gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurofufu-signing/
 
 ## 📈 Releases and Project Progress
 
-The current source version is **1.0.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
+The current source version is **1.1.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
 
 ## ☕ Feedback and Support
 

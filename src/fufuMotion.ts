@@ -23,9 +23,13 @@ export const FUFU_MOUSE_BUTTONS = ['left', 'right', 'middle'] as const;
 export type FufuButton = typeof FUFU_MOUSE_BUTTONS[number];
 export type FufuLimb = 'left' | 'right' | 'leftPonytail' | 'rightPonytail';
 const LIMBS: readonly FufuLimb[] = ['left', 'right', 'leftPonytail', 'rightPonytail'];
-type Tap = { id: string; bias: number; at: number; approachAt: number; up: number; travel: number };
+type Tap = { id: string; bias: number; at: number; heldAt: number; approachAt: number; up: number; travel: number };
 type Point = { x: number; y: number };
 type CursorTarget = Point & { movedAt: number };
+const GRUMPY_DURATION_MS = 2370;
+const MASH_WINDOW_MS = 450;
+const MASH_KEY_COUNT = 10;
+const MASH_RESET_MS = 950;
 
 export interface FufuTapPose {
   id: string;
@@ -57,6 +61,10 @@ export interface FufuPose {
   leftWag: number;
   rightWag: number;
   cover: number;
+  sleep: number;
+  annoyed: number;
+  startled: number;
+  starEyes: number;
   eyeClose: number;
   eyeSmile: number;
   smile: number;
@@ -129,6 +137,8 @@ export class FufuMotion {
   private mouseX = 0.5;
   private lastKeyAt = -Infinity;
   private privacy = false;
+  private grumpy: { at: number; kind: 'wake' | 'typing' } | null = null;
+  private lastMashAt = -Infinity;
 
   public clearKeys(): void {
     for (const limb of LIMBS) {
@@ -136,6 +146,7 @@ export class FufuMotion {
       delete this.latest[limb];
     }
     this.expression.clearKeys();
+    this.lastMashAt = -Infinity;
     this.heldContacts.clear();
     this.lastLookAt = -Infinity;
     this.lastKeyAt = -Infinity;
@@ -146,11 +157,25 @@ export class FufuMotion {
     if (this.privacy === active) return;
     this.privacy = active;
     if (active) {
+      this.clearGrumpy();
       this.clearKeys();
       this.buttons.clear();
       this.lastClick = null;
       this.lastMouseMove = -Infinity;
     }
+  }
+
+  public showGrumpy(now: number, kind: 'wake' | 'typing'): void {
+    if (this.privacy || this.isGrumpy(now)) return;
+    this.grumpy = { at: now, kind };
+  }
+
+  public isGrumpy(now: number): boolean {
+    return this.grumpy !== null && now - this.grumpy.at < GRUMPY_DURATION_MS;
+  }
+
+  public clearGrumpy(): void {
+    this.grumpy = null;
   }
 
   public privacyTyping(now: number): void {
@@ -223,6 +248,10 @@ export class FufuMotion {
     const pairedHair = useHair && (this.taps[otherHair].size > 0 || now - (this.latest[otherHair]?.at ?? -Infinity) < 120);
     this.body.type(clamp(bias / 0.92, -1, 1), is108, mouse, useHair, pairedHair);
     this.expression.keyDown(now);
+    if (this.expression.recentKeyCount(now, MASH_WINDOW_MS) >= MASH_KEY_COUNT) {
+      if (now - this.lastMashAt >= MASH_RESET_MS) this.showGrumpy(now, 'typing');
+      this.lastMashAt = now;
+    }
     return limb;
   }
 
@@ -239,7 +268,7 @@ export class FufuMotion {
     const hairTravel = chaining ? 30 + Math.min(38, Math.abs(bias - previous.bias) * 60) : 76;
     const travel = limb === 'leftPonytail' || limb === 'rightPonytail'
       ? AVATAR_TAIL_TRAVEL_MS + hairTravel : (chaining ? 50 : 72);
-    const tap: Tap = { id, bias, at: now, approachAt: now, up: Infinity, travel };
+    const tap: Tap = { id, bias, at: now, heldAt: now, approachAt: now, up: Infinity, travel };
     this.taps[limb].set(vk, tap);
     this.latest[limb] = tap;
     this.lastLookAt = now;
@@ -256,11 +285,35 @@ export class FufuMotion {
     }
   }
 
+  public keyRepeat(vk: number, now: number): void {
+    for (const limb of LIMBS) {
+      const tap = this.taps[limb].get(vk);
+      if (tap) tap.heldAt = now;
+    }
+  }
+
+  public releaseStaleKeys(now: number, timeoutMs: number): void {
+    for (const limb of LIMBS) {
+      for (const [vk, tap] of this.taps[limb]) {
+        if (now - tap.heldAt > timeoutMs) this.keyUp(vk, now);
+      }
+    }
+  }
+
   public update(
     dt: number, now: number, petEnergy: number, heldMouse: ReadonlySet<FufuButton>, is108 = false, cursor?: CursorTarget,
+    sleep = 0, starEyes = 0,
   ): FufuPose {
     const blend = (from: number, to: number, speed: number) => to + (from - to) * Math.exp(-speed * dt);
     const pet = !this.privacy && petEnergy > 0.25;
+    if (pet || (this.grumpy && now - this.grumpy.at >= GRUMPY_DURATION_MS)) this.clearGrumpy();
+    const grumpy = this.grumpy;
+    const sinceGrumpy = grumpy ? now - grumpy.at : Infinity;
+    const fromWake = grumpy?.kind === 'wake';
+    const grumpyFade = 1 - ease((sinceGrumpy - 1770) / 600);
+    const startled = fromWake ? ease(sinceGrumpy / 105) * (1 - ease((sinceGrumpy - 180) / 240)) : 0;
+    const annoyed = ease((sinceGrumpy - (fromWake ? 240 : 60)) / 270) * grumpyFade;
+    const wakeEyeClose = fromWake ? 0.5 * grumpyFade : 0;
     this.expression.update(dt, now, pet, this.privacy);
     for (const button of this.buttons.keys()) {
       if (!heldMouse.has(button)) this.buttons.delete(button);
@@ -333,7 +386,7 @@ export class FufuMotion {
     const heldTap = [left, right, leftPonytail, rightPonytail].filter((tap): tap is FufuTapPose => tap !== null && tap.reach > 0.99)
       .sort((a, b) => b.impactAt - a.impactAt)[0];
     const key = now - this.lastLookAt < AVATAR_GAZE_HOLD_MS ? newest?.id ?? null : heldTap?.id ?? null;
-    const canLook = !this.privacy && !pet;
+    const canLook = !this.privacy && !pet && !fromWake && sleep < 0.5;
     const keyAt = key ? this.lastLookAt : -Infinity;
     const lookAtClick = clickAt !== -Infinity && clickAt >= keyAt;
     const lookPointer = canLook && cursor && now - cursor.movedAt < AVATAR_GAZE_HOLD_MS
@@ -347,26 +400,41 @@ export class FufuMotion {
     this.smile = blend(this.smile, this.privacy ? 0 : delight ? 1 : mood === 1 ? 0.34 : 0, 9);
     this.eyeSmile = blend(this.eyeSmile, !this.privacy && (pet || mood > 0) ? 1 : 0, 14);
     this.mouthOpen = blend(this.mouthOpen, delight && !this.privacy ? 0.9 : 0, 13);
+    // TODO: Adapt the legacy random idle gestures to Fufu's face and twin tails.
     const blink = mood === 0 && now < this.expression.blinkUntil
       ? Math.sin(Math.PI * (this.expression.blinkUntil - now) / AVATAR_BLINK_MS) : 0;
     this.happyWag = blend(this.happyWag, Number(pet), 7);
-    this.wagSpeed = blend(this.wagSpeed, avatarWagRate(pet, this.expression.heat, typing) * (pet ? 0.78 : 1), 5);
+    const awake = 1 - sleep;
+    const regularMouthOpen = this.mouthOpen * awake * (fromWake ? 1 - grumpyFade : 1);
+    const wagRate = avatarWagRate(pet, this.expression.heat, typing) * (pet ? 0.78 : 1);
+    this.wagSpeed = blend(this.wagSpeed, wagRate * awake + 0.0017 * sleep, 5);
     this.wagPhase = (this.wagPhase + this.wagSpeed * dt * 1000) % (Math.PI * 2);
-    const leftWag = 0.075 - this.happyWag * 0.009;
-    const rightWag = (0.095 + this.expression.heat * 0.048) * (1 - this.happyWag) + 0.075 * this.happyWag;
+    const leftWagAmplitude = 0.075 - this.happyWag * 0.009;
+    const rightWagAmplitude = (0.095 + this.expression.heat * 0.048) * (1 - this.happyWag) + 0.075 * this.happyWag;
+    const breathing = this.body.breath(now) * awake + Math.sin(now * 0.0017) * 1.8 * sleep;
+    const wagAmount = 1 - 0.79 * sleep;
+    const wag = (amplitude: number, phase: number, tap: FufuTapPose | null) => {
+      const resting = Math.sin(this.wagPhase + phase) * amplitude * wagAmount;
+      if (annoyed === 0) return resting;
+      const shake = Math.sin(sinceGrumpy * 0.024 + phase) * 0.16;
+      const strength = annoyed * (1 - ease(tap?.reach ?? 0));
+      return resting + (shake - resting) * strength;
+    };
     return {
       now, left, right, leftPonytail, rightPonytail,
       lookKey: canLook && !lookMouse && !lookPointer ? key : null, lookMouse, lookPointer, mouseHeld, mouseReach,
       mouseClickWeights: this.mouseClickWeights.slice(),
       handSway: clamp(mouseReach - this.handFollow, -0.55, 0.55) * 0.52,
-      shift: this.body.shift / FUFU_ART_UNITS, tilt: this.body.tilt, bob: this.body.breath(now) / FUFU_ART_UNITS,
+      shift: this.body.shift / FUFU_ART_UNITS, tilt: this.body.tilt, bob: breathing / FUFU_ART_UNITS,
       bobAmount: this.body.bob,
-      leftWag: Math.sin(this.wagPhase + 1.5) * leftWag,
-      rightWag: Math.sin(this.wagPhase) * rightWag,
-      cover: this.cover, eyeClose: this.privacy ? 1 : Math.max(blink, this.eyeSmile, this.smile * 0.19),
-      eyeSmile: this.privacy ? 0 : this.eyeSmile,
-      smile: this.privacy ? 0 : this.smile, mouthOpen: this.privacy ? 0 : this.mouthOpen,
-      blush: this.expression.blush, happy: pet, celebrating: delight && !this.privacy,
+      leftWag: wag(leftWagAmplitude, 1.5, leftPonytail),
+      rightWag: wag(rightWagAmplitude, 0, rightPonytail),
+      cover: this.cover, sleep, annoyed, startled, starEyes,
+      eyeClose: this.privacy ? 1 : Math.max(sleep, wakeEyeClose, blink, this.eyeSmile, this.smile * 0.19) * (1 - starEyes),
+      eyeSmile: this.privacy ? 0 : this.eyeSmile * awake,
+      smile: this.privacy ? 0 : this.smile * awake,
+      mouthOpen: this.privacy ? 0 : regularMouthOpen + (1.65 - regularMouthOpen) * starEyes,
+      blush: this.expression.blush, happy: pet, celebrating: delight && !grumpy && !this.privacy && sleep < 0.1,
     };
   }
 }

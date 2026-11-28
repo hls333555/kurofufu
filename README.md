@@ -7,16 +7,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hls333555/kurofufu/releases"><img src="https://img.shields.io/badge/GitHub-Releases-59c6c1?style=flat-square&amp;logo=github" alt="KuroFufu Releases" /></a>
+  <a href="https://github.com/hls333555/kurofufu/releases/latest"><img src="https://img.shields.io/badge/GitHub-Releases-59c6c1?style=flat-square&amp;logo=github" alt="KuroFufu Releases" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Code-MIT-22c55e?style=flat-square" alt="MIT 代码许可" /></a>
   <img src="https://img.shields.io/badge/Build-Windows%20%7C%20macOS%20%7C%20Linux-818cf8?style=flat-square" alt="Windows、macOS、Linux 桌面构建目标" />
 </p>
 
 KuroFufu 是一款透明、可置顶的初音未来 Fufu 桌宠。它会跟随光标、打字、握鼠标，也会用两侧马尾帮忙拍键。桌面端使用 Tauri v2、Rust 和 Canvas 2D。
 
-[下载安装](https://github.com/hls333555/kurofufu/releases) · [本地网页试玩](#playground)
+[下载安装](https://github.com/hls333555/kurofufu/releases/latest) · [本地网页试玩](#playground)
 
 ## 🎬 动作演示
+
+<p align="center">
+  <a href="docs/fufu-demo-starry-eyes-v1.1.webp"><img src="docs/fufu-demo-starry-eyes-v1.1.webp" width="480" alt="星星眼、张嘴和画面右手抬到嘴角下方的实机动画" /></a>
+</p>
+
+<p align="center"><sub>v1.1.0 表情演示。快速来回甩动鼠标可以触发四角星眼。</sub></p>
 
 <p align="center">
   <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="初音未来 Fufu 待机、追踪光标、握鼠标打字、单侧马尾拍键、隐私捂眼和摸头反馈的实机动画" /></a>
@@ -26,13 +32,13 @@ KuroFufu 是一款透明、可置顶的初音未来 Fufu 桌宠。它会跟随�
 
 ## 📥 下载与平台
 
-安装包和版本说明见 [KuroFufu Releases](https://github.com/hls333555/kurofufu/releases)。也可以按下文步骤从源码构建。
+安装包和版本说明见 [KuroFufu v1.1.0](https://github.com/hls333555/kurofufu/releases/tag/v1.1.0)。也可以按下文步骤从源码构建。
 
 | 平台 | 当前发布工作流的产物 |
 | --- | --- |
-| Windows x64 | NSIS 安装程序 `KuroFufu-*-x64-setup.exe` |
-| macOS Apple 芯片（macOS 11 及以上） | ARM64 `.dmg` 和 `.app.tar.gz`。 |
-| Linux x86_64 与 ARM64 | `.deb`，以及成功构建时的 `.AppImage`。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
+| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-1.1.0-x64-setup.exe) |
+| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.app.tar.gz) |
+| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
 
 macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予「辅助功能」和「输入监控」。覆盖安装临时签名的测试包后，macOS 可能要求重新授权。[桌面发布工作流](.github/workflows/release.yml)
 
@@ -54,6 +60,7 @@ macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予
 - **键鼠联动**。双手随按键伸出和收回，触到键帽后高亮。按住鼠标时仍可打字，左右键、中键和滚轮各自反馈。可关闭键盘上方的悬浮气泡。
 - **双马尾拍键**。两侧各负责半边键盘。支持智能、边缘、自定义和关闭。通过「键盘 · OBS · 系统 → 双马尾拍键模式」设置，也可以直接点选键帽；拍键有水滴和涟漪。马尾与手或鼠标重叠时会短暂淡变，触键时恢复不透明。
 - **表情与待机**。跟随实际光标或最近操作的键鼠位置，待机时呼吸、眨眼和摆发。连续打字会由害羞转为开心，来回摸头会抬手、闭眼笑并浮出粒子。活动帧率上限有 60／30 FPS 两档，普通待机目标为 30 FPS。
+- **新增表情**。快速来回甩动鼠标可触发星星眼。无操作约 28 秒（网页版约 18 秒）后 Fufu 会打瞌睡，深睡目标为 20 FPS。被敲键、点击或滚动吵醒，以及清醒时短时间内密集敲键，都会触发鼓腮和双马尾快甩。
 - **键盘朝向**。默认是 65% 紧凑布局、面向 Fufu，也可切为面向观众。108 键渲染与旧配置兼容，界面里的 108 键切换按钮暂时禁用。
 - **桌面控制**。透明区域点击穿透，可锁定穿透并用 Alt／Option 临时解锁。右键菜单或托盘提供置顶、开机自启和 20%–150% 缩放，Windows 和 macOS 可选择显示器。macOS 使用透明底的 Fufu 菜单栏图标。
 - **密码隐私**。Windows 和 macOS 在检测到密码输入框时抑制按键转发，Fufu 双手遮眼，键盘显示遮罩并隐藏气泡。网页试玩可用隐私按钮或测试密码框体验。
@@ -91,7 +98,7 @@ npm run dev -- --config vite.web.config.ts
 <details>
   <summary>查看试玩界面</summary>
 
-  <p align="center"><img src="docs/fufu-playground.webp" width="580" alt="KuroFufu 1.0.0 本地网页试玩界面" /></p>
+  <p align="center"><img src="docs/fufu-playground-v1.1.webp" width="580" alt="KuroFufu 1.1.0 本地网页试玩界面" /></p>
 
 </details>
 
@@ -107,7 +114,7 @@ gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurofufu-signing/
 
 ## 📈 版本与项目进展
 
-当前源码版本为 **1.0.0**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
+当前源码版本为 **1.1.0**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
 
 ## ☕ 反馈与支持
 

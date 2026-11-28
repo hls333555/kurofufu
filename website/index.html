@@ -59,9 +59,9 @@
         "description": "Lightweight, transparent, always-on-top open-source desktop typing & mouse fufu companion built with Tauri v2 and Rust. Features Hatsune Miku fufu in 2D, a compact 65% keyboard, customizable twin-tail-key patting, native OBS transparent browser source, automatic password privacy guard.",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Windows, macOS, Linux",
-        "softwareVersion": "1.0.0",
+        "softwareVersion": "1.1.0",
         "url": "https://github.com/hls333555/kurofufu",
-        "downloadUrl": "https://github.com/hls333555/kurofufu/releases",
+        "downloadUrl": "https://github.com/hls333555/kurofufu/releases/latest",
         "codeRepository": "https://github.com/hls333555/kurofufu",
         "sameAs": [
           "https://github.com/hls333555/kurofufu"
@@ -99,7 +99,7 @@
         <a class="brand-current" href="#top">
           <img class="nav-icon" src="%BASE_URL%assets/kurofufu-icon.png" alt="KuroFufu" width="20" height="20" />
           <span>KuroFufu</span>
-          <span class="ver-pill" id="nav-ver-pill">v1.0.0</span>
+          <span class="ver-pill" id="nav-ver-pill">v1.1.0</span>
         </a>
       </div>
       <div class="nav-right">
@@ -129,7 +129,7 @@
             <div class="eyebrow" style="margin-bottom:4px;" data-i18n="hero.eyebrow">Windows · macOS · Linux · Open Source</div>
             <div class="hero-meta-line">
               <span class="live-dot"></span>
-              <span id="hero-release-label">最新版本 v1.0.0</span>
+              <span id="hero-release-label">最新版本 v1.1.0</span>
               <span class="meta-divider" id="github-stats-sep" style="display:none;">·</span>
               <span id="github-stats-text" style="display:none;"></span>
               <span class="meta-divider" id="site-dl-sep" style="display:none;">·</span>
@@ -148,9 +148,9 @@
         </p>
 
         <div class="hero-actions">
-          <a class="btn-lime" id="hero-primary-dl" href="https://github.com/hls333555/kurofufu/releases">
+          <a class="btn-lime" id="hero-primary-dl" href="https://github.com/hls333555/kurofufu/releases/latest">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.2v7.6m0 0L4.8 6.6M8 9.8l3.2-3.2M2.5 12.8h11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span id="hero-primary-dl-label">免费下载 Windows 版（2.16 MB）</span>
+            <span id="hero-primary-dl-label">GitHub Releases</span>
           </a>
           <a class="btn-outline" href="#download" data-i18n="hero.allPlatforms">全部平台与版本</a>
           <a class="btn-ghost" href="https://github.com/hls333555/kurofufu" target="_blank" rel="noopener" data-i18n="hero.ghSource">
@@ -160,8 +160,8 @@
 
         <div class="hero-specs">
           <div class="hero-spec-item">
-            <div class="spec-val">2.16 MB</div>
-            <div class="spec-lbl" data-i18n="hero.spec1Lbl">原生 Rust 安装包体积</div>
+            <div class="spec-val">Tauri</div>
+            <div class="spec-lbl" data-i18n="hero.spec1Lbl">原生桌面应用</div>
           </div>
           <div class="hero-spec-item">
             <div class="spec-val">2D</div>
@@ -228,9 +228,9 @@
             <div class="action-group">
               <button class="chip-btn active" id="btn-auto-demo" type="button" title="自动演示打字与鼠标点击" data-i18n-title="pg.autoDemoTitle">▶ 自动演示</button>
               <button class="chip-btn" id="btn-mouse-demo" type="button" title="演示独立左/右键点击" data-i18n="pg.btnMouse" data-i18n-title="pg.mouseTitle">🖱️ 左右键</button>
-              <button class="chip-btn" id="btn-curious-demo" type="button" title="触发好奇时的大圆瞳（也可快速甩动鼠标自然触发）" data-i18n="pg.btnCurious" data-i18n-title="pg.curiousTitle">👀 好奇眼</button>
-              <button class="chip-btn" id="btn-cross-demo" type="button" title="触发生气演示（也可乱拍键盘自然触发）" data-i18n="pg.btnCross" data-i18n-title="pg.crossTitle">💢 生气演示</button>
-              <button class="chip-btn" id="btn-sleep-demo" type="button" title="触发趴下打瞌睡冒 Zzz（敲任意键抖头醒来）" data-i18n="pg.btnSleep" data-i18n-title="pg.sleepTitle">💤 打瞌睡</button>
+              <button class="chip-btn" id="btn-curious-demo" type="button" title="预览 Fufu 的星星眼，也可以快速来回甩动鼠标触发" data-i18n="pg.btnCurious" data-i18n-title="pg.curiousTitle">🤩 星星眼</button>
+              <button class="chip-btn" id="btn-cross-demo" type="button" title="看看 Fufu 闭眼鼓腮的样子，短时间内密集敲键也能触发" data-i18n="pg.btnCross" data-i18n-title="pg.crossTitle">💢 生气演示</button>
+              <button class="chip-btn" id="btn-sleep-demo" type="button" title="让 Fufu 闭眼打瞌睡，敲键或移动鼠标会唤醒" data-i18n="pg.btnSleep" data-i18n-title="pg.sleepTitle">💤 打瞌睡</button>
               <button class="chip-btn active" id="btn-bubbles" type="button" title="开关悬浮按键气泡" data-i18n="pg.btnBubbles" data-i18n-title="pg.bubblesTitle">💬 气泡</button>
               <button class="chip-btn active" id="btn-purr" type="button" title="开关摸头呼噜声" data-i18n="pg.btnPurr" data-i18n-title="pg.purrTitle">🔊 呼噜</button>
               <button class="chip-btn hidden" id="btn-web-headphones" type="button" title="开关电竞耳机（桌面端支持检测到游戏自动戴上）" data-i18n="pg.btnHeadphones" data-i18n-title="pg.headphonesTitle">🎧 电竞耳机</button>
@@ -302,14 +302,14 @@
           </div>
           <p class="dl-desc" data-i18n-html="dl.winDesc">Windows x64 安装包，带开始菜单和系统卸载入口。右键菜单可切换 <strong>65% 键盘朝向</strong>、自定义双马尾按键和检查更新。</p>
           <div class="dl-meta">
-            <span class="dl-filename" data-asset-name="win65">KuroFufu-1.0.0-x64-setup.exe</span>
-            <span class="dl-size" data-asset-size="win65">2.16 MB</span>
+            <span class="dl-filename" data-asset-name="win65">KuroFufu-1.1.0-x64-setup.exe</span>
+            <span class="dl-size" data-asset-size="win65"></span>
           </div>
           <div class="dl-actions">
-            <a class="btn-lime btn-full" data-dl-primary="win65" href="https://github.com/hls333555/kurofufu/releases" data-i18n="dl.primaryBtn">
+            <a class="btn-lime btn-full" data-dl-primary="win65" href="https://github.com/hls333555/kurofufu/releases/latest" data-i18n="dl.primaryBtn">
               高速直链下载
             </a>
-            <a class="dl-alt-link" data-dl-gh="win65" href="https://github.com/hls333555/kurofufu/releases" target="_blank" rel="noopener" data-i18n="dl.ghBtn">
+            <a class="dl-alt-link" data-dl-gh="win65" href="https://github.com/hls333555/kurofufu/releases/latest" target="_blank" rel="noopener" data-i18n="dl.ghBtn">
               GitHub 官方源 ›
             </a>
           </div>
@@ -329,14 +329,14 @@
           </div>
           <p class="dl-desc" data-i18n-html="dl.macDesc">适用于运行 macOS 11 或更新版本的 Apple 芯片 Mac。打开 <code>.dmg</code> 后，将 KuroFufu 拖入「应用程序」。</p>
           <div class="dl-meta">
-            <span class="dl-filename" data-asset-name="macos">KuroFufu-v1.0.0-macos-arm64.dmg</span>
-            <span class="dl-size" data-asset-size="macos">5.96 MB</span>
+            <span class="dl-filename" data-asset-name="macos">KuroFufu-v1.1.0-macos-arm64.dmg</span>
+            <span class="dl-size" data-asset-size="macos"></span>
           </div>
           <div class="dl-actions">
-            <a class="btn-solid btn-full" data-dl-primary="macos" href="https://github.com/hls333555/kurofufu/releases" data-i18n="dl.primaryBtn">
+            <a class="btn-solid btn-full" data-dl-primary="macos" href="https://github.com/hls333555/kurofufu/releases/latest" data-i18n="dl.primaryBtn">
               高速直链下载
             </a>
-            <a class="dl-alt-link" data-dl-gh="macos" href="https://github.com/hls333555/kurofufu/releases" target="_blank" rel="noopener" data-i18n="dl.ghBtn">
+            <a class="dl-alt-link" data-dl-gh="macos" href="https://github.com/hls333555/kurofufu/releases/latest" target="_blank" rel="noopener" data-i18n="dl.ghBtn">
               GitHub 官方源 ›
             </a>
           </div>
@@ -392,12 +392,12 @@
         </div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
           <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;">
-            <a class="btn-outline" href="https://github.com/hls333555/kurofufu/releases" style="white-space:nowrap;" data-i18n="dl.linuxX64Deb">x86_64 .deb</a>
-            <a class="btn-outline" href="https://github.com/hls333555/kurofufu/releases" style="white-space:nowrap;" data-i18n="dl.linuxArmDeb">ARM64 .deb</a>
+            <a class="btn-outline" href="https://github.com/hls333555/kurofufu/releases/latest" style="white-space:nowrap;" data-i18n="dl.linuxX64Deb">x86_64 .deb</a>
+            <a class="btn-outline" href="https://github.com/hls333555/kurofufu/releases/latest" style="white-space:nowrap;" data-i18n="dl.linuxArmDeb">ARM64 .deb</a>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:flex-end;font-size:12px;">
-            <a class="dl-alt-link" href="https://github.com/hls333555/kurofufu/releases" data-i18n="dl.linuxX64AppImage">x86_64 AppImage</a>
-            <a class="dl-alt-link" href="https://github.com/hls333555/kurofufu/releases" data-i18n="dl.linuxArmAppImage">ARM64 AppImage</a>
+            <a class="dl-alt-link" href="https://github.com/hls333555/kurofufu/releases/latest" data-i18n="dl.linuxX64AppImage">x86_64 AppImage</a>
+            <a class="dl-alt-link" href="https://github.com/hls333555/kurofufu/releases/latest" data-i18n="dl.linuxArmAppImage">ARM64 AppImage</a>
           </div>
         </div>
       </div>
@@ -418,7 +418,7 @@
     <!-- Features Showcase -->
     <section class="section-block reveal visible" id="features">
       <div class="section-header">
-        <div class="eyebrow">Crafted Every Pixel · v1.0.0</div>
+        <div class="eyebrow">Crafted Every Pixel · v1.1.0</div>
         <h2 class="section-title" data-i18n="feat.title">把桌宠，做到强迫症级别的丝滑</h2>
       </div>
 

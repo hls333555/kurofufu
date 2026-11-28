@@ -7,16 +7,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hls333555/kurofufu/releases"><img src="https://img.shields.io/badge/GitHub-Releases-59c6c1?style=flat-square&amp;logo=github" alt="KuroFufu Releases" /></a>
+  <a href="https://github.com/hls333555/kurofufu/releases/latest"><img src="https://img.shields.io/badge/GitHub-Releases-59c6c1?style=flat-square&amp;logo=github" alt="KuroFufu Releases" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Code-MIT-22c55e?style=flat-square" alt="ソフトウェアの MIT ライセンス" /></a>
   <img src="https://img.shields.io/badge/Build-Windows%20%7C%20macOS%20%7C%20Linux-818cf8?style=flat-square" alt="デスクトップのビルド対象。Windows、macOS、Linux" />
 </p>
 
 KuroFufu は、初音ミク Fufu が登場する背景透過のデスクトップペットです。最前面に表示でき、カーソルを目で追ったり、マウスやキーボードを操作したり、ツインテールでキーをたたいたりします。デスクトップ版は Tauri v2、Rust、Canvas 2D で作られています。
 
-[ダウンロード](https://github.com/hls333555/kurofufu/releases) · [ブラウザ体験版をローカルで起動](#playground)
+[ダウンロード](https://github.com/hls333555/kurofufu/releases/latest) · [ブラウザ体験版をローカルで起動](#playground)
 
 ## 🎬 アニメーションデモ
+
+<p align="center">
+  <a href="docs/fufu-demo-starry-eyes-v1.1.webp"><img src="docs/fufu-demo-starry-eyes-v1.1.webp" width="480" alt="Fufu が金色の星目で口を開けて画面右側の手を口元に上げる実機アニメーション" /></a>
+</p>
+
+<p align="center"><sub>v1.1.0 の星目デモ。マウスを素早く往復させると発動します。</sub></p>
 
 <p align="center">
   <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="初音ミク Fufu の待機、視線追従、マウスを持ちながらのタイピング、片側のツインテールでの打鍵、プライバシーモードの目隠し、なでたときの反応" /></a>
@@ -26,13 +32,13 @@ KuroFufu は、初音ミク Fufu が登場する背景透過のデスクトッ�
 
 ## 📥 ダウンロードと対応環境
 
-インストーラーとリリースノートは [KuroFufu Releases](https://github.com/hls333555/kurofufu/releases) に掲載されます。下記の手順でソースからビルドすることもできます。
+インストーラーとリリースノートは [KuroFufu v1.1.0](https://github.com/hls333555/kurofufu/releases/tag/v1.1.0) に掲載されます。下記の手順でソースからビルドすることもできます。
 
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
-| Windows x64 | NSIS インストーラー `KuroFufu-*-x64-setup.exe` |
-| macOS Apple シリコン（macOS 11 以降） | ARM64 版の `.dmg` と `.app.tar.gz`。 |
-| Linux x86_64／ARM64 | `.deb` と、ビルドできた場合の `.AppImage`。グローバル入力は X11 を優先し、evdev への切り替えには入力デバイスの読み取り権限が必要です。 |
+| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-1.1.0-x64-setup.exe) |
+| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.app.tar.gz) |
+| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
 
@@ -54,6 +60,7 @@ macOS でキーボードとマウスに反応させるには「システム設�
 - **キーボードとマウス**。Fufu が手を伸ばしてキーに触れると、そのキーが光ります。マウスを持ちながら入力できます。左右ボタン、中ボタン、ホイールにそれぞれ反応し、キーの吹き出し表示も切り替えられます。
 - **ツインテールで打鍵**。左右それぞれがキーボードの半分を担当します。「キーボード · OBS · システム」でスマート、外側、カスタム、オフを切り替えられます。カスタムではキーキャップを直接選べます。打鍵時にはしずくと波紋が出ます。髪が手やマウスに重なる部分は短時間だけ半透明になり、キーに触れると不透明に戻ります。
 - **表情と待機モーション**。カーソルや直前のキー・マウス操作を目で追います。待機中は呼吸、まばたき、髪の揺れがあります。入力を続けると照れ顔から笑顔に変わり、頭をなでると手を上げて目を閉じ、ハートやしずくが浮かびます。操作中のフレームレート上限は 60／30 FPS、通常の待機時は 30 FPS が目安です。
+- **新しい表情**。マウスを素早く往復させると星目になります。約28秒（ブラウザ体験版では約18秒）操作しないとうたた寝し、熟睡時は20 FPSを目安に描画します。キー入力、クリック、スクロールで起こしたり、起きているときにキーを連打したりすると、頬を膨らませてツインテールを振ります。
 - **キーボードの向き**。既定は Fufu に向けた 65% コンパクト配列で、視聴者向きにも切り替えられます。既存の 108 キー設定は読み込めます。現在、画面の 108 キー切り替えボタンは無効です。
 - **デスクトップ操作**。透明部分はクリックを透過します。クリック透過をロックし、Alt または Option で一時解除できます。メニューやトレイから最前面表示、自動起動、20%–150% の拡縮を設定できます。Windows と macOS ではディスプレイを選択でき、macOS のメニューバーには背景透過の Fufu アイコンが表示されます。
 - **パスワード保護**。Windows と macOS でパスワード欄を検出するとキーの転送を抑制し、Fufu が目を覆ってキーボードをマスクします。ブラウザ体験版ではボタンまたはテスト用のパスワード欄で確認できます。
@@ -91,7 +98,7 @@ npm run dev -- --config vite.web.config.ts
 <details>
   <summary>ブラウザ体験版の画面を見る</summary>
 
-  <p align="center"><img src="docs/fufu-playground.webp" width="580" alt="KuroFufu 1.0.0 のローカルブラウザ体験版" /></p>
+  <p align="center"><img src="docs/fufu-playground-v1.1.webp" width="580" alt="KuroFufu 1.1.0 のローカルブラウザ体験版" /></p>
 
 </details>
 
@@ -107,7 +114,7 @@ gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurofufu-signing/
 
 ## 📈 リリースと開発状況
 
-現在のソースバージョンは **1.0.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
+現在のソースバージョンは **1.1.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
 
 ## ☕ フィードバックと応援
 

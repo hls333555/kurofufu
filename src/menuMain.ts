@@ -91,7 +91,7 @@ let settings: AppSettings = {
 
 let systemLocale: string | null = null;
 let sliderDragging = false;
-let currentAppVersion = '1.0.0';
+let currentAppVersion = '1.1.0';
 let cachedUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let activeTab: MenuTabId = 'appearance';

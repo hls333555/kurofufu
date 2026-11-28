@@ -1,4 +1,5 @@
 import { FUFU_ID } from '../../src/fufuMotion';
+import { version } from '../../package.json';
 import {
   DEFAULT_TWIN_TAIL_KEY_IDS,
   KuroFufuEngine,
@@ -19,8 +20,8 @@ import {
 import { keyboardEventToVk } from './webKeyMap';
 import type { CollarColorId, KuroFufuEngine3D } from '../../src/fufuEngine3d';
 
-const CURRENT_VERSION = 'v1.0.0';
-const RELEASES_URL = 'https://github.com/hls333555/kurofufu/releases';
+const CURRENT_VERSION = `v${version}`;
+const RELEASES_URL = 'https://github.com/hls333555/kurofufu/releases/latest';
 
 let currentLocale: Locale = detectInitialLocale();
 let i18n = KUROFUFU_I18N[currentLocale];
@@ -612,9 +613,10 @@ function initPlayground(): void {
     });
   }
 
-  // Alive fufu emotion quick-test buttons (also trigger organically via fast cursor / key mash / idle!)
+  // Preview expressions in the regular playground mode.
   const prepareEmotionDemo = () => {
     if (autoDemoRunning) stopAutoDemo();
+    if (twinTailPickerOpen) setTwinTailPickerOpen(false);
     if (manualPrivacyPinned) {
       manualPrivacyPinned = false;
       syncPrivacyState();

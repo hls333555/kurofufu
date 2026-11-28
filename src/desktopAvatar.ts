@@ -34,8 +34,8 @@ export class DesktopAvatarExpression {
     this.typingEnergy = 0;
   }
 
-  public recentKeyCount(now: number): number {
-    return this.keys.filter((at) => now - at <= AVATAR_GAZE_HOLD_MS).length;
+  public recentKeyCount(now: number, withinMs = AVATAR_GAZE_HOLD_MS): number {
+    return this.keys.filter((at) => now - at <= withinMs).length;
   }
 
   public update(dt: number, now: number, happy: boolean, privacy: boolean): void {
@@ -72,6 +72,21 @@ export class DesktopAvatarExpression {
 
 export function avatarWagRate(happy: boolean, typingHeat: number, typing: boolean): number {
   return happy ? 0.015 : typingHeat > 0.45 ? 0.014 : typing ? 0.0082 : 0.0042;
+}
+
+export function drawAvatarAngerMark(ctx: CanvasRenderingContext2D): void {
+  ctx.lineCap = 'round';
+  for (const [color, width] of [['#fbfaf3', 5.2], ['#e2483d', 2.6]] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    for (const [x, y, start, end] of [
+      [-6, -6, 0.05, 0.45], [6, -6, 0.55, 0.95], [6, 6, 1.05, 1.45], [-6, 6, 1.55, 1.95],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(x, y, 5.2, start * Math.PI, end * Math.PI);
+      ctx.stroke();
+    }
+  }
 }
 
 /** The sleeve widens from a round shoulder into the cuff, with a small side-specific bend. */

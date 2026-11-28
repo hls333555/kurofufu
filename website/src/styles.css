@@ -566,6 +566,7 @@ main {
 #kurofufu-canvas.hidden,
 #kurofufu-canvas-3d.hidden,
 #web-collar-row.hidden,
+#btn-web-headphones.hidden,
 #btn-web-orbit.hidden {
   display: none;
 }

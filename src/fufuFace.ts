@@ -10,6 +10,11 @@ const sy = 0.0075;
 const centerY = 778;
 const socket = new Path2D('M-.61,-.32 Q0,-.43 .61,-.32 C.63,.06 .55,.35 .33,.45 Q0,.58 -.33,.45 C-.55,.35 -.63,.06 -.61,-.32 Z');
 const irisShape = new Path2D('M0,-.49 C.27,-.49 .46,-.39 .47,-.23 C.47,.17 .40,.32 .24,.41 C.10,.49 -.11,.49 -.25,.41 C-.43,.31 -.48,.16 -.47,-.23 C-.46,-.39 -.27,-.49 0,-.49 Z');
+const starPupil = new Path2D('M-.018,-.298 Q0,-.340 .018,-.298'
+  + ' C.064,-.123 .123,-.058 .286,-.019 Q.328,0 .286,.019'
+  + ' C.123,.058 .064,.123 .018,.298 Q0,.340 -.018,.298'
+  + ' C-.064,.123 -.123,.058 -.286,.019 Q-.328,0 -.286,-.019'
+  + ' C-.123,-.058 -.064,-.123 -.018,-.298 Z');
 const eyelash = [
   new Path2D('M-.81,-.66 H.66 V-.37 Q.32,-.37 .04,-.337 Q-.40,-.306 -.78,-.22 Z'),
   new Path2D('M-.64,-.66 H.81 L.78,-.22 Q.40,-.31 -.04,-.337 Q-.33,-.37 -.64,-.37 Z'),
@@ -50,13 +55,15 @@ function irisTexture(art: HTMLImageElement, index: number): HTMLCanvasElement {
 /** Paint Fufu's original eyelash and iris artwork with independently tracked gaze. */
 export function drawFufuEye(
   ctx: CanvasRenderingContext2D, art: HTMLImageElement, side: -1 | 1, gaze: AvatarPoint, close: number, eyeSmile: number,
+  starEyes = 0,
 ): void {
   const stitched = Math.min(1, Math.max(0, (close - 0.64) / 0.26));
   if (stitched < 1) {
     ctx.save();
     ctx.globalAlpha *= 1 - stitched;
     ctx.scale(1, 1 - close * 0.84);
-    drawOpenEye(ctx, art, side, gaze);
+    const gazeTravel = 1 - starEyes * 0.62;
+    drawOpenEye(ctx, art, side, { x: gaze.x * gazeTravel, y: gaze.y * gazeTravel }, starEyes);
     ctx.restore();
   }
   if (stitched === 0) return;
@@ -73,7 +80,7 @@ export function drawFufuEye(
   ctx.restore();
 }
 
-function drawOpenEye(ctx: CanvasRenderingContext2D, art: HTMLImageElement, side: -1 | 1, gaze: AvatarPoint): void {
+function drawOpenEye(ctx: CanvasRenderingContext2D, art: HTMLImageElement, side: -1 | 1, gaze: AvatarPoint, starEyes: number): void {
   const index = side < 0 ? 0 : 1;
   const eye = eyes[index];
   const x = (eye.x - eye.center) * sx;
@@ -101,10 +108,26 @@ function drawOpenEye(ctx: CanvasRenderingContext2D, art: HTMLImageElement, side:
   const pupilX = gaze.x * 0.20;
   const pupilY = -0.025 + gaze.y * 0.20;
   const pupil = ctx.createRadialGradient(pupilX, pupilY, 0.055, pupilX, pupilY, 0.25);
-  pupil.addColorStop(0, 'rgba(19, 56, 65, 0.60)');
+  pupil.addColorStop(0, `rgba(19, 56, 65, ${0.60 * (1 - starEyes)})`);
   pupil.addColorStop(1, 'rgba(19, 64, 71, 0)');
   ctx.fillStyle = pupil;
   ctx.fillRect(pupilX - 0.25, pupilY - 0.25, 0.50, 0.50);
+  if (starEyes > 0.01) {
+    ctx.save();
+    ctx.globalAlpha *= starEyes;
+    ctx.translate(0, 0.025);
+    const gold = ctx.createLinearGradient(0, -0.31, 0, 0.29);
+    gold.addColorStop(0, '#fff5cf');
+    gold.addColorStop(0.5, '#ffe4a8');
+    gold.addColorStop(1, '#ffc76f');
+    ctx.fillStyle = gold;
+    ctx.strokeStyle = '#dd943f';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 0.028;
+    ctx.fill(starPupil);
+    ctx.stroke(starPupil);
+    ctx.restore();
+  }
   // Keep the reflection on the moving iris, with less travel near the lid and corners.
   const highlightX = -side * 0.27 - gaze.x * 0.38;
   const highlightY = -0.235 - gaze.y * 0.15 + Math.max(0, -gaze.y) * 0.60;
