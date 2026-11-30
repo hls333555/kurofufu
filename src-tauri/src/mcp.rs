@@ -118,7 +118,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_settings",
-            "description": "Read current KuroFufu desktop pet settings (active fufu, scale, bubbles, petting purr sound, always-on-top, click-through lock, MCP status).",
+            "description": "Read current KuroFufu desktop pet settings (active fufu, scale, bubbles, always-on-top, click-through lock, MCP status).",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -127,7 +127,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "update_settings",
-            "description": "Update KuroFufu desktop pet settings live (scale 0.2-1.5, showKeyBubbles, soundEnabled, alwaysOnTop, clickThroughLocked, keyboardLayout 65|108, keyboardOrientation fufu|viewer, twinTailKeyMode smart|custom|edge|off, twinTailKeyIds string[], autostart).",
+            "description": "Update KuroFufu desktop pet settings live (scale 0.2-1.5, showKeyBubbles, alwaysOnTop, clickThroughLocked, keyboardLayout 65|108, keyboardOrientation fufu|viewer, twinTailKeyMode smart|custom|edge|off, twinTailKeyIds string[], autostart).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -143,7 +143,6 @@ fn tool_definitions() -> Value {
                         "description": "Logical key IDs tapped by the twin ponytails when twinTailKeyMode is 'custom' (e.g. ['enter', 'space', 'bs', 'esc', 'r', 'tab', 'up', 'down', 'left', 'right', 'np_0'])."
                     },
                     "showKeyBubbles": { "type": "boolean" },
-                    "soundEnabled": { "type": "boolean" },
                     "alwaysOnTop": { "type": "boolean" },
                     "clickThroughLocked": { "type": "boolean" },
                     "autostart": { "type": "boolean" }
@@ -252,9 +251,6 @@ fn execute_tool(name: &str, args: &Value, on_change: &dyn Fn()) -> Value {
             }
             if let Some(b) = args.get("showKeyBubbles").and_then(|v| v.as_bool()) {
                 s.show_key_bubbles = b;
-            }
-            if let Some(b) = args.get("soundEnabled").and_then(|v| v.as_bool()) {
-                s.sound_enabled = b;
             }
             if let Some(b) = args.get("alwaysOnTop").and_then(|v| v.as_bool()) {
                 s.always_on_top = b;

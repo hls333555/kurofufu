@@ -9,7 +9,6 @@ import {
   type KeyboardOrientation,
   type TwinTailKeyMode,
 } from './fufuEngine';
-import { fufuAudio } from './audio';
 import { FUFU_SKIN, supports3D, type FufuSkinConfig } from './fufuSkins';
 import {
   getKeyboardLayout,
@@ -38,7 +37,6 @@ interface AppSettings {
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
-  soundEnabled: boolean;
   autostart: boolean;
   fufuBreed: string;
   mcpEnabled: boolean;
@@ -139,7 +137,6 @@ let settings: AppSettings = {
   alwaysOnTop: true,
   clickThroughLocked: false,
   showKeyBubbles: true,
-  soundEnabled: true,
   autostart: false,
   fufuBreed: FUFU_ID,
   mcpEnabled: true,
@@ -356,7 +353,6 @@ function syncMenuUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   setCheck('chk-lock', settings.clickThroughLocked);
-  setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
 
@@ -448,7 +444,6 @@ function syncMenuUI(): void {
   if (!sliderDragging) {
     engine.setRenderScale(settings.scale);
   }
-  fufuAudio.setEnabled(settings.soundEnabled);
   activateRenderEngine();
   if (twinTailPickerOpen) syncTwinTailPickerSelection();
 }
@@ -1229,9 +1224,6 @@ async function bootstrap(): Promise<void> {
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });
         closeContextMenu();
-        break;
-      case 'toggle-sound':
-        void applySettingsPatch({ soundEnabled: !settings.soundEnabled });
         break;
       case 'toggle-top':
         void applySettingsPatch({ alwaysOnTop: !settings.alwaysOnTop });

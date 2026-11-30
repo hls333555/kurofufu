@@ -21,7 +21,6 @@ interface AppSettings {
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
-  soundEnabled: boolean;
   autostart: boolean;
   fufuBreed: string;
   mcpEnabled: boolean;
@@ -69,7 +68,6 @@ let settings: AppSettings = {
   alwaysOnTop: true,
   clickThroughLocked: false,
   showKeyBubbles: true,
-  soundEnabled: true,
   autostart: false,
   fufuBreed: FUFU_ID,
   mcpEnabled: true,
@@ -174,7 +172,6 @@ function syncUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   setCheck('chk-lock', settings.clickThroughLocked);
-  setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
   setCheck('chk-obs', Boolean(settings.obsEnabled));
@@ -546,9 +543,6 @@ async function bootstrap(): Promise<void> {
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });
         closeMenu();
-        break;
-      case 'toggle-sound':
-        void applySettingsPatch({ soundEnabled: !settings.soundEnabled });
         break;
       case 'toggle-top':
         void applySettingsPatch({ alwaysOnTop: !settings.alwaysOnTop });

@@ -7,7 +7,6 @@ import {
   type KeyboardOrientation,
   type TwinTailKeyMode,
 } from '../../src/fufuEngine';
-import { fufuAudio } from '../../src/audio';
 import { resolveKeyByVk, type KeyboardLayoutId } from '../../src/keyboardLayout';
 import { FUFU_SKIN, supports3D } from '../../src/fufuSkins';
 import {
@@ -556,23 +555,13 @@ function initPlayground(): void {
     });
   });
 
-  // Bubbles & Purr toggles
+  // Key bubble toggle
   const btnBubbles = document.getElementById('btn-bubbles');
   if (btnBubbles) {
     btnBubbles.addEventListener('click', () => {
       engine.showKeyBubbles = !engine.showKeyBubbles;
       if (engine3d) engine3d.showKeyBubbles = engine.showKeyBubbles;
       btnBubbles.classList.toggle('active', engine.showKeyBubbles);
-    });
-  }
-
-  let purrEnabled = true;
-  const btnPurr = document.getElementById('btn-purr');
-  if (btnPurr) {
-    btnPurr.addEventListener('click', () => {
-      purrEnabled = !purrEnabled;
-      fufuAudio.setEnabled(purrEnabled);
-      btnPurr.classList.toggle('active', purrEnabled);
     });
   }
 

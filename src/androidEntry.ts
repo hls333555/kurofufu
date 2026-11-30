@@ -1,13 +1,11 @@
 import { KuroFufuEngine, type KeyboardOrientation } from './fufuEngine';
 import { FUFU_SKIN } from './fufuSkins';
-import { fufuAudio } from './audio';
 import type { KeyboardLayoutId } from './keyboardLayout';
 
 interface AndroidSettingsPayload {
   keyboardLayout?: KeyboardLayoutId;
   keyboardOrientation?: KeyboardOrientation;
   showKeyBubbles?: boolean;
-  soundEnabled?: boolean;
   privacyMode?: boolean;
 }
 
@@ -45,9 +43,6 @@ function applySettings(payload: AndroidSettingsPayload): void {
   if (typeof payload.showKeyBubbles === 'boolean') {
     engine.showKeyBubbles = payload.showKeyBubbles;
   }
-  if (typeof payload.soundEnabled === 'boolean') {
-    fufuAudio.setEnabled(payload.soundEnabled);
-  }
   if (typeof payload.privacyMode === 'boolean') {
     engine.setPrivacyMode(payload.privacyMode);
   }
@@ -56,7 +51,7 @@ function applySettings(payload: AndroidSettingsPayload): void {
 
 function triggerPetBurst(): void {
   // Smooth synthetic back-and-forth rub across fufu forehead so tapping the pet's head
-  // immediately triggers blissful squinting eyes + gentle Web Audio purr!
+  // triggers the head-petting animation.
   if (petAnimRaf !== null) {
     cancelAnimationFrame(petAnimRaf);
     petAnimRaf = null;

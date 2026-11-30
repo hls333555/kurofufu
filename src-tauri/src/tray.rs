@@ -19,7 +19,6 @@ struct TrayCheckHandles {
     click_through: CheckMenuItem<Wry>,
     key_bubbles: CheckMenuItem<Wry>,
     privacy_guard: CheckMenuItem<Wry>,
-    sound_toggle: CheckMenuItem<Wry>,
     always_on_top: CheckMenuItem<Wry>,
     autostart: CheckMenuItem<Wry>,
     obs_toggle: CheckMenuItem<Wry>,
@@ -64,7 +63,6 @@ fn sync_checkmarks(s: &AppSettings) {
         let _ = h.click_through.set_checked(s.click_through_locked);
         let _ = h.key_bubbles.set_checked(s.show_key_bubbles);
         let _ = h.privacy_guard.set_checked(s.privacy_password_guard);
-        let _ = h.sound_toggle.set_checked(s.sound_enabled);
         let _ = h.always_on_top.set_checked(s.always_on_top);
         let _ = h.autostart.set_checked(s.autostart);
         let _ = h.obs_toggle.set_checked(s.obs_enabled);
@@ -141,14 +139,6 @@ fn build_tray_menu(
         t(lang, "tray.privacy_guard"),
         true,
         initial.privacy_password_guard,
-        None::<&str>,
-    )?;
-    let sound_toggle = CheckMenuItem::with_id(
-        app,
-        "sound_toggle",
-        t(lang, "tray.sound_toggle"),
-        true,
-        initial.sound_enabled,
         None::<&str>,
     )?;
     let always_on_top = CheckMenuItem::with_id(
@@ -353,7 +343,6 @@ fn build_tray_menu(
             &click_through,
             &privacy_guard,
             &key_bubbles,
-            &sound_toggle,
             &always_on_top,
             &kb_menu,
             &twin_tail_menu,
@@ -381,7 +370,6 @@ fn build_tray_menu(
             &click_through,
             &privacy_guard,
             &key_bubbles,
-            &sound_toggle,
             &always_on_top,
             &kb_menu,
             &twin_tail_menu,
@@ -409,7 +397,6 @@ fn build_tray_menu(
             &click_through,
             &privacy_guard,
             &key_bubbles,
-            &sound_toggle,
             &always_on_top,
             &kb_menu,
             &twin_tail_menu,
@@ -432,7 +419,6 @@ fn build_tray_menu(
         click_through,
         key_bubbles,
         privacy_guard,
-        sound_toggle,
         always_on_top,
         autostart,
         obs_toggle,
@@ -640,15 +626,6 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     let updated = {
                         let mut s = state.settings.lock().unwrap();
                         s.privacy_password_guard = !s.privacy_password_guard;
-                        crate::config::save_settings(&s);
-                        s.clone()
-                    };
-                    let _ = app.emit("kuro-settings", updated);
-                }
-                "sound_toggle" => {
-                    let updated = {
-                        let mut s = state.settings.lock().unwrap();
-                        s.sound_enabled = !s.sound_enabled;
                         crate::config::save_settings(&s);
                         s.clone()
                     };

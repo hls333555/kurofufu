@@ -166,7 +166,6 @@ pub struct AppSettings {
     pub always_on_top: bool,
     pub click_through_locked: bool,
     pub show_key_bubbles: bool,
-    pub sound_enabled: bool,
     pub autostart: bool,
     #[serde(default = "default_fufu_breed", alias = "catBreed")]
     pub fufu_breed: String,
@@ -223,7 +222,6 @@ impl Default for AppSettings {
             always_on_top: true,
             click_through_locked: false,
             show_key_bubbles: true,
-            sound_enabled: true,
             autostart: false,
             fufu_breed: default_fufu_breed(),
             mcp_enabled: default_mcp_enabled(),
@@ -589,6 +587,7 @@ mod tests {
         let canonical = serde_json::to_value(parsed).unwrap();
         assert_eq!(canonical["fufuBreed"], "ragdoll");
         assert!(canonical.get("catBreed").is_none());
+        assert!(canonical.get("soundEnabled").is_none());
     }
 
     #[test]
