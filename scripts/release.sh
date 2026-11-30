@@ -120,9 +120,11 @@ retry() {
 }
 
 api() {
-  local path=$1
+  local path=$1 response
   shift
-  "$gh_bin" api --hostname github.com -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/$path" "$@"
+  # Do not let jq output from an HTTP error contaminate the next successful retry.
+  response=$("$gh_bin" api --hostname github.com -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/$path" "$@") || return
+  if [[ -n "$response" ]]; then printf '%s\n' "$response"; fi
 }
 
 check_tag() {
