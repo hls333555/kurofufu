@@ -30,3 +30,13 @@ test('a download handed to the browser clears the busy message', async ({ deskto
   });
   await expect(desktop.locator('#update-toast-text')).toHaveText('已在浏览器打开 v1.3.0 下载');
 });
+
+test('a downloaded Linux package is shown as ready for manual installation', async ({ desktop }) => {
+  await emit(desktop, 'kuro-update-status', {
+    stage: 'downloading', message: '正在下载…', info: null,
+  });
+  await emit(desktop, 'kuro-update-status', {
+    stage: 'downloaded', message: '安装包已保存到下载目录的 KuroFufu 文件夹', info: null,
+  });
+  await expect(desktop.locator('#update-toast-text')).toHaveText('安装包已保存到下载目录的 KuroFufu 文件夹');
+});

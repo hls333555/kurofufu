@@ -7,6 +7,13 @@ const REPO_API_LATEST: &str = "https://api.github.com/repos/hls333555/kurofufu/r
 const REPO_API_RELEASES: &str = "https://api.github.com/repos/hls333555/kurofufu/releases?per_page=1";
 const REPO_RELEASES_PAGE: &str = "https://github.com/hls333555/kurofufu/releases";
 
+#[cfg(not(windows))]
+const CURL_BIN: &str = if cfg!(target_os = "macos") {
+    "/usr/bin/curl"
+} else {
+    "curl"
+};
+
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 static LATEST_UPDATE_CACHE: OnceLock<Mutex<Option<UpdateInfo>>> = OnceLock::new();
@@ -256,7 +263,7 @@ fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
 }
 
 /// Compact pure-Rust FIPS 180-4 SHA-256 hasher (zero external crate overhead, zero PowerShell).
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 struct Sha256 {
     state: [u32; 8],
     buf: [u8; 64],
@@ -264,7 +271,7 @@ struct Sha256 {
     total_bytes: u64,
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 impl Sha256 {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -680,12 +687,7 @@ fn fetch_github_release_json(url: &str) -> Result<String, String> {
 fn fetch_json_from_url(url: &str, accept: &str, connect_secs: &str, max_secs: &str) -> Result<String, String> {
     use std::process::Command;
 
-    let curl_bin = if cfg!(target_os = "macos") {
-        "/usr/bin/curl"
-    } else {
-        "curl"
-    };
-    let output = Command::new(curl_bin)
+    let output = Command::new(CURL_BIN)
         .args([
             "-fsSL",
             "--connect-timeout",
@@ -809,16 +811,18 @@ fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, info:
     );
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 const DOWNLOAD_ATTEMPTS: usize = 5;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 enum DownloadProgress {
     Transferring { bytes: u64, kib_per_second: u64 },
     Retrying { retained_bytes: u64 },
+    #[cfg(any(target_os = "linux", all(target_os = "macos", test)))]
+    Verifying,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn emit_download_progress(app: &AppHandle, expected_size: Option<u64>, progress: DownloadProgress) {
     let message = match progress {
         DownloadProgress::Transferring { bytes, kib_per_second } => {
@@ -830,6 +834,11 @@ fn emit_download_progress(app: &AppHandle, expected_size: Option<u64>, progress:
         }
         DownloadProgress::Retrying { retained_bytes: 0 } => "连接中断，正在重试…".to_string(),
         DownloadProgress::Retrying { .. } => "下载中断，正在续传…".to_string(),
+        #[cfg(any(target_os = "linux", all(target_os = "macos", test)))]
+        DownloadProgress::Verifying => {
+            emit_progress(app, "verifying", "正在校验安装包完整性...", None);
+            return;
+        }
     };
     emit_progress(app, "download_progress", message, None);
 }
@@ -1094,8 +1103,8 @@ fn find_current_macos_app_bundle() -> Option<PathBuf> {
     None
 }
 
-#[cfg(target_os = "macos")]
-fn download_macos_archive(
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn download_with_curl(
     url: &str,
     path: &std::path::Path,
     expected_size: Option<u64>,
@@ -1106,7 +1115,9 @@ fn download_macos_archive(
     use std::time::{Duration, Instant};
 
     let file_size = || std::fs::metadata(path).map_or(0, |metadata| metadata.len());
-    let deadline = Instant::now() + Duration::from_secs(240);
+    // Large AppImages need more time than installers without relaxing stalled-transfer detection.
+    let budget_secs = (expected_size.unwrap_or(0) / (32 * 1024)).clamp(240, 3600);
+    let deadline = Instant::now() + Duration::from_secs(budget_secs);
     let mut failure = "下载超时，请重试".to_string();
 
     for attempt in 0..DOWNLOAD_ATTEMPTS {
@@ -1121,7 +1132,7 @@ fn download_macos_archive(
                 retained_bytes: start_offset,
             });
         }
-        let mut curl = Command::new("/usr/bin/curl");
+        let mut curl = Command::new(CURL_BIN);
         curl.args([
             "-fsSL",
             "--connect-timeout",
@@ -1143,6 +1154,7 @@ fn download_macos_archive(
         let mut child = curl
             .arg("--output")
             .arg(path)
+            .arg("--")
             .arg(url)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -1250,7 +1262,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
     let archive_path = temp_dir.join("KuroFufu-update.app.tar.gz");
 
     let expected_size = info.asset_size.filter(|size| *size > 0);
-    download_macos_archive(
+    download_with_curl(
         url,
         &archive_path,
         expected_size,
@@ -1363,6 +1375,123 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", all(target_os = "macos", test)))]
+fn save_linux_update_package(
+    downloads: &std::path::Path,
+    asset_name: &str,
+    url: &str,
+    expected_size: Option<u64>,
+    expected_sha256: Option<&str>,
+    mut report: impl FnMut(DownloadProgress),
+) -> Result<PathBuf, String> {
+    use std::io::{ErrorKind, Read};
+    use std::path::Path;
+
+    let name = Path::new(asset_name);
+    if name.file_name().and_then(|value| value.to_str()) != Some(asset_name)
+        || !name
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("deb") || ext.eq_ignore_ascii_case("appimage"))
+    {
+        return Err("Linux 安装包名称无效".to_string());
+    }
+
+    let folder = downloads.join("KuroFufu");
+    std::fs::create_dir_all(&folder).map_err(|err| format!("无法创建下载文件夹: {err}"))?;
+    let stem = name.file_stem().unwrap_or_default().to_string_lossy();
+    let mut number = 1;
+    let output = loop {
+        let candidate = if number == 1 {
+            folder.join(stem.as_ref())
+        } else {
+            folder.join(format!("{stem} ({number})"))
+        };
+        match std::fs::create_dir(&candidate) {
+            Ok(()) => break candidate,
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => number += 1,
+            Err(err) => return Err(format!("无法创建下载文件夹: {err}")),
+        }
+    };
+
+    let part = output.join("package.part");
+    let package = output.join(name);
+    let save = (|| {
+        download_with_curl(url, &part, expected_size, expected_sha256.is_some(), &mut report)?;
+        if let Some(expected) = expected_sha256 {
+            report(DownloadProgress::Verifying);
+            let mut file = std::fs::File::open(&part).map_err(|err| format!("校验失败: {err}"))?;
+            let mut hasher = Sha256::new();
+            let mut buffer = [0; 32 * 1024];
+            loop {
+                let count = file.read(&mut buffer).map_err(|err| format!("校验失败: {err}"))?;
+                if count == 0 {
+                    break;
+                }
+                hasher.update(&buffer[..count]);
+            }
+            if !hasher.finish_hex().eq_ignore_ascii_case(expected) {
+                return Err("安装包 SHA-256 校验未通过".to_string());
+            }
+        }
+        std::fs::rename(&part, &package).map_err(|err| format!("无法保存安装包: {err}"))
+    })();
+    if let Err(err) = save {
+        let _ = std::fs::remove_file(&part);
+        let _ = std::fs::remove_dir(&output);
+        return Err(err);
+    }
+    Ok(package)
+}
+
+#[cfg(target_os = "linux")]
+fn download_linux_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String> {
+    use tauri::Manager;
+
+    let (Some(url), Some(asset_name)) = (info.download_url.as_deref(), info.asset_name.as_deref())
+    else {
+        open_update_download_in_browser(app, info);
+        return Ok(());
+    };
+    static DOWNLOAD_LOCK: Mutex<()> = Mutex::new(());
+    let _download = DOWNLOAD_LOCK
+        .try_lock()
+        .map_err(|_| "已有 Linux 更新正在下载".to_string())?;
+
+    let paths = app.path();
+    let downloads = paths
+        .download_dir()
+        .or_else(|_| paths.home_dir().map(|home| home.join("Downloads")))
+        .map_err(|err| format!("找不到下载文件夹: {err}"))?;
+    emit_progress(
+        app,
+        "downloading",
+        format!("正在连接 GitHub 下载 v{}…", info.latest_version),
+        Some(info.clone()),
+    );
+    let expected_size = info.asset_size.filter(|size| *size > 0);
+    let package = save_linux_update_package(
+        &downloads,
+        asset_name,
+        url,
+        expected_size,
+        info.asset_sha256.as_deref(),
+        |progress| emit_download_progress(app, expected_size, progress),
+    )?;
+    if let Some(folder) = package.parent().map(std::path::Path::to_path_buf) {
+        std::thread::spawn(move || {
+            let _ = std::process::Command::new("xdg-open").arg(folder).status();
+        });
+    }
+    emit_progress(
+        app,
+        "downloaded",
+        "安装包已保存到下载目录的 KuroFufu 文件夹",
+        Some(info.clone()),
+    );
+    Ok(())
+}
+
 pub fn perform_update_install(app: &AppHandle, info: UpdateInfo) -> Result<(), String> {
     if !info.has_update {
         emit_progress(
@@ -1384,7 +1513,12 @@ pub fn perform_update_install(app: &AppHandle, info: UpdateInfo) -> Result<(), S
         return install_macos_update(app, &info);
     }
 
-    #[cfg(all(not(windows), not(target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        return download_linux_update(app, &info);
+    }
+
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         open_update_download_in_browser(app, &info);
         Ok(())
@@ -1426,7 +1560,7 @@ mod tests {
         assert!(!matches_remaining_range("bytes */100", 42, Some(100)));
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn desktop_download_recovers_from_a_truncated_response() {
         use std::io::{BufRead, BufReader, Write};
@@ -1481,8 +1615,8 @@ mod tests {
                 }
             };
             let size = Some(payload.len() as u64);
-            #[cfg(target_os = "macos")]
-            download_macos_archive(&url, &target, size, true, report).unwrap();
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            download_with_curl(&url, &target, size, true, report).unwrap();
             #[cfg(windows)]
             {
                 let mut digest = Sha256::new();
@@ -1496,6 +1630,42 @@ mod tests {
             let expected_retries = if supports_range { vec![split as u64] } else { vec![split as u64, 0] };
             assert_eq!(retries, expected_retries);
         }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn linux_package_is_published_only_after_verification_without_replacing_existing_files() {
+        let root = std::env::temp_dir().join(format!("kurofufu-linux-package-test-{}", std::process::id()));
+        let source = root.join("source");
+        let downloads = root.join("downloads");
+        let name = "KuroFufu-v1.3.1-linux-amd64.deb";
+        let existing = downloads.join("KuroFufu/KuroFufu-v1.3.1-linux-amd64").join(name);
+        std::fs::create_dir_all(existing.parent().unwrap()).unwrap();
+        std::fs::write(&existing, b"existing package").unwrap();
+
+        let contents = b"official package bytes";
+        std::fs::write(&source, contents).unwrap();
+        let url = format!("file://{}", source.display());
+        let mut hasher = Sha256::new();
+        hasher.update(contents);
+        let digest = hasher.finish_hex();
+        let size = Some(contents.len() as u64);
+
+        let rejected = save_linux_update_package(&downloads, name, &url, size, Some(&"0".repeat(64)), |_| {});
+        assert_eq!(rejected.unwrap_err(), "安装包 SHA-256 校验未通过");
+        assert_eq!(std::fs::read_dir(downloads.join("KuroFufu")).unwrap().count(), 1);
+        assert!(save_linux_update_package(&downloads, "../invalid.deb", &url, size, Some(&digest), |_| {}).is_err());
+
+        let mut verifying = false;
+        let package = save_linux_update_package(&downloads, name, &url, size, Some(&digest), |progress| {
+            verifying |= matches!(progress, DownloadProgress::Verifying);
+        }).unwrap();
+        assert!(verifying);
+        assert_ne!(package, existing);
+        assert_eq!(std::fs::read(&package).unwrap(), contents);
+        assert_eq!(std::fs::read(&existing).unwrap(), b"existing package");
+        assert!(!package.parent().unwrap().join("package.part").exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

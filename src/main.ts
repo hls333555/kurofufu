@@ -772,6 +772,7 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       showUpdateToast(t('toast.no_release'), { showOpen: true, autoHideMs: 5200, kind: 'transient' });
       break;
     case 'browser_download':
+    case 'downloaded':
       updateBusy = false;
       setUpdateHint(`⬆ v${latestUpdateInfo?.latestVersion ?? appVersion}`, 'ready');
       showUpdateToast(ev.message, { autoHideMs: 5200, kind: 'transient' });
