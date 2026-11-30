@@ -43,5 +43,13 @@ jobs:
       - name: Type-check and build the desktop frontend
         run: npm run build
 
+      - name: Install the headless browser for frontend tests
+        if: runner.os == 'Linux'
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Test desktop interactions with simulated input
+        if: runner.os == 'Linux'
+        run: npm run test:frontend
+
       - name: Run Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml

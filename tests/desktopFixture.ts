@@ -1,0 +1,128 @@
+import { expect, test as base, type Page } from '@playwright/test';
+import type { FufuHeadHitRegion } from '../src/fufuHeadHit';
+import type {} from './observePose';
+
+export const selectedApp = '/Applications/Example.app';
+
+type Invocation = { command: string; args: Record<string, unknown> };
+type Payload = Record<string, unknown> | boolean;
+
+declare global {
+  interface Window {
+    desktopTest: {
+      calls: Invocation[];
+      mask: FufuHeadHitRegion['mask'] | null;
+      transform: FufuHeadHitRegion['transform'] | null;
+      emit(event: string, payload: Payload): void;
+      patchSettings(patch: Record<string, unknown>): void;
+      provideAppIcon(): void;
+    };
+  }
+}
+
+export const test = base.extend<{ desktop: Page }>({
+  desktop: async ({ page, baseURL }, use) => {
+    const origin = new URL(baseURL!).origin;
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname !== '/src/main.ts') return route.continue();
+      const response = await route.fetch();
+      await route.fulfill({ response, body: `import '/tests/observePose.ts';\n${await response.text()}` });
+    });
+
+    await page.addInitScript((app) => {
+      Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
+      const callbacks: ((event: { id: number; event: string; payload: Payload }) => void)[] = [];
+      const listeners = new Map<string, number[]>();
+      const settings = {
+        scale: 1, alwaysOnTop: true, clickThroughLocked: false, showKeyBubbles: true,
+        autostart: false, fufuBreed: 'miku-fufu', mcpEnabled: false, mcpPort: 27420,
+        keyboardLayout: '65', keyboardOrientation: 'fufu', privacyPasswordGuard: true,
+        twinTailKeyMode: 'smart', twinTailKeyIds: [], obsEnabled: false, obsPort: 27421,
+        obsHidePet: false, renderMode: '2d', collarColor: 'none', headphoneMode: 'off',
+        fpsCap: 0, language: 'zh-CN', quickLaunchApp: app,
+      };
+      let finishIcon!: (png: string) => void;
+      const icon = new Promise<string>((resolve) => { finishIcon = resolve; });
+      window.desktopTest = {
+        calls: [], mask: null, transform: null,
+        emit(event, payload) {
+          for (const id of listeners.get(event) ?? []) callbacks[id]({ id, event, payload });
+        },
+        patchSettings(patch) {
+          Object.assign(settings, patch);
+          this.emit('kuro-settings', { ...settings });
+        },
+        provideAppIcon() {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 16;
+          const ctx = canvas.getContext('2d')!;
+          ctx.fillStyle = '#55c9c5';
+          ctx.fillRect(0, 0, 16, 16);
+          finishIcon(canvas.toDataURL('image/png').split(',')[1]);
+        },
+      };
+      Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        transformCallback(callback: (typeof callbacks)[number]) { return callbacks.push(callback) - 1; },
+        async invoke(command: string, args: Record<string, unknown> = {}) {
+          switch (command) {
+            case 'plugin:event|listen': {
+              const event = args.event as string;
+              const id = args.handler as number;
+              listeners.set(event, [...(listeners.get(event) ?? []), id]);
+              return id;
+            }
+            case 'get_settings': return { ...settings };
+            case 'get_system_locale': return 'zh-CN';
+            case 'get_app_version': return '1.1.0';
+            case 'get_quick_launch_icon': return icon;
+            case 'set_head_hit_region':
+              window.desktopTest.transform = args.transform as FufuHeadHitRegion['transform'] | null;
+              if (args.mask) window.desktopTest.mask = args.mask as FufuHeadHitRegion['mask'];
+              return null;
+            case 'start_pet_drag':
+            case 'launch_app':
+              window.desktopTest.calls.push({ command, args });
+              return true;
+            default: return null;
+          }
+        },
+      } });
+    }, selectedApp);
+
+    await page.clock.install();
+    await page.goto('/');
+    await expect.poll(() => page.evaluate(() => Boolean(window.desktopTest.mask && window.lastDesktopPose)))
+      .toBe(true);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await use(page);
+  },
+});
+
+export function emit(page: Page, event: string, payload: Payload) {
+  return page.evaluate(({ event, payload }) => window.desktopTest.emit(event, payload), { event, payload });
+}
+
+export function pose(page: Page) {
+  return page.evaluate(() => window.lastDesktopPose!);
+}
+
+export function calls(page: Page, command: string) {
+  return page.evaluate((command) => window.desktopTest.calls.filter((call) => call.command === command), command);
+}
+
+export function headPoint(page: Page, sourceX: number, sourceY: number, opaque: boolean) {
+  return page.evaluate(({ sourceX, sourceY, opaque }) => {
+    const { mask, transform } = window.desktopTest;
+    if (!mask || !transform) throw new Error('Fufu head has not rendered');
+    const pixel = sourceY * mask.width + sourceX;
+    const hasAlpha = Boolean(mask.bits[pixel >> 3] & (1 << (pixel & 7)));
+    if (hasAlpha !== opaque) throw new Error(`Unexpected transparency at ${sourceX}, ${sourceY}`);
+    const u = (sourceX + 0.5) / mask.width;
+    const v = (sourceY + 0.5) / mask.height;
+    const [a, b, c, d, e, f] = transform;
+    return { x: (a * u + c * v + e) * innerWidth, y: (b * u + d * v + f) * innerHeight };
+  }, { sourceX, sourceY, opaque });
+}
