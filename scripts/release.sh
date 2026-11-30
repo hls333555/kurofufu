@@ -5,7 +5,8 @@ usage() {
   printf '%s\n' 'Usage: scripts/release.sh vMAJOR.MINOR.PATCH [--run-id RUN_ID]' \
     'Starts the GitHub build, signs the macOS build locally, and publishes the completed draft.' \
     'Requires macOS and an authenticated GitHub CLI.' \
-    'Set GH_BIN for a custom gh executable or KUROFUFU_SIGNING_DIR for a custom key directory.'
+    'Set GH_BIN for a custom gh executable or KUROFUFU_SIGNING_DIR for a custom key directory.' \
+    'Set KUROFUFU_MACOS_RUNNER=macos-15-intel to use the alternate GitHub runner.'
 }
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -52,6 +53,8 @@ check_tag() {
 }
 
 if [[ -z "$run_id" ]]; then
+  macos_runner=${KUROFUFU_MACOS_RUNNER:-macos-latest}
+  [[ "$macos_runner" == macos-latest || "$macos_runner" == macos-15-intel ]] || die 'unsupported macOS runner'
   existing=$(api 'releases?per_page=100' --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id")
   [[ -z "$existing" ]] || die "$tag already has a Release. For an unfinished draft, use --run-id with its build run."
   check_tag
@@ -60,7 +63,7 @@ if [[ -z "$run_id" ]]; then
   [[ "$pushed_commit" == "$commit" ]] || die "push commit $commit to $repo before starting the release"
   run_id=$(api actions/workflows/release.yml/dispatches -X POST -f "ref=$ref" \
     -f "inputs[release_tag]=$tag" -F 'inputs[prepare_release]=true' \
-    -f "inputs[expected_commit]=$commit" --jq .workflow_run_id)
+    -f "inputs[expected_commit]=$commit" -f "inputs[macos_runner]=$macos_runner" --jq .workflow_run_id)
 fi
 [[ "$run_id" =~ ^[0-9]+$ ]] || die 'GitHub did not return a build run ID'
 printf 'Build run %s. To resume, run: scripts/release.sh %s --run-id %s\n' "$run_id" "$tag" "$run_id"

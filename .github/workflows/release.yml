@@ -23,6 +23,13 @@ on:
         description: 'Full commit SHA to use when preparing a release'
         type: string
         default: ''
+      macos_runner:
+        description: 'GitHub macOS build host (both options produce Apple Silicon packages)'
+        type: choice
+        options:
+          - macos-latest
+          - macos-15-intel
+        default: macos-latest
 
 permissions:
   contents: read
@@ -81,7 +88,7 @@ jobs:
 
   build-macos:
     if: ${{ !inputs.linux_only }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-latest' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
