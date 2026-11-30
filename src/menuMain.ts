@@ -1,6 +1,7 @@
 import { FUFU_ID } from './fufuMotion';
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
+import { mcp as mcpAvailable } from './features.json';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TWIN_TAIL_KEY_IDS, type KeyboardOrientation, type TwinTailKeyMode } from './fufuEngine';
 import { FUFU_SKIN, type FufuSkinConfig } from './fufuSkins';
@@ -72,7 +73,7 @@ let settings: AppSettings = {
   showKeyBubbles: true,
   autostart: false,
   fufuBreed: FUFU_ID,
-  mcpEnabled: true,
+  mcpEnabled: mcpAvailable,
   mcpPort: 27420,
   keyboardLayout: '65',
   keyboardOrientation: 'fufu',

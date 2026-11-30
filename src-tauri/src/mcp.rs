@@ -7,10 +7,20 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 const SERVER_NAME: &str = "kurofufu";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub(crate) fn is_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        serde_json::from_str::<Value>(include_str!("../../src/features.json"))
+            .ok()
+            .and_then(|features| features["mcp"].as_bool())
+            .unwrap_or(false)
+    })
+}
 
 fn tool_definitions() -> Value {
     json!([
@@ -329,7 +339,10 @@ pub fn handle_jsonrpc(req: &Value, on_change: &dyn Fn()) -> Option<Value> {
 }
 
 /// Transport 1: Zero-dependency native Stdio MCP server (`KuroFufu --mcp`)
-pub fn run_stdio_mcp() {
+pub fn run_stdio_mcp() -> bool {
+    if !is_available() {
+        return false;
+    }
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
@@ -362,13 +375,18 @@ pub fn run_stdio_mcp() {
             let _ = out.flush();
         }
     }
+    true
 }
 
 /// Transport 2: Lightweight loopback-only Streamable HTTP MCP endpoint (`http://127.0.0.1:<port>/mcp`)
-pub fn start_http_mcp_server<F>(port: u16, enabled: Arc<AtomicBool>, on_change: F)
+/// Returns whether the listener worker was started.
+pub fn start_http_mcp_server<F>(port: u16, enabled: Arc<AtomicBool>, on_change: F) -> bool
 where
     F: Fn() + Send + Sync + 'static,
 {
+    if !is_available() {
+        return false;
+    }
     let on_change = Arc::new(on_change);
     std::thread::spawn(move || {
         let addr = format!("127.0.0.1:{}", port);
@@ -386,6 +404,7 @@ where
             });
         }
     });
+    true
 }
 
 fn write_http_response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) {
@@ -518,4 +537,17 @@ fn handle_http_conn(mut stream: TcpStream, enabled: &AtomicBool, on_change: &dyn
         "application/json; charset=utf-8",
         r#"{"error":"Not found. Use POST /mcp or GET /health"}"#,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_available, start_http_mcp_server, Arc, AtomicBool};
+
+    #[test]
+    fn disabled_build_does_not_start_listener_with_enabled_preference() {
+        if !is_available() {
+            let saved_preference = Arc::new(AtomicBool::new(true));
+            assert!(!start_http_mcp_server(0, saved_preference, || {}));
+        }
+    }
 }

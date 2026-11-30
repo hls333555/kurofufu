@@ -1,4 +1,5 @@
 import { FUFU_ID } from './fufuMotion';
+import { mcp as mcpAvailable } from './features.json';
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -143,7 +144,7 @@ let settings: AppSettings = {
   showKeyBubbles: true,
   autostart: false,
   fufuBreed: FUFU_ID,
-  mcpEnabled: true,
+  mcpEnabled: mcpAvailable,
   mcpPort: 27420,
   keyboardLayout: '65',
   keyboardOrientation: 'fufu',

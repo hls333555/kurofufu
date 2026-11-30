@@ -8,7 +8,7 @@ fn default_fufu_breed() -> String {
 }
 
 fn default_mcp_enabled() -> bool {
-    true
+    crate::mcp::is_available()
 }
 
 fn default_privacy_password_guard() -> bool {
@@ -204,6 +204,10 @@ pub struct AppSettings {
 }
 
 impl AppSettings {
+    pub(crate) fn mcp_is_enabled(&self) -> bool {
+        self.mcp_enabled && crate::mcp::is_available()
+    }
+
     pub(crate) fn lock_appearance(&mut self) {
         // TODO: Restore appearance selection when the Fufu 3D renderer is ready.
         self.fufu_breed = default_fufu_breed();
@@ -575,12 +579,15 @@ mod tests {
             "clickThroughLocked": false,
             "showKeyBubbles": true,
             "soundEnabled": true,
+            "mcpEnabled": true,
             "autostart": false,
             "catBreed": "ragdoll",
             "keyboardOrientation": "cat"
         }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
         assert!(parsed.quick_launch_app.is_none());
+        assert!(parsed.mcp_enabled);
+        assert_eq!(parsed.mcp_is_enabled(), crate::mcp::is_available());
         assert_eq!(parsed.twin_tail_key_mode, "smart");
         assert_eq!(parsed.twin_tail_key_ids, default_twin_tail_key_ids());
         assert_eq!(parsed.fufu_breed, "ragdoll");

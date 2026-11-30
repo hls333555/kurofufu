@@ -211,10 +211,18 @@ jobs:
           ldd "$BIN"
           echo "=== Max GLIBC symbols required ==="
           objdump -T "$BIN" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 10
-          echo "=== MCP stdio live smoke test ==="
-          RESP=$(printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}\n' | "$BIN" --mcp)
-          echo "$RESP"
-          echo "$RESP" | grep -q '"name":"kurofufu"'
+          if [[ "$(node -p 'require("./src/features.json").mcp')" == true ]]; then
+            echo "=== MCP stdio live smoke test ==="
+            RESP=$(printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}\n' | "$BIN" --mcp)
+            echo "$RESP"
+            echo "$RESP" | grep -q '"name":"kurofufu"'
+          else
+            echo "=== Verify MCP is disabled ==="
+            status=0
+            RESP=$("$BIN" --mcp </dev/null 2>&1) || status=$?
+            test "$status" -eq 1
+            test "$RESP" = 'MCP is disabled in this build.'
+          fi
           echo "=== DEB metadata ==="
           DEB=$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)
           dpkg-deb -I "$DEB"

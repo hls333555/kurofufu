@@ -1,4 +1,5 @@
 import type { TwinTailKeyMode } from '../../src/fufuEngine';
+import { mcp as mcpAvailable } from '../../src/features.json';
 
 export type Locale = 'zh' | 'en' | 'ja';
 
@@ -57,7 +58,7 @@ export interface KuroFufuI18nBundle {
   prompts: Record<string, string>;
   skins: Record<string, string>;
   twinTailModeShort: Record<TwinTailKeyMode, string>;
-  mcpSnippets: Record<'win' | 'mac' | 'http', { raw: string; html: string }>;
+  mcpSnippets?: Record<'win' | 'mac' | 'http', { raw: string; html: string }>;
   fmt: {
     latestVersion: (tag: string) => string;
     heroDownloadWin: (size: string) => string;
@@ -84,7 +85,9 @@ export interface KuroFufuI18nBundle {
 export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
   zh: {
     htmlLang: 'zh-CN',
-    docTitle: 'KuroFufu · 免费开源初音未来 Fufu 桌宠（Win/Mac/Linux/Android · OBS · AI 定制皮肤）— 谦一',
+    docTitle: mcpAvailable
+      ? 'KuroFufu · 免费开源初音未来 Fufu 桌宠（Win/Mac/Linux/Android · OBS · AI 定制皮肤）— 谦一'
+      : 'KuroFufu · 免费开源初音未来 Fufu 桌宠（Win/Mac/Linux/Android · OBS）— 谦一',
     metaDesc:
       'KuroFufu 是一款免费开源、轻量透明置顶的桌面打字宠物（Desktop Typing Fufu / Bongo Cat 开源替代），支持 Windows 11/10/7、macOS、Linux 与 Android。内置初音未来 Fufu 2D，支持自定义双马尾拍键、OBS 原生透明直播源、输密码自动闭眼防偷窥。',
     text: {
@@ -102,12 +105,12 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'feat.mouseImgAlt': 'Fufu 握鼠标时的左键与右键高亮',
       'nav.download': '立即下载',
       'nav.features': '核心特性',
-      'nav.mcp': 'AI 定制皮肤',
+      ...(mcpAvailable ? { 'nav.mcp': 'AI 定制皮肤' } : {}),
       'hero.eyebrow': 'Windows · macOS · Linux · Open Source',
       'hero.allPlatforms': '全部平台与版本',
       'hero.ghSource': 'GitHub 源码 ›',
       'hero.spec1Lbl': '原生桌面应用',
-      'hero.spec2Val': '7 款 + MCP',
+      ...(mcpAvailable ? { 'hero.spec2Val': '7 款 + MCP' } : {}),
       'hero.spec2Lbl': '初音未来 Fufu 2D',
       'hero.spec3Val': 'Win / Mac / Linux',
       'hero.spec3Lbl': 'Windows · macOS · Linux',
@@ -178,13 +181,15 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'bento.3Body': '系统级自动识别 Windows / macOS 密码输入框：底层钩子拦截不外传按键，Fufu 自动捂眼并遮蔽键帽与气泡。',
       'bento.4Title': '帧率设置与待机',
       'bento.4Body': '操作时可选 60 或 30 FPS，普通待机目标为 30 FPS。',
-      'mcp.p1Text': '💬 “帮我用 KuroFufu MCP 捏一只英短蓝猫并保存皮肤”',
-      'mcp.p2Text': '📸 “按这张我家猫的照片，给我定制一只专属桌宠！”',
-      'mcp.p3Text': '⚙️ “把桌宠缩放到 85%，切到 108 键面向观众”',
-      'mcp.copyShort': '复制',
-      'mcp.tabHttp': '本机 HTTP',
-      'mcp.footerMeta': '支持 7 个内置工具 · 0.4s 热重载',
-      'mcp.copyCfg': '复制配置',
+      ...(mcpAvailable ? {
+        'mcp.p1Text': '💬 “帮我用 KuroFufu MCP 捏一只英短蓝猫并保存皮肤”',
+        'mcp.p2Text': '📸 “按这张我家猫的照片，给我定制一只专属桌宠！”',
+        'mcp.p3Text': '⚙️ “把桌宠缩放到 85%，切到 108 键面向观众”',
+        'mcp.copyShort': '复制',
+        'mcp.tabHttp': '本机 HTTP',
+        'mcp.footerMeta': '支持 7 个内置工具 · 0.4s 热重载',
+        'mcp.copyCfg': '复制配置',
+      } : {}),
       'growth.eyebrow': 'Live Growth · Real-Time Telemetry',
       'growth.title': '实时增长曲线',
       'growth.sub': '实时追踪全渠道累计下载量与 GitHub Stars 增长轨迹，移动鼠标查看各时段精确数据。',
@@ -217,9 +222,11 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
         '原生支持 X11 全局键鼠监听（免 root）与 Wayland <code>evdev</code> 降级、透明无边框置顶、鼠标穿透（按住 <code>Alt</code> 临时拖动）及开机自启。需要 <strong><code>glibc &gt;= 2.34</code></strong>（基于 Ubuntu 22.04+ / Debian 12+ / 银河麒麟 V11+，暂不支持基于 Ubuntu 20.04 / <code>glibc 2.31</code> 的银河麒麟 V10 SP1）。优先推荐下载轻量 <strong>.deb 安装包</strong>（需 <code>libwebkit2gtk-4.1-0</code>，双击或 <code>sudo apt install ./KuroFufu-*.deb</code>）；无管理员权限可直接运行 <strong>.AppImage 绿色版</strong>（<code>chmod +x</code> 后双击）。',
       'dl.tipGameBody':
         '<strong>① 单机与常规游戏</strong>：在 Win10/11 全屏优化（FSO）或「无边框窗口化」下内置持续 Z 序置顶守卫且绝不抢焦点；建议开启「锁定鼠标穿透」（按住 <code>Alt</code> 键随时临时拖动或右键解锁）。若游戏以管理员权限运行导致无法捕获键鼠，右键系统托盘点<strong>「以管理员身份重启（捕获游戏键鼠）」</strong>即可。<br /><strong>② OBS 直播 / 录屏（原生免抠像）</strong>：右键 Fufu或系统托盘点<strong>「复制 OBS 透明源地址」</strong>（自动开启本机 <code>http://127.0.0.1:27421/obs</code>，默认关闭零开销），在 OBS 添加「浏览器」来源即可直接获得原生 Alpha 透明通道（无需绿幕抠像，支持「仅 OBS 显示」隐藏桌宠，密码防偷窥同步生效）。<br /><strong>③ 强内核反作弊网游</strong>（无畏契约、三角洲行动等）：建议游玩前右键系统托盘点一下<strong>「暂停监听并隐藏（游戏反作弊护航）」</strong>，彻底卸载钩子保护账号安全。',
-      'mcp.headline': '发张自家猫的照片<br />让 AI 0.4 秒捏进你的桌面',
-      'mcp.body':
-        'KuroFufu 原生内置 <strong>Stdio</strong> 与 <strong>本机 Streamable HTTP（<code>127.0.0.1:27420</code>）</strong> 双模式 MCP 服务端，无需安装 Node.js 或 Python。右键 Fufu点「复制 MCP 配置」粘贴进 <strong>Claude Desktop / Cursor / Antigravity / Windsurf</strong>，即可用自然语言捏出任何毛色、虎斑、三花、胎记斑块与主题高亮，保存皮肤配置供以后使用。',
+      ...(mcpAvailable ? {
+        'mcp.headline': '发张自家猫的照片<br />让 AI 0.4 秒捏进你的桌面',
+        'mcp.body':
+          'KuroFufu 原生内置 <strong>Stdio</strong> 与 <strong>本机 Streamable HTTP（<code>127.0.0.1:27420</code>）</strong> 双模式 MCP 服务端，无需安装 Node.js 或 Python。右键 Fufu点「复制 MCP 配置」粘贴进 <strong>Claude Desktop / Cursor / Antigravity / Windsurf</strong>，即可用自然语言捏出任何毛色、虎斑、三花、胎记斑块与主题高亮，保存皮肤配置供以后使用。',
+      } : {}),
       'footer.credit': 'KuroFufu · 改编自 <a href="https://github.com/qianyiai/kurocat">KuroCat</a> · <a href="https://github.com/hls333555/kurofufu/blob/main/THIRD-PARTY-NOTICES.md">第三方声明</a>',
     },
     placeholders: {
@@ -263,11 +270,11 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     },
     downloads: {
     },
-    prompts: {
+    prompts: mcpAvailable ? {
       'mcp.p1': '帮我用 KuroFufu MCP 新增一只英短蓝猫，琥珀色大眼睛、浅灰蓝键盘高亮，并保存皮肤',
       'mcp.p2': '看这张我家猫的照片，用 KuroFufu MCP 按它的花色、耳尖和斑块位置给我定制一只专属桌宠！',
       'mcp.p3': '把 KuroFufu 缩放到 85%，切换为 108 键全尺寸键盘和面向观众视角',
-    },
+    } : {},
     skins: {
       black: '小黑猫',
       ragdoll: '布偶猫',
@@ -284,7 +291,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       edge: '双马尾：边缘',
       off: '双马尾：仅摆动',
     },
-    mcpSnippets: {
+    mcpSnippets: mcpAvailable ? {
       win: {
         raw: `{\n  "mcpServers": {\n    "kurofufu": {\n      "command": "C:\\\\Users\\\\<你的用户名>\\\\AppData\\\\Local\\\\KuroFufu\\\\KuroFufu.exe",\n      "args": ["--mcp"]\n    }\n  }\n}`,
         html: `<span class="c-dim">// Windows Stdio 模式（Claude / Cursor / Antigravity 通用）</span>\n{\n  <span class="c-key">"mcpServers"</span>: {\n    <span class="c-key">"kurofufu"</span>: {\n      <span class="c-key">"command"</span>: <span class="c-str">"C:\\\\Users\\\\&lt;你的用户名&gt;\\\\AppData\\\\Local\\\\KuroFufu\\\\KuroFufu.exe"</span>,\n      <span class="c-key">"args"</span>: [<span class="c-str">"--mcp"</span>]\n    }\n  }\n}`,
@@ -297,7 +304,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
         raw: `{\n  "mcpServers": {\n    "kurofufu": {\n      "url": "http://127.0.0.1:27420/mcp"\n    }\n  }\n}`,
         html: `<span class="c-dim">// 本机 Streamable HTTP 模式（桌宠运行时直接连接）</span>\n{\n  <span class="c-key">"mcpServers"</span>: {\n    <span class="c-key">"kurofufu"</span>: {\n      <span class="c-key">"url"</span>: <span class="c-str">"http://127.0.0.1:27420/mcp"</span>\n    }\n  }\n}`,
       },
-    },
+    } : undefined,
     fmt: {
       latestVersion: (tag) => `最新版本 ${tag}`,
       heroDownloadWin: (size) => `免费下载 Windows 版（${size}）`,
@@ -329,7 +336,8 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     htmlLang: 'en',
     docTitle: 'KuroFufu — Free Open-Source Desktop Typing Fufu Pet (Bongo Cat Alternative for Win/Mac/Linux/OBS)',
     metaDesc:
-      'KuroFufu is a free open-source, lightweight transparent always-on-top desktop typing & mouse fufu companion (Bongo Cat alternative) for Windows, macOS, Linux & Android: Hatsune Miku fufu in 2D, password privacy guard, customizable twin ponytail keys, native OBS transparent source, 65%/108-key layouts & built-in MCP AI skin studio.',
+      'KuroFufu is a free open-source, lightweight transparent always-on-top desktop typing & mouse fufu companion (Bongo Cat alternative) for Windows, macOS, Linux & Android: Hatsune Miku fufu in 2D, password privacy guard, customizable twin ponytail keys, native OBS transparent source, 65%/108-key layouts' +
+      (mcpAvailable ? ' & built-in MCP AI skin studio.' : '.'),
     text: {
       'nav.back': '← Qianyi',
       'nav.playground': 'Playground',
@@ -345,13 +353,13 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'feat.mouseImgAlt': 'Fufu holding the mouse with left and right button highlights',
       'nav.download': 'Download',
       'nav.features': 'Features',
-      'nav.mcp': 'AI MCP',
+      ...(mcpAvailable ? { 'nav.mcp': 'AI MCP' } : {}),
       'hero.eyebrow': 'Windows · macOS · Linux · Open Source',
       'hero.allPlatforms': 'All Platforms',
       'hero.ghSource': 'GitHub Source ›',
       'hero.spec1Lbl': 'Native desktop app',
-      'hero.spec2Val': '7 Skins + MCP',
-      'hero.spec2Lbl': 'Fufus & Whale-Girl · AI Studio',
+      ...(mcpAvailable ? { 'hero.spec2Val': '7 Skins + MCP' } : {}),
+      'hero.spec2Lbl': mcpAvailable ? 'Fufus & Whale-Girl · AI Studio' : 'Hatsune Miku Fufu 2D',
       'hero.spec3Val': 'Win / Mac / Linux',
       'hero.spec3Lbl': 'Windows · macOS · Linux',
       'pg.title': 'Live Web Engine · Type or Pet the Fufu',
@@ -421,13 +429,15 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'bento.3Body': 'Detects Windows & macOS password fields at the OS level—intercepting keystrokes in Rust while fufus close their eyes and BigFish covers hers.',
       'bento.4Title': 'Frame rate and idle mode',
       'bento.4Body': 'Choose a 60 or 30 FPS cap during activity. Idle animation targets 30 FPS.',
-      'mcp.p1Text': '💬 "Create a British Shorthair blue fufu via KuroFufu MCP and switch to it"',
-      'mcp.p2Text': '📸 "Look at this photo of my fufu and design a matching KuroFufu skin!"',
-      'mcp.p3Text': '⚙️ "Scale KuroFufu to 85% and switch to 108-key viewer perspective"',
-      'mcp.copyShort': 'Copy',
-      'mcp.tabHttp': 'Local HTTP',
-      'mcp.footerMeta': '7 Built-in Tools · 0.4s Live Hot-Reload',
-      'mcp.copyCfg': 'Copy Config',
+      ...(mcpAvailable ? {
+        'mcp.p1Text': '💬 "Create a British Shorthair blue fufu via KuroFufu MCP and switch to it"',
+        'mcp.p2Text': '📸 "Look at this photo of my fufu and design a matching KuroFufu skin!"',
+        'mcp.p3Text': '⚙️ "Scale KuroFufu to 85% and switch to 108-key viewer perspective"',
+        'mcp.copyShort': 'Copy',
+        'mcp.tabHttp': 'Local HTTP',
+        'mcp.footerMeta': '7 Built-in Tools · 0.4s Live Hot-Reload',
+        'mcp.copyCfg': 'Copy Config',
+      } : {}),
       'growth.eyebrow': 'Live Growth · Real-Time Telemetry',
       'growth.title': 'Live Growth Curve',
       'growth.sub': 'Real-time trajectory of cumulative downloads across all mirrors and GitHub Stars—hover to inspect any timestamp.',
@@ -460,9 +470,11 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
         'Native rootless X11 <code>XRecord</code> global hooks with Wayland <code>evdev</code> fallback, borderless transparency, click-through (hold <code>Alt</code> to drag) & autostart. Requires <strong><code>glibc &gt;= 2.34</code></strong> (Ubuntu 22.04+ / Debian 12+ / KylinOS V11+; not compatible with Ubuntu 20.04 / <code>glibc 2.31</code>). Use lightweight <strong>.deb</strong> (requires <code>libwebkit2gtk-4.1-0</code>) or portable <strong>.AppImage</strong>.',
       'dl.tipGameBody':
         '<strong>① Fullscreen &amp; Borderless Games</strong>: Built-in non-focus-stealing topmost guard for FSO &amp; borderless windows; enable Click-Through Lock (hold <code>Alt</code> anytime to move). For admin games, use tray → <strong>Restart as Administrator</strong>.<br /><strong>② OBS Streaming (Zero Chroma-Key)</strong>: Right-click pet or tray → <strong>Copy OBS Transparent Source URL</strong> (starts local <code>http://127.0.0.1:27421/obs</code>, off by default with zero overhead) and add as an OBS Browser Source for native Alpha transparency + OBS-Only mode + synced password guard.<br /><strong>③ Kernel Anti-Cheat Games</strong> (Valorant, etc.): Use tray → <strong>Pause Hook &amp; Hide (Anti-Cheat Safe Mode)</strong> before launching to fully unload global hooks.',
-      'mcp.headline': 'Share a Photo of Your Fufu<br />AI Sculpts It in 0.4 Seconds',
-      'mcp.body':
-        'KuroFufu ships with both <strong>Stdio</strong> and <strong>Local Streamable HTTP (<code>127.0.0.1:27420</code>)</strong> MCP servers inside the single binary—no Node.js or Python needed. Click "Copy MCP Config" and paste into <strong>Claude Desktop / Cursor / Antigravity / Windsurf</strong> to design any coat, tabby stripes, calico patches, or eye colors with instant hot-reload.',
+      ...(mcpAvailable ? {
+        'mcp.headline': 'Share a Photo of Your Fufu<br />AI Sculpts It in 0.4 Seconds',
+        'mcp.body':
+          'KuroFufu ships with both <strong>Stdio</strong> and <strong>Local Streamable HTTP (<code>127.0.0.1:27420</code>)</strong> MCP servers inside the single binary—no Node.js or Python needed. Click "Copy MCP Config" and paste into <strong>Claude Desktop / Cursor / Antigravity / Windsurf</strong> to design any coat, tabby stripes, calico patches, or eye colors with instant hot-reload.',
+      } : {}),
       'footer.credit': 'KuroFufu · Forked from <a href="https://github.com/qianyiai/kurocat">KuroCat</a> · <a href="https://github.com/hls333555/kurofufu/blob/main/THIRD-PARTY-NOTICES.md">Third-party notices</a>',
     },
     placeholders: {
@@ -506,11 +518,11 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     },
     downloads: {
     },
-    prompts: {
+    prompts: mcpAvailable ? {
       'mcp.p1': 'Use KuroFufu MCP to create a British Shorthair blue fufu with amber eyes and ice-blue keycaps, and switch to it now',
       'mcp.p2': 'Look at this photo of my fufu and design a custom KuroFufu desktop pet matching its fur pattern and markings!',
       'mcp.p3': 'Scale KuroFufu to 85% and switch to the 108-key full-size viewer-facing keyboard',
-    },
+    } : {},
     skins: {
       black: 'Black Fufu',
       ragdoll: 'Ragdoll',
@@ -527,7 +539,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       edge: 'Twin Ponytails: Edge',
       off: 'Twin Ponytails: Wag Only',
     },
-    mcpSnippets: {
+    mcpSnippets: mcpAvailable ? {
       win: {
         raw: `{\n  "mcpServers": {\n    "kurofufu": {\n      "command": "C:\\\\Users\\\\<YourUsername>\\\\AppData\\\\Local\\\\KuroFufu\\\\KuroFufu.exe",\n      "args": ["--mcp"]\n    }\n  }\n}`,
         html: `<span class="c-dim">// Windows Stdio Mode (Claude / Cursor / Antigravity)</span>\n{\n  <span class="c-key">"mcpServers"</span>: {\n    <span class="c-key">"kurofufu"</span>: {\n      <span class="c-key">"command"</span>: <span class="c-str">"C:\\\\Users\\\\&lt;YourUsername&gt;\\\\AppData\\\\Local\\\\KuroFufu\\\\KuroFufu.exe"</span>,\n      <span class="c-key">"args"</span>: [<span class="c-str">"--mcp"</span>]\n    }\n  }\n}`,
@@ -540,7 +552,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
         raw: `{\n  "mcpServers": {\n    "kurofufu": {\n      "url": "http://127.0.0.1:27420/mcp"\n    }\n  }\n}`,
         html: `<span class="c-dim">// Local Streamable HTTP Mode (connect while KuroFufu is running)</span>\n{\n  <span class="c-key">"mcpServers"</span>: {\n    <span class="c-key">"kurofufu"</span>: {\n      <span class="c-key">"url"</span>: <span class="c-str">"http://127.0.0.1:27420/mcp"</span>\n    }\n  }\n}`,
       },
-    },
+    } : undefined,
     fmt: {
       latestVersion: (tag) => `Latest ${tag}`,
       heroDownloadWin: (size) => `Download for Windows (${size})`,
@@ -572,7 +584,8 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     htmlLang: 'ja',
     docTitle: 'KuroFufu · 無料オープンソースのデスクトップタイピングペット Fufu（Win/Mac/Linux/OBS対応）',
     metaDesc:
-      'KuroFufu は Windows / macOS / Linux / Android 対応の無料オープンソース透過デスクトップタイピングペット Fufu（Bongo Cat 代替）。初音ミク fufu の 2D 表示、パスワード自動目隠し保護、ツインテールキー指定、OBS 透過ソース、65%/108 キー切替、内蔵 MCP AI スキン生成に対応。',
+      'KuroFufu は Windows / macOS / Linux / Android 対応の無料オープンソース透過デスクトップタイピングペット Fufu（Bongo Cat 代替）。初音ミク fufu の 2D 表示、パスワード自動目隠し保護、ツインテールキー指定、OBS 透過ソース、65%/108 キー切替' +
+      (mcpAvailable ? '、内蔵 MCP AI スキン生成に対応。' : 'に対応。'),
     text: {
       'nav.back': '← 謙一',
       'nav.playground': '体験版',
@@ -588,12 +601,12 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'feat.mouseImgAlt': 'Fufu が持つマウスの左右ボタンのハイライト',
       'nav.download': 'ダウンロード',
       'nav.features': '主な機能',
-      'nav.mcp': 'AI カスタム',
+      ...(mcpAvailable ? { 'nav.mcp': 'AI カスタム' } : {}),
       'hero.eyebrow': 'Windows · macOS · Linux · Open Source',
       'hero.allPlatforms': '全プラットフォーム',
       'hero.ghSource': 'GitHub ソース ›',
       'hero.spec1Lbl': 'ネイティブデスクトップアプリ',
-      'hero.spec2Val': '7 種 + MCP',
+      ...(mcpAvailable ? { 'hero.spec2Val': '7 種 + MCP' } : {}),
       'hero.spec2Lbl': '初音ミク fufu 2D',
       'hero.spec3Val': 'Win / Mac / Linux',
       'hero.spec3Lbl': 'Windows · macOS · Linux',
@@ -664,13 +677,15 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       'bento.3Body': 'Windows / macOS のパスワード欄を自動検知し Rust 層で打鍵を遮断。猫は目を閉じ、クジラ娘は両手で目を覆います。',
       'bento.4Title': 'フレームレートと待機',
       'bento.4Body': '操作中の上限を 60 または 30 FPS から選べます。待機アニメーションの目標は 30 FPS です。',
-      'mcp.p1Text': '💬 「KuroFufu MCP でブリティッシュショートヘアを作って切り替えて」',
-      'mcp.p2Text': '📸 「うちの猫の写真に合わせて専用ペットを作って！」',
-      'mcp.p3Text': '⚙️ 「85% に縮小して 108 キー・視聴者目線に切り替えて」',
-      'mcp.copyShort': 'コピー',
-      'mcp.tabHttp': 'ローカル HTTP',
-      'mcp.footerMeta': '内蔵 7 ツール対応 · 0.4 秒ホットリロード',
-      'mcp.copyCfg': '設定をコピー',
+      ...(mcpAvailable ? {
+        'mcp.p1Text': '💬 「KuroFufu MCP でブリティッシュショートヘアを作って切り替えて」',
+        'mcp.p2Text': '📸 「うちの猫の写真に合わせて専用ペットを作って！」',
+        'mcp.p3Text': '⚙️ 「85% に縮小して 108 キー・視聴者目線に切り替えて」',
+        'mcp.copyShort': 'コピー',
+        'mcp.tabHttp': 'ローカル HTTP',
+        'mcp.footerMeta': '内蔵 7 ツール対応 · 0.4 秒ホットリロード',
+        'mcp.copyCfg': '設定をコピー',
+      } : {}),
       'growth.eyebrow': 'Live Growth · Real-Time Telemetry',
       'growth.title': 'リアルタイム成長グラフ',
       'growth.sub': '全チャネル累計ダウンロード数と GitHub Stars の推移をリアルタイム表示。グラフ上でカーソルを動かすと詳細を確認できます。',
@@ -703,9 +718,11 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
         'root 不要の X11 <code>XRecord</code> 監視と Wayland <code>evdev</code> フォールバック、透過最前面・クリック透過（<code>Alt</code> ドラッグ）・自動起動に対応。<strong><code>glibc &gt;= 2.34</code></strong>（Ubuntu 22.04+ / Debian 12+ / KylinOS V11+）が必要です。軽量な <strong>.deb</strong>（要 <code>libwebkit2gtk-4.1-0</code>）または <strong>.AppImage</strong> をお選びください。',
       'dl.tipGameBody':
         '<strong>① フルスクリーン＆ボーダレスゲーム</strong>：フォーカスを奪わない最前面ガードを内蔵（マウス透過ロック＋<code>Alt</code> 一時解除推奨）。管理者権限ゲームではトレイから <strong>管理者として再起動</strong> できます。<br /><strong>② OBS 透過配信（クロマキー不要）</strong>：右クリックまたはトレイから <strong>OBS 透過ソース URL をコピー</strong>（<code>http://127.0.0.1:27421/obs</code>、初期 OFF で負荷ゼロ）。OBS のブラウザソースに追加するだけで透過表示＆「OBS のみ表示」＆パスワード保護連動に対応します。<br /><strong>③ カーネル型アンチチート搭載ゲーム</strong>（VALORANT 等）：プレイ前にトレイの <strong>監視を一時停止して非表示</strong> をオンにすると安全にフックを解除できます。',
-      'mcp.headline': '愛猫の写真から<br />AI が 0.4 秒でデスクトップへ再現',
-      'mcp.body':
-        'Node.js も Python も不要。単体アプリに <strong>Stdio</strong> と <strong>ローカル Streamable HTTP（<code>127.0.0.1:27420</code>）</strong> MCP サーバーを内蔵しています。右クリック「MCP 設定をコピー」を <strong>Claude Desktop / Cursor / Antigravity / Windsurf</strong> に貼るだけで、毛色や柄・瞳の色を自然言語で自由作成できます。',
+      ...(mcpAvailable ? {
+        'mcp.headline': '愛猫の写真から<br />AI が 0.4 秒でデスクトップへ再現',
+        'mcp.body':
+          'Node.js も Python も不要。単体アプリに <strong>Stdio</strong> と <strong>ローカル Streamable HTTP（<code>127.0.0.1:27420</code>）</strong> MCP サーバーを内蔵しています。右クリック「MCP 設定をコピー」を <strong>Claude Desktop / Cursor / Antigravity / Windsurf</strong> に貼るだけで、毛色や柄・瞳の色を自然言語で自由作成できます。',
+      } : {}),
       'footer.credit': 'KuroFufu · <a href="https://github.com/qianyiai/kurocat">KuroCat</a> のフォーク · <a href="https://github.com/hls333555/kurofufu/blob/main/THIRD-PARTY-NOTICES.md">サードパーティーの表示</a>',
     },
     placeholders: {
@@ -749,11 +766,11 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     },
     downloads: {
     },
-    prompts: {
+    prompts: mcpAvailable ? {
       'mcp.p1': 'KuroFufu MCP を使って、琥珀色の瞳とアイスブルーのキーハイライトを持つブリティッシュショートヘアを作ってすぐ切り替えて',
       'mcp.p2': 'このうちの猫の写真を見て、KuroFufu MCP で毛色と模様を再現した専用デスクトップペットを作って！',
       'mcp.p3': 'KuroFufu を 85% に縮小して、108 キー・視聴者目線に切り替えて',
-    },
+    } : {},
     skins: {
       black: '黒猫',
       ragdoll: 'ラグドール',
@@ -770,7 +787,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
       edge: 'ツインテール：端のみ',
       off: 'ツインテール：揺れのみ',
     },
-    mcpSnippets: {
+    mcpSnippets: mcpAvailable ? {
       win: {
         raw: `{\n  "mcpServers": {\n    "kurofufu": {\n      "command": "C:\\\\Users\\\\<ユーザー名>\\\\AppData\\\\Local\\\\KuroFufu\\\\KuroFufu.exe",\n      "args": ["--mcp"]\n    }\n  }\n}`,
         html: `<span class="c-dim">// Windows Stdio モード（Claude / Cursor / Antigravity 共通）</span>\n{\n  <span class="c-key">"mcpServers"</span>: {\n    <span class="c-key">"kurofufu"</span>: {\n      <span class="c-key">"command"</span>: <span class="c-str">"C:\\\\Users\\\\&lt;ユーザー名&gt;\\\\AppData\\\\Local\\\\KuroFufu\\\\KuroFufu.exe"</span>,\n      <span class="c-key">"args"</span>: [<span class="c-str">"--mcp"</span>]\n    }\n  }\n}`,
@@ -783,7 +800,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
         raw: `{\n  "mcpServers": {\n    "kurofufu": {\n      "url": "http://127.0.0.1:27420/mcp"\n    }\n  }\n}`,
         html: `<span class="c-dim">// ローカル Streamable HTTP モード（KuroFufu 起動中に直接接続）</span>\n{\n  <span class="c-key">"mcpServers"</span>: {\n    <span class="c-key">"kurofufu"</span>: {\n      <span class="c-key">"url"</span>: <span class="c-str">"http://127.0.0.1:27420/mcp"</span>\n    }\n  }\n}`,
       },
-    },
+    } : undefined,
     fmt: {
       latestVersion: (tag) => `最新版 ${tag}`,
       heroDownloadWin: (size) => `Windows 版を無料ダウンロード（${size}）`,

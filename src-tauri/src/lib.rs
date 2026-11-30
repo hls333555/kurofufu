@@ -254,8 +254,8 @@ pub fn shutdown_pet_windows() {
     }
 }
 
-pub fn run_mcp_stdio() {
-    mcp::run_stdio_mcp();
+pub fn run_mcp_stdio() -> bool {
+    mcp::run_stdio_mcp()
 }
 
 pub struct AppState {
@@ -406,7 +406,7 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
         let _ = set_windows_autostart(patch.autostart);
     }
 
-    state.mcp_enabled.store(patch.mcp_enabled, Ordering::Relaxed);
+    state.mcp_enabled.store(patch.mcp_is_enabled(), Ordering::Relaxed);
     obs::sync_obs_server(&app, patch.obs_enabled, patch.obs_port);
 
     let next_obs_hide = patch.obs_enabled && patch.obs_hide_pet;
@@ -1052,7 +1052,7 @@ pub fn reload_and_emit_all(app: &AppHandle) {
     };
     state
         .mcp_enabled
-        .store(disk_settings.mcp_enabled, Ordering::Relaxed);
+        .store(disk_settings.mcp_is_enabled(), Ordering::Relaxed);
 
     if top_changed {
         set_pet_always_on_top(app, disk_settings.always_on_top);
@@ -2328,7 +2328,7 @@ pub fn run() {
     let menu_creating = Arc::new(AtomicBool::new(false));
     let menu_opened_at = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(10)));
     let dragging = Arc::new(AtomicBool::new(false));
-    let mcp_enabled = Arc::new(AtomicBool::new(initial_settings.mcp_enabled));
+    let mcp_enabled = Arc::new(AtomicBool::new(initial_settings.mcp_is_enabled()));
     let update_banner_open = Arc::new(AtomicBool::new(false));
     let paused_guard = Arc::new(AtomicBool::new(false));
 

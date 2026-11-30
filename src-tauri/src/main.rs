@@ -2,7 +2,10 @@
 
 fn main() {
     if std::env::args().any(|a| a == "--mcp") {
-        kuro_fufu_lib::run_mcp_stdio();
+        if !kuro_fufu_lib::run_mcp_stdio() {
+            eprintln!("MCP is disabled in this build.");
+            std::process::exit(1);
+        }
         return;
     }
     kuro_fufu_lib::run();
