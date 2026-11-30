@@ -12,15 +12,16 @@ use windows_sys::Win32::Graphics::Gdi::{
     HBITMAP, HDC, HGDIOBJ, RGBQUAD,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetWindowLongPtrW, GetWindowRect, IsWindowVisible, LoadCursorW, PostMessageW, PostQuitMessage,
+    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, LoadCursorW, PostMessageW, PostQuitMessage,
     RegisterClassExW, SendMessageW, SetCursor, SetWindowLongPtrW, SetWindowPos, ShowWindow,
     TranslateMessage, UpdateLayeredWindow, GWL_EXSTYLE, HTCAPTION, HTCLIENT, HWND_NOTOPMOST,
-    HWND_TOPMOST, IDC_ARROW, IDC_HAND, MA_NOACTIVATE, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    CS_DBLCLKS, HWND_TOPMOST, IDC_ARROW, IDC_HAND, MA_NOACTIVATE, MSG, SM_CXDRAG, SM_CYDRAG, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_APP, WM_CLOSE,
-    WM_DESTROY, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
+    WM_CAPTURECHANGED, WM_DESTROY, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
     WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW,
     WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, MA_ACTIVATE,
 };
@@ -346,6 +347,50 @@ fn persist_hwnd_position(hwnd: HWND) {
     }
 }
 
+#[derive(Default)]
+struct HeadClicks {
+    press: Option<HeadPress>,
+    prior_app: Option<String>,
+}
+
+struct HeadPress {
+    x: i32,
+    y: i32,
+    app: String,
+    second_click: bool,
+}
+
+thread_local! {
+    static HEAD_CLICKS: RefCell<HeadClicks> = RefCell::default();
+}
+
+fn mouse_point(lparam: LPARAM) -> (i32, i32) {
+    (lparam as i16 as i32, (lparam >> 16) as i16 as i32)
+}
+
+fn app_at_head(app: &AppHandle, x: i32, y: i32) -> Option<String> {
+    let (_, _, width, height) = get_rect()?;
+    let state = app.state::<AppState>();
+    let selected = state.settings.lock().unwrap().quick_launch_app.clone()?;
+    let on_head = state.head_hit_region.lock().unwrap()
+        .contains(f64::from(x) / f64::from(width), f64::from(y) / f64::from(height));
+    on_head.then_some(selected)
+}
+
+unsafe fn drag_from_mouse_down(hwnd: HWND, app: Option<&AppHandle>) {
+    if let Some(app) = app {
+        app.state::<AppState>().dragging.store(true, Ordering::Relaxed);
+    }
+    hub().dragging.store(true, Ordering::Relaxed);
+    ReleaseCapture();
+    SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
+    hub().dragging.store(false, Ordering::Relaxed);
+    if let Some(app) = app {
+        app.state::<AppState>().dragging.store(false, Ordering::Relaxed);
+    }
+    persist_hwnd_position(hwnd);
+}
+
 unsafe extern "system" fn ulw_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -471,27 +516,76 @@ unsafe extern "system" fn ulw_wnd_proc(
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
-        WM_LBUTTONDOWN => {
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             if !is_interactive_now() {
                 return 0;
             }
             let app_opt = hub().app.lock().unwrap().clone();
-            if let Some(ref app) = app_opt {
+            if let Some(app) = &app_opt {
                 let _ = app.emit("kuro-win7-close-menu", ());
-                app.state::<AppState>()
-                    .dragging
-                    .store(true, Ordering::Relaxed);
+                let (x, y) = mouse_point(lparam);
+                if GetKeyState(i32::from(VK_CONTROL)) >= 0 {
+                    if let Some(app) = app_at_head(app, x, y) {
+                        HEAD_CLICKS.with_borrow_mut(|clicks| {
+                            clicks.press = Some(HeadPress { x, y, app, second_click: msg == WM_LBUTTONDBLCLK });
+                        });
+                        SetCapture(hwnd);
+                        return 0;
+                    }
+                }
             }
-            hub().dragging.store(true, Ordering::Relaxed);
-            let _ = ReleaseCapture();
-            SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
-            hub().dragging.store(false, Ordering::Relaxed);
-            if let Some(ref app) = app_opt {
-                app.state::<AppState>()
-                    .dragging
-                    .store(false, Ordering::Relaxed);
+            HEAD_CLICKS.with_borrow_mut(|clicks| *clicks = HeadClicks::default());
+            drag_from_mouse_down(hwnd, app_opt.as_ref());
+            0
+        }
+        WM_MOUSEMOVE => {
+            let (x, y) = mouse_point(lparam);
+            let moving = HEAD_CLICKS.with_borrow_mut(|clicks| {
+                let moved = clicks.press.as_ref().is_some_and(|press| {
+                    (x - press.x).abs() >= GetSystemMetrics(SM_CXDRAG).max(1)
+                        || (y - press.y).abs() >= GetSystemMetrics(SM_CYDRAG).max(1)
+                });
+                if moved {
+                    *clicks = HeadClicks::default();
+                }
+                moved
+            });
+            if moving {
+                let app = hub().app.lock().unwrap().clone();
+                drag_from_mouse_down(hwnd, app.as_ref());
             }
-            persist_hwnd_position(hwnd);
+            0
+        }
+        WM_LBUTTONUP => {
+            let press = HEAD_CLICKS.with_borrow_mut(|clicks| clicks.press.take());
+            let Some(press) = press else { return 0; };
+            ReleaseCapture();
+            let app = hub().app.lock().unwrap().clone();
+            let Some(app) = app else { return 0; };
+            let (x, y) = mouse_point(lparam);
+            let still_on_head = is_interactive_now() && app_at_head(&app, x, y).as_ref() == Some(&press.app);
+            let launch = HEAD_CLICKS.with_borrow_mut(|clicks| {
+                let prior_app = clicks.prior_app.take();
+                if !still_on_head {
+                    return false;
+                }
+                if press.second_click {
+                    return prior_app.as_ref() == Some(&press.app);
+                }
+                clicks.prior_app = Some(press.app.clone());
+                false
+            });
+            if launch {
+                let _ = app.emit("kuro-win7-quick-launch", press.app);
+            }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            HEAD_CLICKS.with_borrow_mut(|clicks| {
+                if clicks.press.is_some() {
+                    *clicks = HeadClicks::default();
+                }
+            });
             0
         }
         WM_ENTERSIZEMOVE => {
@@ -504,7 +598,10 @@ unsafe extern "system" fn ulw_wnd_proc(
             0
         }
         WM_NCLBUTTONDBLCLK => 0,
-        WM_RBUTTONDOWN => 0,
+        WM_RBUTTONDOWN => {
+            HEAD_CLICKS.with_borrow_mut(|clicks| clicks.prior_app = None);
+            0
+        }
         WM_RBUTTONUP => {
             if !is_interactive_now() {
                 return 0;
@@ -566,7 +663,7 @@ pub fn init(app: AppHandle, x: i32, y: i32, w: u32, h: u32, always_on_top: bool)
                 let hinst = GetModuleHandleW(std::ptr::null());
                 let wc = WNDCLASSEXW {
                     cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                    style: 0,
+                    style: CS_DBLCLKS,
                     lpfnWndProc: Some(ulw_wnd_proc),
                     cbClsExtra: 0,
                     cbWndExtra: 0,

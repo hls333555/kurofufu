@@ -32,13 +32,13 @@ KuroFufu is a transparent, always-on-top desktop pet featuring Hatsune Miku Fufu
 
 ## 📥 Downloads and Platforms
 
-Find installers and release notes in [KuroFufu v1.2.0](https://github.com/hls333555/kurofufu/releases/tag/v1.2.0). The Build from Source section also covers local builds.
+Find installers and release notes in [KuroFufu v1.3.0](https://github.com/hls333555/kurofufu/releases/tag/v1.3.0). The Build from Source section also covers local builds.
 
 | Platform | Artifacts from the current release workflow |
 | --- | --- |
-| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-1.2.0-x64-setup.exe) |
-| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-macos-arm64.app.tar.gz) |
-| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
+| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-1.3.0-x64-setup.exe) |
+| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-v1.3.0-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-v1.3.0-macos-arm64.app.tar.gz) |
+| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-v1.3.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-v1.3.0-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
 
 On macOS, grant Accessibility and Input Monitoring in System Settings → Privacy & Security for global keyboard and mouse reactions. macOS may ask for those permissions again after replacing an ad hoc signed build. [Desktop release workflow](.github/workflows/release.yml)
 
@@ -63,7 +63,7 @@ On macOS, grant Accessibility and Input Monitoring in System Settings → Privac
 - **New expressions**. Quickly shake the mouse back and forth for starry eyes. Fufu dozes off after about 28 seconds of inactivity (18 seconds in the web playground) and targets 20 FPS in deep sleep. Waking her by typing, clicking, or scrolling, or typing a rapid burst while she is awake, makes her puff her cheeks and flick her twin tails.
 - **Keyboard orientation**. The default is a Fufu-facing compact 65% board. Viewer-facing orientation is also available. The renderer still reads existing 108-key settings, and the 108-key button is temporarily disabled.
 - **Desktop controls**. Transparent regions pass clicks through. Click-through can be locked, with Alt or Option for a temporary override. The menu and tray offer always-on-top, launch at login, and 20%–150% scaling. Windows and macOS have display selection, and macOS has a transparent Fufu menu bar icon.
-- **Double-click to launch on macOS**. Choose an app in settings and double-click Fufu’s head to open it. Its icon floats up from her head and fades while it launches.
+- **Double-click to launch an app**. On Windows, macOS, and Linux, choose an app in settings and double-click Fufu’s head to open it. Its icon floats up and fades while it launches. Windows accepts `.exe` and `.lnk` files, and Linux lists installed desktop apps.
 - **Password privacy**. When Windows or macOS detects a password field, key forwarding is suppressed, Fufu covers her eyes, and the keyboard is masked. The web playground has a privacy button and a test password field.
 - **Transparent OBS source**. Enable the source in settings and copy its URL. The default is `http://127.0.0.1:27421/obs`. Add it as a Browser source in OBS to mirror keyboard, mouse, and privacy activity. OBS-only mode hides the desktop window.
 - **Updates and languages**. The app checks this fork’s GitHub Releases. The Windows installer and macOS app support in-app updates. Linux opens the download in a browser. Desktop languages are Simplified Chinese, Traditional Chinese, English, Japanese, and Korean, with a system-language option.
@@ -103,19 +103,19 @@ Open the `/kurofufu/` address printed in the terminal. Run `npm run build:web` f
 
 </details>
 
-### macOS release signing
+### Publishing a desktop release
 
-The workflow builds an ARM64 app and verifies the signature inside the DMG and `.app.tar.gz`. Maintainers can use the [macOS signing script](scripts/macos-codesign.sh) to generate a certificate outside the repository, then store the Base64 P12 and its password in `MACOS_SIGNING_CERT_P12_BASE64` and `MACOS_SIGNING_CERT_PASSWORD`. The workflow uses ad hoc signing when the secrets are absent. Apple notarization is a separate step.
+Sign in to GitHub CLI on the Mac that holds the signing certificate. Commit and push the version change and `.github/release-notes/vX.Y.Z.md`, then run the release script from that commit with the actual version.
 
 ```bash
-scripts/macos-codesign.sh create-cert /path/outside/repo/kurofufu-signing
-gh secret set MACOS_SIGNING_CERT_P12_BASE64 < /path/outside/repo/kurofufu-signing/kurofufu-signing.p12.base64
-gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurofufu-signing/kurofufu-signing.password
+scripts/release.sh vX.Y.Z
 ```
+
+GitHub builds all three platforms and adds the Windows and Linux packages to a release draft. The script downloads the macOS `.app` and signs it with the existing certificate in the `.kurofufu-signing` directory next to the repository. It verifies the DMG and `.app.tar.gz`, uploads them, and publishes only after checking the required assets and checksums. Set `KUROFUFU_SIGNING_DIR` for a different certificate location. Use the printed `--run-id` command to resume an interrupted release. [Local signing script](scripts/macos-codesign.sh) · [Release workflow](.github/workflows/release.yml)
 
 ## 📈 Releases and Project Progress
 
-The current source version is **1.2.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
+The current source version is **1.3.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
 
 ## ☕ Feedback and Support
 

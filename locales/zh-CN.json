@@ -31,7 +31,7 @@
     "toggle_lock_macos": "锁定鼠标穿透（Option 解锁）",
     "toggle_top": "始终置顶显示",
     "toggle_autostart": "开机自动启动",
-    "quick_launch": "双击脸部打开 App",
+    "quick_launch": "双击头部打开 App",
     "quick_launch_choose": "选择 App",
     "quick_launch_clear": "清除 App 绑定",
     "quick_launch_settings_error": "保存失败",

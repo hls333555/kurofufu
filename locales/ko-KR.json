@@ -31,7 +31,7 @@
     "toggle_lock_macos": "클릭 통과 잠금 (Option 해제)",
     "toggle_top": "항상 위에 표시",
     "toggle_autostart": "시작 시 자동 실행",
-    "quick_launch": "얼굴을 두 번 클릭해 앱 열기",
+    "quick_launch": "머리를 두 번 클릭해 앱 열기",
     "quick_launch_choose": "앱 선택",
     "quick_launch_clear": "앱 연결 해제",
     "quick_launch_settings_error": "저장하지 못했습니다",

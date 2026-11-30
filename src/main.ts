@@ -13,7 +13,7 @@ import {
 import { hitsFufuHead, type FufuHeadHitRegion, type HeadAlphaMask } from './fufuHeadHit';
 import { FUFU_SKIN, supports3D, type FufuSkinConfig } from './fufuSkins';
 import { bindQuickLaunchMenu, syncQuickLaunchMenu } from './quickLaunchMenu';
-import { clearQuickLaunchFeedback, showQuickLaunchFeedback, syncQuickLaunchIcon } from './quickLaunchFeedback';
+import { clearQuickLaunchFeedback, getQuickLaunchFeedback, showQuickLaunchFeedback, syncQuickLaunchIcon } from './quickLaunchFeedback';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -1118,29 +1118,27 @@ async function bootstrap(): Promise<void> {
   const canInteract = (event: MouseEvent) => !settings.clickThroughLocked || altOverride || event.altKey;
   const quickLaunchAvailable = () => Boolean(settings.quickLaunchApp && !active3d && !twinTailPickerOpen && !privacyActive);
   let renderedHead: FufuHeadHitRegion | null = null;
-  if (isMacPlatform()) {
-    let sentTransform: FufuHeadHitRegion['transform'] | null = null;
-    let sentMask: HeadAlphaMask | null = null;
-    let lastSend = -Infinity;
-    let sending = false;
-    engine.onFufuHeadRendered = (region) => {
-      renderedHead = region;
-      const target = quickLaunchAvailable() ? region : null;
-      const transform = target?.transform ?? null;
-      const mask = target && target.mask !== sentMask ? target.mask : null;
-      const previous = sentTransform;
-      const now = performance.now();
-      if (sending || (transform && now - lastSend < 25)) return;
-      if (!mask && (transform === previous || (transform && previous
-        && transform.every((value, i) => Math.abs(value - previous[i]) < 0.001)))) return;
-      sending = true;
-      lastSend = now;
-      void invoke('set_head_hit_region', { transform, mask }).then(() => {
-        sentTransform = transform;
-        if (mask) sentMask = mask;
-      }).catch(() => {}).finally(() => { sending = false; });
-    };
-  }
+  let sentTransform: FufuHeadHitRegion['transform'] | null = null;
+  let sentMask: HeadAlphaMask | null = null;
+  let lastSend = -Infinity;
+  let sending = false;
+  engine.onFufuHeadRendered = (region) => {
+    renderedHead = region;
+    const target = quickLaunchAvailable() ? region : null;
+    const transform = target?.transform ?? null;
+    const mask = target && target.mask !== sentMask ? target.mask : null;
+    const previous = sentTransform;
+    const now = performance.now();
+    if (sending || (transform && now - lastSend < 25)) return;
+    if (!mask && (transform === previous || (transform && previous
+      && transform.every((value, i) => Math.abs(value - previous[i]) < 0.001)))) return;
+    sending = true;
+    lastSend = now;
+    void invoke('set_head_hit_region', { transform, mask }).then(() => {
+      sentTransform = transform;
+      if (mask) sentMask = mask;
+    }).catch(() => {}).finally(() => { sending = false; });
+  };
   const canQuickLaunch = (event: MouseEvent) => quickLaunchAvailable() && !event.ctrlKey && canInteract(event);
   const launchSelectedApp = async (app: string) => {
     const currentHead = () => quickLaunchAvailable() && settings.quickLaunchApp === app ? renderedHead : null;
@@ -1423,6 +1421,11 @@ async function bootstrap(): Promise<void> {
       await listen('kuro-win7-close-menu', () => {
         closeContextMenu();
       });
+      await listen<string>('kuro-win7-quick-launch', ({ payload: app }) => {
+        if (quickLaunchAvailable() && app === settings.quickLaunchApp) {
+          void launchSelectedApp(app);
+        }
+      });
       await listen<boolean>('kuro-win7-visibility', (ev) => {
         win7Visible = Boolean(ev.payload);
         if (win7Visible) {
@@ -1430,6 +1433,8 @@ async function bootstrap(): Promise<void> {
         }
       });
 
+      const frameCanvas = document.createElement('canvas');
+      const frameCtx = frameCanvas.getContext('2d', { willReadFrequently: true });
       const presentWin7Frame = () => {
         if (!win7Visible || frameBusy || !petCtx) return;
         const now = performance.now();
@@ -1438,7 +1443,24 @@ async function bootstrap(): Promise<void> {
         const h = canvas.height;
         if (w < 8 || h < 8) return;
 
-        const imgData = petCtx.getImageData(0, 0, w, h);
+        const feedback = getQuickLaunchFeedback();
+        let source = petCtx;
+        if (feedback?.complete && feedback.naturalWidth > 0 && frameCtx) {
+          if (frameCanvas.width !== w) frameCanvas.width = w;
+          if (frameCanvas.height !== h) frameCanvas.height = h;
+          frameCtx.clearRect(0, 0, w, h);
+          frameCtx.drawImage(canvas, 0, 0);
+          const petBounds = canvas.getBoundingClientRect();
+          const iconBounds = feedback.getBoundingClientRect();
+          const scaleX = w / petBounds.width;
+          const scaleY = h / petBounds.height;
+          frameCtx.globalAlpha = Number(getComputedStyle(feedback).opacity);
+          frameCtx.drawImage(feedback, (iconBounds.x - petBounds.x) * scaleX, (iconBounds.y - petBounds.y) * scaleY,
+            iconBounds.width * scaleX, iconBounds.height * scaleY);
+          frameCtx.globalAlpha = 1;
+          source = frameCtx;
+        }
+        const imgData = source.getImageData(0, 0, w, h);
         const u32 = new Uint32Array(
           imgData.data.buffer,
           imgData.data.byteOffset,

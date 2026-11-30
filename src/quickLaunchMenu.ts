@@ -1,13 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
-import { isMacPlatform, t } from './i18n';
+import { t } from './i18n';
 
 export function syncQuickLaunchMenu(path?: string | null): void {
   const row = document.getElementById('quick-launch-settings');
-  if (!row || !isMacPlatform()) return;
+  if (!row) return;
   row.hidden = false;
   const name = document.getElementById('quick-launch-app-name');
   if (name) {
-    const label = path?.split('/').at(-1)?.replace(/\.app$/i, '');
+    const label = path?.split(/[\\/]/).at(-1)?.replace(/\.(app|exe|lnk|desktop)$/i, '');
     name.textContent = label || t('menu.quick_launch_choose');
     name.title = label || '';
   }
@@ -15,7 +15,6 @@ export function syncQuickLaunchMenu(path?: string | null): void {
 }
 
 export function bindQuickLaunchMenu(): void {
-  if (!isMacPlatform()) return;
   const choose = document.querySelector<HTMLButtonElement>('#quick-launch-choose');
   const clear = document.querySelector<HTMLButtonElement>('#quick-launch-clear');
   if (!choose || !clear) return;

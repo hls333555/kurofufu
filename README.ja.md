@@ -32,13 +32,13 @@ KuroFufu は、初音ミク Fufu が登場する背景透過のデスクトッ�
 
 ## 📥 ダウンロードと対応環境
 
-インストーラーとリリースノートは [KuroFufu v1.2.0](https://github.com/hls333555/kurofufu/releases/tag/v1.2.0) に掲載されます。下記の手順でソースからビルドすることもできます。
+インストーラーとリリースノートは [KuroFufu v1.3.0](https://github.com/hls333555/kurofufu/releases/tag/v1.3.0) に掲載されます。下記の手順でソースからビルドすることもできます。
 
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
-| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-1.2.0-x64-setup.exe) |
-| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-macos-arm64.app.tar.gz) |
-| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
+| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-1.3.0-x64-setup.exe) |
+| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-v1.3.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-v1.3.0-macos-arm64.app.tar.gz) |
+| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-v1.3.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.3.0/KuroFufu-v1.3.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
 
@@ -63,7 +63,7 @@ macOS でキーボードとマウスに反応させるには「システム設�
 - **新しい表情**。マウスを素早く往復させると星目になります。約28秒（ブラウザ体験版では約18秒）操作しないとうたた寝し、熟睡時は20 FPSを目安に描画します。キー入力、クリック、スクロールで起こしたり、起きているときにキーを連打したりすると、頬を膨らませてツインテールを振ります。
 - **キーボードの向き**。既定は Fufu に向けた 65% コンパクト配列で、視聴者向きにも切り替えられます。既存の 108 キー設定は読み込めます。現在、画面の 108 キー切り替えボタンは無効です。
 - **デスクトップ操作**。透明部分はクリックを透過します。クリック透過をロックし、Alt または Option で一時解除できます。メニューやトレイから最前面表示、自動起動、20%–150% の拡縮を設定できます。Windows と macOS ではディスプレイを選択でき、macOS のメニューバーには背景透過の Fufu アイコンが表示されます。
-- **macOS のダブルクリック起動**。設定でアプリを選び、Fufu の頭をダブルクリックすると起動します。アプリのアイコンが頭上に浮かんで消えます。
+- **ダブルクリックでアプリを起動**。Windows、macOS、Linux で、設定からアプリを選び、Fufu の頭をダブルクリックすると起動します。アプリのアイコンが頭上に浮かんで消えます。Windows では `.exe` または `.lnk` ファイル、Linux ではインストール済みのデスクトップアプリを選べます。
 - **パスワード保護**。Windows と macOS でパスワード欄を検出するとキーの転送を抑制し、Fufu が目を覆ってキーボードをマスクします。ブラウザ体験版ではボタンまたはテスト用のパスワード欄で確認できます。
 - **OBS 透過ソース**。設定から有効にして URL をコピーします。既定の `http://127.0.0.1:27421/obs` を OBS の「ブラウザ」ソースに追加すると、キー操作、マウス操作、パスワード保護の状態が反映されます。「OBS のみ表示」でデスクトップ上のウィンドウを隠せます。
 - **更新と言語**。このフォークの GitHub Releases を確認できます。Windows インストーラー版と macOS 版はアプリ内更新に対応し、Linux ではブラウザでダウンロード先を開きます。デスクトップ版は日本語、英語、簡体字中国語、繁体字中国語、韓国語、システム言語に対応します。
@@ -103,19 +103,19 @@ npm run dev -- --config vite.web.config.ts
 
 </details>
 
-### macOS リリース署名
+### デスクトップ版の公開
 
-ワークフローは ARM64 版をビルドし、DMG と `.app.tar.gz` 内の署名を検証します。メンテナーは [macOS 署名スクリプト](scripts/macos-codesign.sh) でリポジトリ外に証明書を生成し、P12 の Base64 データとパスワードをそれぞれ `MACOS_SIGNING_CERT_P12_BASE64`、`MACOS_SIGNING_CERT_PASSWORD` に登録できます。未設定の場合はアドホック署名を使用します。Apple の公証は別途必要です。
+署名証明書がある Mac で GitHub CLI にログインします。バージョンの変更と `.github/release-notes/vX.Y.Z.md` をコミットしてプッシュし、そのコミットから実際のバージョンを指定してスクリプトを実行します。
 
 ```bash
-scripts/macos-codesign.sh create-cert /path/outside/repo/kurofufu-signing
-gh secret set MACOS_SIGNING_CERT_P12_BASE64 < /path/outside/repo/kurofufu-signing/kurofufu-signing.p12.base64
-gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurofufu-signing/kurofufu-signing.password
+scripts/release.sh vX.Y.Z
 ```
+
+GitHub が 3 プラットフォームをビルドし、Windows と Linux のパッケージをリリースの下書きに追加します。スクリプトは macOS の `.app` をダウンロードし、リポジトリの隣にある `.kurofufu-signing` 内の既存証明書で署名します。DMG と `.app.tar.gz` を検証してアップロードし、必須ファイルとチェックサムを確認してから公開します。証明書が別の場所にある場合は `KUROFUFU_SIGNING_DIR` を設定します。中断した場合は、出力された `--run-id` 付きコマンドで再開できます。 [ローカル署名スクリプト](scripts/macos-codesign.sh) · [リリースワークフロー](.github/workflows/release.yml)
 
 ## 📈 リリースと開発状況
 
-現在のソースバージョンは **1.2.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
+現在のソースバージョンは **1.3.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
 
 ## ☕ フィードバックと応援
 

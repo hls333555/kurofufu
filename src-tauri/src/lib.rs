@@ -262,7 +262,6 @@ pub struct AppState {
     pub settings: Arc<Mutex<AppSettings>>,
     pub menu_open: Arc<AtomicBool>,
     twin_tail_picker_bounds: Arc<Mutex<Option<TwinTailPickerBounds>>>,
-    #[cfg(target_os = "macos")]
     head_hit_region: Arc<Mutex<quick_launch::HeadHitRegion>>,
     pub menu_creating: Arc<AtomicBool>,
     pub menu_close_gen: Arc<AtomicU64>,
@@ -1717,7 +1716,6 @@ fn start_hit_test_loop(
     paused_guard: Arc<AtomicBool>,
 ) {
     let twin_tail_picker_bounds = app.state::<AppState>().twin_tail_picker_bounds.clone();
-    #[cfg(target_os = "macos")]
     let head_hit_region = app.state::<AppState>().head_hit_region.clone();
     std::thread::spawn(move || {
         let mut last_ignore: Option<bool> = None;
@@ -1798,13 +1796,14 @@ fn start_hit_test_loop(
             let rx = (cx - win_x) as f64 / w;
             let ry = (cy - win_y) as f64 / h;
             let inside = rx >= 0.0 && rx <= 1.0 && ry >= 0.0 && ry <= 1.0;
-            let (locked, always_on_top, is_108, cur_scale) = {
+            let (locked, always_on_top, is_108, cur_scale, has_quick_launch) = {
                 let s = settings.lock().unwrap();
                 (
                     s.click_through_locked,
                     s.always_on_top,
                     s.keyboard_layout == "108",
                     s.scale.clamp(0.20, 1.50),
+                    s.quick_launch_app.is_some(),
                 )
             };
             let layout_str = if is_108 { "108" } else { "65" };
@@ -1927,9 +1926,9 @@ fn start_hit_test_loop(
             } else {
                 (false, false)
             };
-            #[cfg(target_os = "macos")]
             let over_interactive = over_interactive
-                || (inside && !effective_locked && head_hit_region.lock().unwrap().contains(rx, ry));
+                || (has_quick_launch && inside && !effective_locked
+                    && head_hit_region.lock().unwrap().contains(rx, ry));
             // While click-through is locked (and Alt is not held), suppress petting hover so users
             // aren't misled by squinting eyes when the fufu is intentionally click-through.
             let over_fufu = if effective_locked { false } else { raw_over_fufu };
@@ -2344,7 +2343,6 @@ pub fn run() {
             settings: settings_arc,
             menu_open,
             twin_tail_picker_bounds: Arc::new(Mutex::new(None)),
-            #[cfg(target_os = "macos")]
             head_hit_region: Arc::new(Mutex::new(quick_launch::HeadHitRegion::default())),
             menu_creating,
             menu_close_gen: Arc::new(AtomicU64::new(0)),

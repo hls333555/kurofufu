@@ -1,6 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { FufuHeadHitRegion } from './fufuHeadHit';
-import { isMacPlatform } from './i18n';
 
 let selectedIcon: { path: string; ready: Promise<HTMLImageElement | null> } | null = null;
 let floatingIcon: HTMLImageElement | null = null;
@@ -11,9 +10,13 @@ export function clearQuickLaunchFeedback(): void {
 }
 
 export function syncQuickLaunchIcon(path?: string): void {
-  if (!isMacPlatform() || path === selectedIcon?.path) return;
+  if (path === selectedIcon?.path) return;
   clearQuickLaunchFeedback();
   selectedIcon = path ? { path, ready: loadQuickLaunchIcon(path) } : null;
+}
+
+export function getQuickLaunchFeedback(): HTMLImageElement | null {
+  return floatingIcon;
 }
 
 async function loadQuickLaunchIcon(path: string): Promise<HTMLImageElement | null> {

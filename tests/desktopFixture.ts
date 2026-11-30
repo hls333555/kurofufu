@@ -5,7 +5,7 @@ import type {} from './observePose';
 export const selectedApp = '/Applications/Example.app';
 
 type Invocation = { command: string; args: Record<string, unknown> };
-type Payload = Record<string, unknown> | boolean;
+type Payload = Record<string, unknown> | boolean | string;
 
 declare global {
   interface Window {
@@ -20,8 +20,11 @@ declare global {
   }
 }
 
-export const test = base.extend<{ desktop: Page }>({
-  desktop: async ({ page, baseURL }, use) => {
+type QuickLaunchTarget = { path: string; platform: string; legacyLayered?: boolean };
+
+export const test = base.extend<{ desktop: Page; quickLaunchTarget: QuickLaunchTarget }>({
+  quickLaunchTarget: [{ path: selectedApp, platform: 'MacIntel' }, { option: true }],
+  desktop: async ({ page, baseURL, quickLaunchTarget }, use) => {
     const origin = new URL(baseURL!).origin;
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
@@ -31,8 +34,8 @@ export const test = base.extend<{ desktop: Page }>({
       await route.fulfill({ response, body: `import '/tests/observePose.ts';\n${await response.text()}` });
     });
 
-    await page.addInitScript((app) => {
-      Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
+    await page.addInitScript(({ path: app, platform, legacyLayered }) => {
+      Object.defineProperty(navigator, 'platform', { value: platform });
       const callbacks: ((event: { id: number; event: string; payload: Payload }) => void)[] = [];
       const listeners = new Map<string, number[]>();
       const settings = {
@@ -77,6 +80,14 @@ export const test = base.extend<{ desktop: Page }>({
             case 'get_settings': return { ...settings };
             case 'get_system_locale': return 'zh-CN';
             case 'get_app_version': return '1.1.0';
+            case 'is_win7_ulw_mode': return Boolean(legacyLayered);
+            case 'open_context_menu': throw new Error('Use the inline menu in this fixture');
+            case 'choose_app':
+              window.desktopTest.patchSettings({ quickLaunchApp: app });
+              return null;
+            case 'clear_app':
+              window.desktopTest.patchSettings({ quickLaunchApp: null });
+              return null;
             case 'get_quick_launch_icon': return icon;
             case 'set_head_hit_region':
               window.desktopTest.transform = args.transform as FufuHeadHitRegion['transform'] | null;
@@ -90,7 +101,7 @@ export const test = base.extend<{ desktop: Page }>({
           }
         },
       } });
-    }, selectedApp);
+    }, quickLaunchTarget);
 
     await page.clock.install();
     await page.goto('/');

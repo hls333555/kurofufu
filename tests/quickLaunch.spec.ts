@@ -65,3 +65,61 @@ test('the clickable head shifts with the mouse pose and privacy blocks launch', 
   await desktop.mouse.dblclick(moved.x, moved.y);
   expect(await calls(desktop, 'launch_app')).toHaveLength(1);
 });
+
+for (const target of [
+  { platform: 'Win32', path: 'C:\\ProgramData\\Start Menu\\Example.lnk' },
+  { platform: 'Linux x86_64', path: '/usr/share/applications/Example.desktop' },
+]) {
+  test.describe(target.platform, () => {
+    test.use({ quickLaunchTarget: target });
+
+    test('settings clear and rebind quick launch, then a double-click opens the selected app', async ({ desktop }) => {
+      const crown = await headPoint(desktop, 310, 24, true);
+      const name = desktop.locator('#quick-launch-app-name');
+      await desktop.mouse.click(crown.x, crown.y, { button: 'right' });
+      await expect(name).toBeVisible();
+      await expect(name).toHaveText('Example');
+      await desktop.locator('#quick-launch-clear').evaluate((button: HTMLButtonElement) => button.click());
+      await expect(name).toHaveText('选择 App');
+      await desktop.keyboard.press('Escape');
+      await expect(name).toBeHidden();
+
+      await desktop.mouse.dblclick(crown.x, crown.y);
+      expect(await calls(desktop, 'launch_app')).toHaveLength(0);
+      await desktop.mouse.click(crown.x, crown.y, { button: 'right' });
+      await expect(name).toBeVisible();
+      await desktop.locator('#quick-launch-choose').evaluate((button: HTMLButtonElement) => button.click());
+      await expect(name).toHaveText('Example');
+      await desktop.keyboard.press('Escape');
+      await expect(name).toBeHidden();
+      await desktop.evaluate(() => window.desktopTest.provideAppIcon());
+      await desktop.clock.runFor(70);
+      const reboundCrown = await headPoint(desktop, 310, 24, true);
+      await desktop.mouse.dblclick(reboundCrown.x, reboundCrown.y);
+      expect(await calls(desktop, 'launch_app')).toEqual([
+        { command: 'launch_app', args: { expectedApp: target.path } },
+      ]);
+      await expect(desktop.locator('.quick-launch-feedback')).toHaveCount(1);
+
+      await desktop.goto('/menu.html');
+      await expect(name).toBeVisible();
+      await expect(name).toHaveText('Example');
+    });
+  });
+}
+
+test.describe('Windows 7 layered pet window', () => {
+  const path = 'C:\\Example.exe';
+  test.use({ quickLaunchTarget: { platform: 'Win32', path, legacyLayered: true } });
+
+  test('confirms the app selected by the native head click and shows its icon', async ({ desktop }) => {
+    await expect(desktop.locator('html.win7-ulw-mode')).toHaveCount(1);
+    await emit(desktop, 'kuro-win7-quick-launch', 'C:\\Previous.exe');
+    expect(await calls(desktop, 'launch_app')).toHaveLength(0);
+
+    await desktop.evaluate(() => window.desktopTest.provideAppIcon());
+    await emit(desktop, 'kuro-win7-quick-launch', path);
+    expect(await calls(desktop, 'launch_app')).toEqual([{ command: 'launch_app', args: { expectedApp: path } }]);
+    await expect(desktop.locator('.quick-launch-feedback')).toHaveCount(1);
+  });
+});

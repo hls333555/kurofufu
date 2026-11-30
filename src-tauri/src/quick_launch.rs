@@ -1,6 +1,11 @@
 use crate::{AppState, config::try_save_settings};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(windows)]
+mod windows;
+
 #[derive(serde::Deserialize)]
 pub(crate) struct HeadAlphaMask {
     width: usize,
@@ -8,14 +13,12 @@ pub(crate) struct HeadAlphaMask {
     bits: Vec<u8>,
 }
 
-#[cfg(any(target_os = "macos", test))]
 #[derive(Default)]
 pub(crate) struct HeadHitRegion {
     mask: Option<HeadAlphaMask>,
     transform: Option<[f64; 6]>,
 }
 
-#[cfg(any(target_os = "macos", test))]
 impl HeadHitRegion {
     pub(crate) fn contains(&self, x: f64, y: f64) -> bool {
         let (Some(mask), Some([a, b, c, d, e, f])) = (&self.mask, self.transform) else {
@@ -57,15 +60,12 @@ pub(crate) fn set_head_hit_region(
             return Err("Invalid head transform".into());
         }
     }
-    #[cfg(target_os = "macos")]
-    {
-        let state = window.state::<AppState>();
-        let mut region = state.head_hit_region.lock().unwrap();
-        if mask.is_some() {
-            region.mask = mask;
-        }
-        region.transform = transform;
+    let state = window.state::<AppState>();
+    let mut region = state.head_hit_region.lock().unwrap();
+    if mask.is_some() {
+        region.mask = mask;
     }
+    region.transform = transform;
     Ok(())
 }
 
@@ -111,7 +111,6 @@ fn is_application(path: &std::path::Path) -> bool {
         && path.join("Contents/Info.plist").is_file()
 }
 
-#[cfg(target_os = "macos")]
 fn selected_app(window: &WebviewWindow, expected_app: String) -> Result<String, String> {
     if window.label() != "main" {
         return Err("Quick launch requires the pet window".into());
@@ -145,20 +144,21 @@ fn application_icon(path: &str) -> Option<String> {
 
 #[tauri::command]
 pub(crate) async fn get_quick_launch_icon(window: WebviewWindow, expected_app: String) -> Result<String, String> {
-    #[cfg(target_os = "macos")]
-    {
-        let path = selected_app(&window, expected_app)?;
+    let path = selected_app(&window, expected_app)?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let icon = {
         let (send, mut receive) = tauri::async_runtime::channel(1);
         window.run_on_main_thread(move || {
+            #[cfg(target_os = "linux")]
+            use linux::application_icon;
             let _ = send.try_send(application_icon(&path));
         }).map_err(|err| err.to_string())?;
-        receive.recv().await.flatten().ok_or_else(|| "Application icon is unavailable".into())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (window, expected_app);
-        Err("Quick launch is available on macOS".into())
-    }
+        receive.recv().await.flatten()
+    };
+    #[cfg(windows)]
+    let icon = tauri::async_runtime::spawn_blocking(move || windows::application_icon(&path))
+        .await.map_err(|err| err.to_string())?;
+    icon.ok_or_else(|| "Application icon is unavailable".into())
 }
 
 #[tauri::command]
@@ -201,10 +201,30 @@ pub(crate) async fn choose_app(app: AppHandle, title: String) -> Result<(), Stri
         }
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     {
-        let _ = (app, title);
-        Err("Quick launch is available on macOS".into())
+        let owner = crate::win7_layered::hwnd().map(|hwnd| hwnd as isize).or_else(|| {
+            app.get_webview_window("main")
+                .and_then(|window| window.hwnd().ok()).map(|hwnd| hwnd.0 as isize)
+        }).unwrap_or(0);
+        let path = tauri::async_runtime::spawn_blocking(move || windows::choose_app(owner, &title))
+            .await.map_err(|err| err.to_string())??;
+        if let Some(path) = path {
+            save_app(&app, Some(path))?;
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let owner = app.get_webview_window("main").ok_or("Pet window is unavailable")?;
+        let (send, mut receive) = tauri::async_runtime::channel(1);
+        app.run_on_main_thread(move || {
+            let _ = send.try_send(linux::choose_app(&owner, &title));
+        }).map_err(|err| err.to_string())?;
+        if let Some(path) = receive.recv().await.ok_or("Application picker closed")?? {
+            save_app(&app, Some(path))?;
+        }
+        Ok(())
     }
 }
 
@@ -215,28 +235,29 @@ pub(crate) fn clear_app(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub(crate) async fn launch_app(window: WebviewWindow, expected_app: String) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let path = selected_app(&window, expected_app)?;
-        tauri::async_runtime::spawn_blocking(move || {
-            if !is_application(std::path::Path::new(&path)) {
-                return Err("Application bundle is no longer available".into());
-            }
-            let output = std::process::Command::new("/usr/bin/open")
-                .arg("-a")
-                .arg(path)
-                .output()
-                .map_err(|err| err.to_string())?;
-            if output.status.success() {
-                Ok(())
-            } else {
-                Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
-            }
-        }).await.map_err(|err| err.to_string())?
+    #[cfg(target_os = "linux")]
+    use linux::open_app;
+    #[cfg(windows)]
+    use windows::open_app;
+
+    let path = selected_app(&window, expected_app)?;
+    tauri::async_runtime::spawn_blocking(move || open_app(&path))
+        .await.map_err(|err| err.to_string())?
+}
+
+#[cfg(target_os = "macos")]
+fn open_app(path: &str) -> Result<(), String> {
+    if !is_application(std::path::Path::new(path)) {
+        return Err("Application bundle is no longer available".into());
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (window, expected_app);
-        Err("Quick launch is available on macOS".into())
+    let output = std::process::Command::new("/usr/bin/open")
+        .arg("-a")
+        .arg(path)
+        .output()
+        .map_err(|err| err.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
     }
 }
