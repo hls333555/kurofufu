@@ -1,9 +1,6 @@
 name: Build Cross-Platform Release
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       linux_only:
@@ -18,13 +15,21 @@ on:
         description: 'Optional tag label for artifact naming (e.g. v4.7.0)'
         type: string
         default: ''
+      prepare_release:
+        description: 'Prepare a draft with Windows and Linux packages for local macOS signing'
+        type: boolean
+        default: false
+      expected_commit:
+        description: 'Full commit SHA to use when preparing a release'
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
   build-windows:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.linux_only || inputs.macos_only)) }}
+    if: ${{ !(inputs.linux_only || inputs.macos_only) }}
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -47,13 +52,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run Windows Rust tests for release
+        if: inputs.prepare_release
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
       - name: Build Tauri app (Windows x64 - 65% Classic Installer)
         run: npm run tauri -- build --bundles nsis
 
       - name: Rename Windows installer asset
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          $tag = if ($env:GITHUB_REF_NAME -match '^v') { $env:GITHUB_REF_NAME } else { 'latest' }
+          $tag = if ($env:RELEASE_TAG) { $env:RELEASE_TAG } else { 'v' + (node -p "require('./package.json').version") }
           $ver = $tag.TrimStart('v')
           $nsis = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
           if ($nsis) {
@@ -69,7 +80,7 @@ jobs:
             KuroFufu-*-x64-setup.exe
 
   build-macos:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.linux_only) }}
+    if: ${{ !inputs.linux_only }}
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -94,15 +105,33 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run macOS Rust tests for release
+        if: inputs.prepare_release
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
       - name: Build Tauri macOS .app for Apple Silicon
         run: npm run tauri -- build --target aarch64-apple-darwin --bundles app
 
+      - name: Archive the macOS build for local signing
+        if: inputs.prepare_release
+        run: |
+          APP_DIR="src-tauri/target/aarch64-apple-darwin/release/bundle/macos"
+          test "$(lipo -archs "$APP_DIR/KuroFufu.app/Contents/MacOS/KuroFufu")" = arm64
+          tar -czf KuroFufu-macos-build.app.tar.gz -C "$APP_DIR" KuroFufu.app
+
+      - name: Upload the macOS build for local signing
+        if: inputs.prepare_release
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurofufu-macos-build
+          if-no-files-found: error
+          path: KuroFufu-macos-build.app.tar.gz
+
       - name: Sign, package and verify Apple Silicon macOS .dmg and .app.tar.gz
+        if: ${{ !inputs.prepare_release }}
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
-          # Optional. Without these secrets the app is signed ad hoc and the release still succeeds,
-          # but users have to grant Accessibility / Input Monitoring again after every update.
-          # Create the certificate once with: scripts/macos-codesign.sh create-cert <dir outside the repo>
+          # Optional for development packages. Official releases are signed locally.
           MACOS_SIGNING_CERT_P12_BASE64: ${{ secrets.MACOS_SIGNING_CERT_P12_BASE64 }}
           MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
         run: |
@@ -134,6 +163,7 @@ jobs:
           scripts/macos-codesign.sh verify-artifact "KuroFufu-${TAG}-macos-arm64.app.tar.gz" "$REQUIREMENT"
 
       - name: Upload macOS artifacts
+        if: ${{ !inputs.prepare_release }}
         uses: actions/upload-artifact@v4
         with:
           name: kurofufu-macos-arm64
@@ -143,7 +173,7 @@ jobs:
             KuroFufu-*-macos-arm64.app.tar.gz
 
   build-linux:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.macos_only) }}
+    if: ${{ !inputs.macos_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -258,8 +288,11 @@ jobs:
             KuroFufu-*-linux-${{ matrix.arch }}.deb
             KuroFufu-*-linux-${{ matrix.arch }}.AppImage
 
-  publish-release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  prepare-release:
+    if: inputs.prepare_release
+    concurrency:
+      group: prepare-release-${{ inputs.release_tag }}
+      cancel-in-progress: false
     needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     permissions:
@@ -268,33 +301,60 @@ jobs:
       - name: Checkout release notes
         uses: actions/checkout@v4
 
-      - name: Download release artifacts
+      - name: Download Windows artifact on the runner
         uses: actions/download-artifact@v4
         with:
-          pattern: kurofufu-*
+          name: kurofufu-windows-x64
+          path: release-assets
+
+      - name: Download Linux artifacts on the runner
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kurofufu-linux-*
           path: release-assets
           merge-multiple: true
 
-      - name: Verify required release artifacts
-        run: |
-          TAG="$GITHUB_REF_NAME"
-          test -s "release-assets/KuroFufu-${TAG#v}-x64-setup.exe"
-          test -s "release-assets/KuroFufu-${TAG}-macos-arm64.dmg"
-          test -s "release-assets/KuroFufu-${TAG}-macos-arm64.app.tar.gz"
-          test -s "release-assets/KuroFufu-${TAG}-linux-amd64.deb"
-          test -s "release-assets/KuroFufu-${TAG}-linux-arm64.deb"
-
-      - name: Publish GitHub Release
+      - name: Validate the release and prepare a draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
         run: |
-          NOTES=".github/release-notes/${GITHUB_REF_NAME}.md"
-          if [[ -f "$NOTES" ]]; then
-            NOTES_ARGS=(--notes-file "$NOTES")
-          else
-            NOTES_ARGS=(--generate-notes)
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_SHA" == "$EXPECTED_COMMIT" ]]
+          [[ "v$(node -p "require('./package.json').version")" == "$TAG" ]]
+          [[ "v$(node -p "require('./src-tauri/tauri.conf.json').version")" == "$TAG" ]]
+          [[ "v$(sed -n 's/^version = "\([^"]*\)"$/\1/p' src-tauri/Cargo.toml)" == "$TAG" ]]
+          test -s "release-assets/KuroFufu-${TAG#v}-x64-setup.exe"
+          test -s "release-assets/KuroFufu-${TAG}-linux-amd64.deb"
+          test -s "release-assets/KuroFufu-${TAG}-linux-arm64.deb"
+
+          NOTES=".github/release-notes/${TAG}.md"
+          for heading in '## 新增' '## 优化' '## 修复'; do
+            grep -Fxq "$heading" "$NOTES"
+          done
+          MARKER="<!-- KuroFufu build: ${GITHUB_RUN_ID} ${GITHUB_SHA} -->"
+          RELEASE_ID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+          if [[ -z "$RELEASE_ID" ]]; then
+            cp "$NOTES" "$RUNNER_TEMP/kurofufu-notes.md"
+            printf '\n\n%s\n' "$MARKER" >> "$RUNNER_TEMP/kurofufu-notes.md"
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+              --notes-file "$RUNNER_TEMP/kurofufu-notes.md" --title "KuroFufu $TAG"
+            RELEASE_ID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
           fi
-          gh release create "$GITHUB_REF_NAME" \
-            --verify-tag "${NOTES_ARGS[@]}" --title "KuroFufu $GITHUB_REF_NAME" \
-            release-assets/*
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+          RELEASE=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID")
+          [[ $(jq -r 'select(.draft) | .target_commitish' <<< "$RELEASE") == "$GITHUB_SHA" ]]
+          jq -r '.body' <<< "$RELEASE" | grep -Fx "$MARKER" >/dev/null
+          for file in release-assets/*; do
+            name=${file##*/}
+            digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest // "missing"' <<< "$RELEASE")
+            if [[ -z "$digest" ]]; then
+              gh release upload "$TAG" "$file"
+            elif [[ "$digest" != "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]]; then
+              echo "::error::Draft asset $name differs from this build."
+              exit 1
+            fi
+          done

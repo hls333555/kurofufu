@@ -8,27 +8,28 @@
 # identifier "com.kurofufu.pet" and certificate leaf = H"...", which later releases satisfy.
 #
 # 'sign' picks the identity in this order:
-#   1. MACOS_SIGNING_CERT_P12_BASE64 + MACOS_SIGNING_CERT_PASSWORD (CI secrets), imported into
-#      a temporary keychain that is deleted afterwards. Setting only one of them, or a
-#      certificate that cannot be imported, is an error.
+#   1. MACOS_SIGNING_CERT_P12_BASE64 + MACOS_SIGNING_CERT_PASSWORD, used by rcodesign directly.
+#      Setting only one of them, or an unreadable certificate, is an error.
 #   2. MACOS_SIGNING_IDENTITY, a certificate name or SHA-1 already in your keychain.
-#   3. Nothing configured: keep an existing valid signature or sign ad hoc, and warn that
-#      users have to grant the permissions again after updating. The release still succeeds.
+#   3. Nothing configured: keep an existing valid signature or sign ad hoc for local builds.
 set -euo pipefail
 
 CERT_NAME="${MACOS_SIGNING_CERT_NAME:-KuroFufu Code Signing}"
-SECRET_HINT="Fix the secrets, or delete both of them to fall back to ad hoc signing."
+SECRET_HINT="Restore the saved signing certificate and its matching password."
 RCODESIGN_VERSION="0.29.0"
 RCODESIGN_URL="https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/${RCODESIGN_VERSION}/apple-codesign-${RCODESIGN_VERSION}-macos-universal.tar.gz"
 RCODESIGN_SHA256="d98372d5524226ccf9dc0eda03d4e4f5826182dabb2fc3f2bd303ed9113a748d"
 WORK_DIR=""
 MOUNT_POINT=""
+TEMP_KEYCHAIN=""
 
 usage() {
   cat <<'EOF'
 Usage:
   scripts/macos-codesign.sh create-cert <output-dir>
   scripts/macos-codesign.sh sign <KuroFufu.app>
+  scripts/macos-codesign.sh sign-local <KuroFufu.app> <signing-dir>
+  scripts/macos-codesign.sh local-requirement <bundle-id> <signing-dir>
   scripts/macos-codesign.sh requirement <KuroFufu.app>
   scripts/macos-codesign.sh verify <KuroFufu.app> [designated-requirement]
   scripts/macos-codesign.sh verify-artifact <file.dmg|file.app.tar.gz> <designated-requirement>
@@ -62,6 +63,9 @@ cleanup() {
   if [[ -n "$MOUNT_POINT" ]]; then
     hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 ||
       hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$TEMP_KEYCHAIN" ]]; then
+    security delete-keychain "$TEMP_KEYCHAIN" >/dev/null 2>&1 || true
   fi
   if [[ -n "$WORK_DIR" ]]; then
     rm -rf "$WORK_DIR" 2>/dev/null || true
@@ -184,6 +188,40 @@ sign_app() {
   fi
 }
 
+local_requirement() {
+  local id="$1" signing_dir="$2" fingerprint
+  [[ "$id" =~ ^[A-Za-z0-9.-]+$ ]] || die "invalid bundle identifier: $id"
+  fingerprint="$(openssl x509 -in "$signing_dir/kurofufu-signing.crt" -noout -fingerprint -sha1 |
+    cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+  [[ "$fingerprint" =~ ^[0-9a-f]{40}$ ]] || die "could not read the local signing certificate fingerprint"
+  printf 'identifier "%s" and certificate leaf = H"%s"\n' "$id" "$fingerprint"
+}
+
+sign_local_app() {
+  local app="$1" signing_dir="$2" id requirement fingerprint keychain_password p12_password
+  [[ "$(uname -s)" == Darwin ]] || die "local signing requires macOS"
+  [[ -d "$app" ]] || die "app bundle not found: $app"
+  [[ -s "$signing_dir/kurofufu-signing.p12" && -s "$signing_dir/kurofufu-signing.password" ]] ||
+    die "could not read the existing P12 and password in $signing_dir"
+  id="$(bundle_id "$app")"
+  requirement="$(local_requirement "$id" "$signing_dir")"
+  fingerprint="$(printf '%s\n' "$requirement" | sed -n 's/.*certificate leaf = H"\([0-9a-f]*\)"$/\1/p')"
+
+  umask 077
+  set +x
+  WORK_DIR="$(mktemp -d)"
+  TEMP_KEYCHAIN="$WORK_DIR/signing.keychain"
+  keychain_password="$(openssl rand -base64 32)"
+  p12_password="$(cat "$signing_dir/kurofufu-signing.password")"
+  security create-keychain -p "$keychain_password" "$TEMP_KEYCHAIN"
+  security unlock-keychain -p "$keychain_password" "$TEMP_KEYCHAIN"
+  security import "$signing_dir/kurofufu-signing.p12" -k "$TEMP_KEYCHAIN" -P "$p12_password" -T /usr/bin/codesign
+  security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$TEMP_KEYCHAIN" >/dev/null
+  codesign --force --sign "$fingerprint" --keychain "$TEMP_KEYCHAIN" --timestamp=none \
+    -r "=designated => $requirement" "$app"
+  verify_app "$app" "$requirement" || die "the app did not verify with the local certificate"
+}
+
 verify_artifact() {
   local file="$1" requirement="$2" app="" mounted="" attempt
   [[ -f "$file" ]] || die "release artifact not found: $file"
@@ -269,10 +307,7 @@ Created a self-signed code signing certificate, valid for 20 years.
   Certificate SHA-1: $fingerprint
   Files: $out/kurofufu-signing.p12, kurofufu-signing.p12.base64, kurofufu-signing.password
 
-Add it to the repository's GitHub Actions secrets:
-  gh secret set MACOS_SIGNING_CERT_P12_BASE64 < "$out/kurofufu-signing.p12.base64"
-  gh secret set MACOS_SIGNING_CERT_PASSWORD < "$out/kurofufu-signing.password"
-
+Keep the signing files on the Mac that runs scripts/release.sh.
 Back up kurofufu-signing.p12 and its password, and sign every release with this certificate.
 With a different certificate macOS treats KuroFufu as a new app, and users have to grant
 the permissions again.
@@ -282,6 +317,8 @@ EOF
 case "${1:-}" in
   create-cert) [[ $# -eq 2 ]] || usage; create_cert "$2" ;;
   sign) [[ $# -eq 2 ]] || usage; sign_app "$2" ;;
+  sign-local) [[ $# -eq 3 ]] || usage; sign_local_app "$2" "$3" ;;
+  local-requirement) [[ $# -eq 3 ]] || usage; local_requirement "$2" "$3" ;;
   requirement) [[ $# -eq 2 ]] || usage; print_requirement "$2" ;;
   verify) [[ $# -ge 2 && $# -le 3 ]] || usage; verify_app "$2" "${3:-}" ;;
   verify-artifact) [[ $# -eq 3 ]] || usage; verify_artifact "$2" "$3" ;;

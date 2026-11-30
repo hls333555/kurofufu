@@ -2615,7 +2615,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_macos_adhoc_cdhash_and_skips_developer_id() {
+    fn parses_macos_adhoc_cdhash_and_skips_certificate_signatures() {
         let universal_adhoc = "Executable=/Applications/KuroFufu.app/Contents/MacOS/KuroFufu\n\
             designated => cdhash H\"c5869ec4f5a71deee3cb204dc12605e18d490ce6\" or cdhash H\"263fe7dab4d157a259f8eded6c69135e7c1658ac\"";
         assert_eq!(
@@ -2626,6 +2626,10 @@ mod tests {
         let dev_id = "Executable=/Applications/KuroFufu.app/Contents/MacOS/KuroFufu\n\
             designated => identifier \"com.kurofufu.pet\" and anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\"";
         assert_eq!(parse_macos_adhoc_cdhash(dev_id), None);
+
+        let self_signed = "Executable=/Applications/KuroFufu.app/Contents/MacOS/KuroFufu\n\
+            designated => identifier \"com.kurofufu.pet\" and certificate leaf = H\"d19c04b9df85e92d45bd1cd292c3374eac6d64f6\"";
+        assert_eq!(parse_macos_adhoc_cdhash(self_signed), None);
     }
 
     #[test]
@@ -2633,7 +2637,7 @@ mod tests {
         let sig_old = "cdhash:1111111111111111";
         let sig_new = "cdhash:2222222222222222";
 
-        // Developer ID app -> NEVER reset
+        // Certificate-signed app -> never reset
         assert!(!should_auto_reset_stale_macos_tcc(None, Some(sig_old), true, false, false));
         // Both permissions already working -> NEVER reset
         assert!(!should_auto_reset_stale_macos_tcc(Some(sig_new), Some(sig_old), true, true, true));
