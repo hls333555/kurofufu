@@ -1187,22 +1187,24 @@ fn download_with_curl(
             .wait_with_output()
             .map_err(|err| format!("下载失败: {err}"))?;
         let size = file_size();
-        if result.status.success()
-            && size > 0
-            && expected_size.is_none_or(|expected| size == expected)
-        {
-            return Ok(());
-        }
-        if expected_size.is_some_and(|expected| size > expected) {
-            return Err("下载文件大小与发布信息不符".to_string());
-        }
-
         let code = result.status.code();
         let http = String::from_utf8_lossy(&result.stdout)
             .trim()
             .parse::<u16>()
             .unwrap_or(0);
-        let cannot_resume = start_offset > 0 && (matches!(code, Some(33 | 36)) || http == 416);
+        // Some curl versions report an incomplete body instead of a range error for HTTP 200.
+        let cannot_resume = start_offset > 0 && (matches!(code, Some(33 | 36)) || matches!(http, 200 | 416));
+        if result.status.success()
+            && !cannot_resume
+            && size > 0
+            && expected_size.is_none_or(|expected| size == expected)
+        {
+            return Ok(());
+        }
+        if !cannot_resume && expected_size.is_some_and(|expected| size > expected) {
+            return Err("下载文件大小与发布信息不符".to_string());
+        }
+
         failure = match (code, http) {
             (Some(28), _) => "连接 GitHub 下载超时，请重试".to_string(),
             (_, 400..=599) => format!("下载失败（HTTP {http}）"),
