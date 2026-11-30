@@ -345,21 +345,24 @@ jobs:
           MARKER="<!-- KuroFufu build: ${GITHUB_RUN_ID} ${GITHUB_SHA} -->"
           RELEASE_ID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
           if [[ -z "$RELEASE_ID" ]]; then
-            cp "$NOTES" "$RUNNER_TEMP/kurofufu-notes.md"
-            printf '\n\n%s\n' "$MARKER" >> "$RUNNER_TEMP/kurofufu-notes.md"
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-              --notes-file "$RUNNER_TEMP/kurofufu-notes.md" --title "KuroFufu $TAG"
-            RELEASE_ID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+            { cat "$NOTES"; printf '\n\n%s\n' "$MARKER"; } > "$RUNNER_TEMP/kurofufu-notes.md"
+            RELEASE=$(gh api "repos/$GH_REPO/releases" -X POST -F draft=true \
+              -f "tag_name=$TAG" -f "target_commitish=$GITHUB_SHA" -f "name=KuroFufu $TAG" \
+              -F "body=@$RUNNER_TEMP/kurofufu-notes.md")
+            RELEASE_ID=$(jq -r '.id' <<< "$RELEASE")
+          else
+            RELEASE=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID")
           fi
           [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
-          RELEASE=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID")
           [[ $(jq -r 'select(.draft) | .target_commitish' <<< "$RELEASE") == "$GITHUB_SHA" ]]
           jq -r '.body' <<< "$RELEASE" | grep -Fx "$MARKER" >/dev/null
           for file in release-assets/*; do
             name=${file##*/}
             digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest // "missing"' <<< "$RELEASE")
             if [[ -z "$digest" ]]; then
-              gh release upload "$TAG" "$file"
+              printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -q --fail --silent --show-error \
+                --header @- --header 'Content-Type: application/octet-stream' --data-binary "@$file" \
+                "https://uploads.github.com/repos/$GH_REPO/releases/$RELEASE_ID/assets?name=$name" >/dev/null
             elif [[ "$digest" != "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]]; then
               echo "::error::Draft asset $name differs from this build."
               exit 1

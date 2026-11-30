@@ -111,7 +111,9 @@ npm run dev -- --config vite.web.config.ts
 scripts/release.sh vX.Y.Z
 ```
 
-GitHub 构建三端并把 Windows、Linux 包加入 Release 草稿。脚本只下载 macOS `.app`，使用仓库旁的 `.kurofufu-signing` 目录中已有的证书签名，核对 DMG 和 `.app.tar.gz` 后上传。附件及校验和齐全才公开 Release。证书在其他位置时设置 `KUROFUFU_SIGNING_DIR`。中断后可用脚本打印的 `--run-id` 继续同一次构建。 [本机签名脚本](scripts/macos-codesign.sh) · [发布工作流](.github/workflows/release.yml)
+终端会显示各平台的构建任务、当前步骤和本机签名发布进度。无人值守时可加 `--background`，命令会打印日志路径，签名 Mac 需保持登录和联网。若已经取得 GitHub 构建编号，可附加输出中的 `--run-id` 参数续跑。
+
+GitHub 构建三端并把 Windows、Linux 包加入 Release 草稿。脚本只下载 macOS `.app`，使用仓库旁的 `.kurofufu-signing` 目录中已有的证书签名，核对 DMG 和 `.app.tar.gz` 后上传。附件及校验和齐全才公开 Release。证书在其他位置时设置 `KUROFUFU_SIGNING_DIR`。 [本机签名脚本](scripts/macos-codesign.sh) · [发布工作流](.github/workflows/release.yml)
 
 ## 📈 版本与项目进展
 

@@ -111,7 +111,9 @@ Sign in to GitHub CLI on the Mac that holds the signing certificate. Commit and 
 scripts/release.sh vX.Y.Z
 ```
 
-GitHub builds all three platforms and adds the Windows and Linux packages to a release draft. The script downloads the macOS `.app` and signs it with the existing certificate in the `.kurofufu-signing` directory next to the repository. It verifies the DMG and `.app.tar.gz`, uploads them, and publishes only after checking the required assets and checksums. Set `KUROFUFU_SIGNING_DIR` for a different certificate location. Use the printed `--run-id` command to resume an interrupted release. [Local signing script](scripts/macos-codesign.sh) · [Release workflow](.github/workflows/release.yml)
+The terminal shows build jobs and their current steps, followed by local signing and publishing progress. Add `--background` for an unattended release and a printed log path. Keep the signing Mac logged in and online. To resume after a GitHub build ID has been assigned, append the `--run-id` argument shown in the output.
+
+GitHub builds all three platforms and adds the Windows and Linux packages to a release draft. The script downloads the macOS `.app` and signs it with the existing certificate in the `.kurofufu-signing` directory next to the repository. It verifies the DMG and `.app.tar.gz`, uploads them, and publishes only after checking the required assets and checksums. Set `KUROFUFU_SIGNING_DIR` for a different certificate location. [Local signing script](scripts/macos-codesign.sh) · [Release workflow](.github/workflows/release.yml)
 
 ## 📈 Releases and Project Progress
 

@@ -111,7 +111,9 @@ npm run dev -- --config vite.web.config.ts
 scripts/release.sh vX.Y.Z
 ```
 
-GitHub が 3 プラットフォームをビルドし、Windows と Linux のパッケージをリリースの下書きに追加します。スクリプトは macOS の `.app` をダウンロードし、リポジトリの隣にある `.kurofufu-signing` 内の既存証明書で署名します。DMG と `.app.tar.gz` を検証してアップロードし、必須ファイルとチェックサムを確認してから公開します。証明書が別の場所にある場合は `KUROFUFU_SIGNING_DIR` を設定します。中断した場合は、出力された `--run-id` 付きコマンドで再開できます。 [ローカル署名スクリプト](scripts/macos-codesign.sh) · [リリースワークフロー](.github/workflows/release.yml)
+ターミナルに各プラットフォームのビルドジョブと実行中のステップ、手元の Mac での署名と公開の進捗が表示されます。無人で実行する場合は `--background` を追加すると、ログのパスが表示されます。署名に使う Mac はログイン状態とネット接続を維持してください。ビルド ID の発行後は、出力に表示された `--run-id` 引数を追加して再開できます。
+
+GitHub が 3 プラットフォームをビルドし、Windows と Linux のパッケージをリリースの下書きに追加します。スクリプトは macOS の `.app` をダウンロードし、リポジトリの隣にある `.kurofufu-signing` 内の既存証明書で署名します。DMG と `.app.tar.gz` を検証してアップロードし、必須ファイルとチェックサムを確認してから公開します。証明書が別の場所にある場合は `KUROFUFU_SIGNING_DIR` を設定します。 [ローカル署名スクリプト](scripts/macos-codesign.sh) · [リリースワークフロー](.github/workflows/release.yml)
 
 ## 📈 リリースと開発状況
 
