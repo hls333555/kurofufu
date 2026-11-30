@@ -121,7 +121,8 @@ let appVersion = '1.1.0';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let dismissedVersion: string | null = loadDismissedVersion();
-let currentToastKind: 'update' | 'transient' | null = null;
+type UpdateToastKind = 'update' | 'download' | 'transient';
+let currentToastKind: UpdateToastKind | null = null;
 let toastAutoHideTimer: number | null = null;
 let sliderDragging = false;
 let altOverride = false;
@@ -710,7 +711,7 @@ function showUpdateToast(
     showOpen?: boolean;
     autoHideMs?: number;
     busy?: boolean;
-    kind?: 'update' | 'transient';
+    kind?: UpdateToastKind;
   } = {},
 ): void {
   if (toastAutoHideTimer !== null) {
@@ -770,7 +771,21 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       setUpdateHint(t('toast.no_release'));
       showUpdateToast(t('toast.no_release'), { showOpen: true, autoHideMs: 5200, kind: 'transient' });
       break;
+    case 'browser_download':
+      updateBusy = false;
+      setUpdateHint(`⬆ v${latestUpdateInfo?.latestVersion ?? appVersion}`, 'ready');
+      showUpdateToast(ev.message, { autoHideMs: 5200, kind: 'transient' });
+      break;
     case 'downloading':
+      updateBusy = true;
+      setUpdateHint(t('menu.checking_short'), 'ready');
+      showUpdateToast(`⏳ ${ev.message}`, { busy: true, kind: 'download' });
+      break;
+    case 'download_progress':
+      if (currentToastKind === 'download') {
+        updateToastTextEl.textContent = `⏳ ${ev.message}`;
+      }
+      break;
     case 'verifying':
     case 'installing':
       updateBusy = true;

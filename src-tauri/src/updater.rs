@@ -390,9 +390,24 @@ impl Sha256 {
     }
 }
 
+#[cfg(any(windows, test))]
+fn matches_remaining_range(header: &str, offset: u64, size: Option<u64>) -> bool {
+    let Some((range, total)) = header.trim().strip_prefix("bytes ").and_then(|s| s.split_once('/')) else {
+        return false;
+    };
+    let Some((start, end)) = range.split_once('-') else {
+        return false;
+    };
+    let (Ok(start), Ok(end), Ok(total)) = (start.parse::<u64>(), end.parse::<u64>(), total.parse::<u64>()) else {
+        return false;
+    };
+    start == offset && end >= start && end.checked_add(1) == Some(total)
+        && size.is_none_or(|expected| expected == total)
+}
+
 #[cfg(windows)]
 mod winhttp_client {
-    use super::parse_http_url;
+    use super::{matches_remaining_range, parse_http_url};
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::GetLastError;
@@ -402,7 +417,8 @@ mod winhttp_client {
         WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_FLAG_SECURE,
         WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
-        WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+        WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_QUERY_CONTENT_RANGE, WINHTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_QUERY_STATUS_CODE,
     };
 
     struct Handle(*mut c_void);
@@ -421,6 +437,23 @@ mod winhttp_client {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
+    pub enum StreamError {
+        Network(String),
+        Http(u32),
+        InvalidRange,
+        Other(String),
+    }
+
+    impl StreamError {
+        pub fn message(self) -> String {
+            match self {
+                Self::Network(message) | Self::Other(message) => message,
+                Self::Http(status) => format!("服务器返回 HTTP {status}"),
+                Self::InvalidRange => "服务器无法从断点继续下载".to_string(),
+            }
+        }
+    }
+
     /// Performs a native WinHTTP GET request (no PowerShell / curl child process),
     /// streaming response chunks into `on_chunk`. Supports Win7 SP1 through Win11
     /// and honors system / PAC proxies automatically.
@@ -429,9 +462,11 @@ mod winhttp_client {
         user_agent: &str,
         extra_headers: Option<&str>,
         receive_timeout_ms: i32,
+        resume: Option<(u64, Option<u64>)>,
         mut on_chunk: impl FnMut(&[u8]) -> Result<(), String>,
-    ) -> Result<(), String> {
-        let (is_https, host, port, path) = parse_http_url(url)?;
+    ) -> Result<(), StreamError> {
+        use StreamError::{Http, InvalidRange, Network, Other};
+        let (is_https, host, port, path) = parse_http_url(url).map_err(Other)?;
         let ua_w = to_wide(user_agent);
 
         // Win8.1/10/11: AUTOMATIC_PROXY reads user IE/system proxy & PAC automatically.
@@ -458,7 +493,7 @@ mod winhttp_client {
         };
         if session_raw.is_null() {
             let err = unsafe { GetLastError() };
-            return Err(format!("初始化 WinHTTP 会话失败 (错误码 {})", err));
+            return Err(Other(format!("初始化 WinHTTP 会话失败 (错误码 {err})")));
         }
         let session = Handle(session_raw);
 
@@ -487,7 +522,7 @@ mod winhttp_client {
         let connect_raw = unsafe { WinHttpConnect(session.0, host_w.as_ptr(), port, 0) };
         if connect_raw.is_null() {
             let err = unsafe { GetLastError() };
-            return Err(format!("连接更新服务器失败 (错误码 {})", err));
+            return Err(Network(format!("连接更新服务器失败 (错误码 {err})")));
         }
         let connect = Handle(connect_raw);
 
@@ -507,11 +542,12 @@ mod winhttp_client {
         };
         if req_raw.is_null() {
             let err = unsafe { GetLastError() };
-            return Err(format!("创建更新请求失败 (错误码 {})", err));
+            return Err(Other(format!("创建更新请求失败 (错误码 {err})")));
         }
         let request = Handle(req_raw);
 
-        let headers_w = extra_headers.map(to_wide);
+        let range_header = resume.map(|(offset, _)| format!("Range: bytes={offset}-\r\n"));
+        let headers_w = range_header.as_deref().or(extra_headers).map(to_wide);
         let (hdr_ptr, hdr_len) = match &headers_w {
             Some(buf) => (buf.as_ptr(), (buf.len().saturating_sub(1)) as u32),
             None => (null(), 0),
@@ -522,13 +558,13 @@ mod winhttp_client {
         };
         if sent == 0 {
             let err = unsafe { GetLastError() };
-            return Err(format!("连接 GitHub 检查更新失败，请检查网络或代理 (错误码 {})", err));
+            return Err(Network(format!("连接 GitHub 失败，请检查网络或代理 (错误码 {err})")));
         }
 
         let received = unsafe { WinHttpReceiveResponse(request.0, null_mut()) };
         if received == 0 {
             let err = unsafe { GetLastError() };
-            return Err(format!("等待 GitHub 响应失败，请检查网络或代理 (错误码 {})", err));
+            return Err(Network(format!("等待 GitHub 响应失败，请检查网络或代理 (错误码 {err})")));
         }
 
         let mut status_code: u32 = 0;
@@ -545,10 +581,33 @@ mod winhttp_client {
         };
         if got_status == 0 {
             let err = unsafe { GetLastError() };
-            return Err(format!("读取 HTTP 状态码失败 (错误码 {})", err));
+            return Err(Other(format!("读取 HTTP 状态码失败 (错误码 {err})")));
+        }
+        if resume.is_some() && status_code == 416 {
+            return Err(InvalidRange);
         }
         if !(200..=299).contains(&status_code) {
-            return Err(format!("服务器返回 HTTP {}", status_code));
+            return Err(Http(status_code));
+        }
+        if status_code == 206 && resume.is_none() {
+            return Err(InvalidRange);
+        }
+        if let Some((offset, size)) = resume {
+            if status_code != 206 {
+                return Err(InvalidRange);
+            }
+            let mut range = [0u16; 128];
+            let mut range_size = std::mem::size_of_val(&range) as u32;
+            let got_range = unsafe {
+                WinHttpQueryHeaders(
+                    request.0, WINHTTP_QUERY_CONTENT_RANGE, null(), range.as_mut_ptr().cast(),
+                    &mut range_size, null_mut(),
+                )
+            };
+            let end = range.iter().position(|&unit| unit == 0).unwrap_or(range.len());
+            if got_range == 0 || !matches_remaining_range(&String::from_utf16_lossy(&range[..end]), offset, size) {
+                return Err(InvalidRange);
+            }
         }
 
         let mut buf = vec![0u8; 32 * 1024];
@@ -556,7 +615,7 @@ mod winhttp_client {
             let mut available: u32 = 0;
             if unsafe { WinHttpQueryDataAvailable(request.0, &mut available) } == 0 {
                 let err = unsafe { GetLastError() };
-                return Err(format!("读取网络数据流失败 (错误码 {})", err));
+                return Err(Network(format!("读取网络数据流失败 (错误码 {err})")));
             }
             if available == 0 {
                 break;
@@ -575,12 +634,12 @@ mod winhttp_client {
                 } == 0
                 {
                     let err = unsafe { GetLastError() };
-                    return Err(format!("读取响应内容失败 (错误码 {})", err));
+                    return Err(Network(format!("读取响应内容失败 (错误码 {err})")));
                 }
                 if bytes_read == 0 {
                     break;
                 }
-                on_chunk(&buf[..bytes_read as usize])?;
+                on_chunk(&buf[..bytes_read as usize]).map_err(Other)?;
                 remaining = remaining.saturating_sub(bytes_read as usize);
             }
         }
@@ -593,13 +652,13 @@ mod winhttp_client {
 fn fetch_json_from_url(url: &str, accept: Option<&str>, timeout_ms: i32) -> Result<String, String> {
     let ua = format!("KuroFufu/{}", CURRENT_VERSION);
     let mut body = Vec::with_capacity(8192);
-    winhttp_client::get_stream(url, &ua, accept, timeout_ms, |chunk| {
+    winhttp_client::get_stream(url, &ua, accept, timeout_ms, None, |chunk| {
         if body.len() + chunk.len() > 2 * 1024 * 1024 {
             return Err("更新接口响应过大".to_string());
         }
         body.extend_from_slice(chunk);
         Ok(())
-    })?;
+    }).map_err(winhttp_client::StreamError::message)?;
 
     let text = String::from_utf8_lossy(&body).trim().to_string();
     if text.is_empty() {
@@ -750,6 +809,31 @@ fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, info:
     );
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+const DOWNLOAD_ATTEMPTS: usize = 5;
+
+#[cfg(any(windows, target_os = "macos"))]
+enum DownloadProgress {
+    Transferring { bytes: u64, kib_per_second: u64 },
+    Retrying { retained_bytes: u64 },
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn emit_download_progress(app: &AppHandle, expected_size: Option<u64>, progress: DownloadProgress) {
+    let message = match progress {
+        DownloadProgress::Transferring { bytes, kib_per_second } => {
+            let amount = match expected_size {
+                Some(total) => format!("{}%", (bytes.saturating_mul(100) / total).min(100)),
+                None => format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0)),
+            };
+            format!("{amount} · {kib_per_second} KiB/s")
+        }
+        DownloadProgress::Retrying { retained_bytes: 0 } => "连接中断，正在重试…".to_string(),
+        DownloadProgress::Retrying { .. } => "下载中断，正在续传…".to_string(),
+    };
+    emit_progress(app, "download_progress", message, None);
+}
+
 pub fn open_url_in_browser(url: &str) {
     #[cfg(windows)]
     {
@@ -780,47 +864,110 @@ pub fn open_url_in_browser(url: &str) {
     }
 }
 
+fn open_update_download_in_browser(app: &AppHandle, info: &UpdateInfo) {
+    let url = info.download_url.as_deref().unwrap_or(&info.release_url);
+    open_url_in_browser(url);
+    emit_progress(
+        app,
+        "browser_download",
+        format!("已在浏览器打开 v{} 下载", info.latest_version),
+        Some(info.clone()),
+    );
+}
+
 #[cfg(windows)]
-fn download_and_verify_windows(url: &str, dest: &PathBuf, expected_sha256: Option<&str>) -> Result<(), String> {
-    use std::io::Write;
+fn download_and_verify_windows(
+    url: &str,
+    dest: &std::path::Path,
+    expected_size: Option<u64>,
+    expected_sha256: Option<&str>,
+    mut report: impl FnMut(DownloadProgress),
+) -> Result<(), String> {
+    use std::io::{Seek, SeekFrom, Write};
+    use std::time::{Duration, Instant};
+    use winhttp_client::StreamError;
 
     let part_path = dest.with_extension("part");
-    let _ = std::fs::remove_file(&part_path);
-    let mut file = std::fs::File::create(&part_path)
-        .map_err(|e| format!("无法创建下载临时文件: {}", e))?;
-
     let ua = format!("KuroFufu/{}", CURRENT_VERSION);
-    let mut hasher = Sha256::new();
-    let mut total_bytes: u64 = 0;
+    let expected_sha256 = expected_sha256.map(str::trim).filter(|digest| !digest.is_empty());
+    let timeout = "连接 GitHub 下载超时，请重试";
+    let result = (|| {
+        let mut file = std::fs::File::create(&part_path)
+            .map_err(|err| format!("无法创建下载临时文件: {err}"))?;
+        let deadline = Instant::now() + Duration::from_secs(240);
+        let mut hasher = Sha256::new();
+        let mut total_bytes = 0u64;
+        let mut failure = timeout.to_string();
 
-    let download_res = winhttp_client::get_stream(url, &ua, None, 180_000, |chunk| {
-        file.write_all(chunk)
-            .map_err(|e| format!("写入安装包失败: {}", e))?;
-        hasher.update(chunk);
-        total_bytes += chunk.len() as u64;
-        Ok(())
-    });
-
-    drop(file);
-    if let Err(err) = download_res {
-        let _ = std::fs::remove_file(&part_path);
-        return Err(err);
-    }
-
-    if total_bytes < 500_000 {
-        let _ = std::fs::remove_file(&part_path);
-        return Err("下载文件不完整".to_string());
-    }
-
-    if let Some(expected) = expected_sha256 {
-        let expected_clean = expected.trim().to_ascii_lowercase();
-        if !expected_clean.is_empty() {
-            let actual = hasher.finish_hex();
-            if actual != expected_clean {
-                let _ = std::fs::remove_file(&part_path);
-                return Err(format!("SHA-256 校验失败: {}", actual));
+        for attempt in 0..DOWNLOAD_ATTEMPTS {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(timeout.to_string());
+            }
+            if attempt > 0 {
+                report(DownloadProgress::Retrying { retained_bytes: total_bytes });
+            }
+            let resume = (total_bytes > 0).then_some((total_bytes, expected_size));
+            let mut sample_at = Instant::now();
+            let mut sample_bytes = total_bytes;
+            let result = winhttp_client::get_stream(
+                url, &ua, None, remaining.as_millis().clamp(1, 15_000) as i32, resume,
+                |chunk| {
+                    if Instant::now() >= deadline {
+                        return Err(timeout.to_string());
+                    }
+                    total_bytes += chunk.len() as u64;
+                    if expected_size.is_some_and(|size| total_bytes > size) {
+                        return Err("下载文件大小与发布信息不符".to_string());
+                    }
+                    file.write_all(chunk).map_err(|err| format!("写入安装包失败: {err}"))?;
+                    hasher.update(chunk);
+                    let elapsed = sample_at.elapsed();
+                    if elapsed >= Duration::from_millis(500) {
+                        let speed = ((total_bytes - sample_bytes) as f64 / elapsed.as_secs_f64() / 1024.0) as u64;
+                        report(DownloadProgress::Transferring { bytes: total_bytes, kib_per_second: speed });
+                        sample_at = Instant::now();
+                        sample_bytes = total_bytes;
+                    }
+                    Ok(())
+                },
+            );
+            let restart = match result {
+                Ok(()) if total_bytes >= 500_000 && expected_size.is_none_or(|size| total_bytes == size) => {
+                    if let Some(expected) = expected_sha256 {
+                        if !hasher.finish_hex().eq_ignore_ascii_case(expected) {
+                            return Err("安装包 SHA-256 校验未通过".to_string());
+                        }
+                    }
+                    return Ok(());
+                }
+                Ok(()) => {
+                    failure = "下载文件不完整，请重试".to_string();
+                    false
+                }
+                Err(error @ (StreamError::Network(_) | StreamError::Http(408 | 429 | 500..=599))) => {
+                    failure = error.message();
+                    false
+                }
+                Err(StreamError::InvalidRange) => {
+                    failure = StreamError::InvalidRange.message();
+                    true
+                }
+                Err(error) => return Err(error.message()),
+            };
+            // Resuming combines bytes from separate requests. Verify them against a release digest.
+            if total_bytes > 0 && (restart || expected_sha256.is_none()) {
+                file.set_len(0).and_then(|_| file.seek(SeekFrom::Start(0)))
+                    .map_err(|err| format!("无法重置下载文件: {err}"))?;
+                hasher = Sha256::new();
+                total_bytes = 0;
             }
         }
+        Err(failure)
+    })();
+    if let Err(err) = result {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(err);
     }
 
     let _ = std::fs::remove_file(dest);
@@ -842,16 +989,12 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
             .map(|n| n.to_ascii_lowercase().ends_with(".zip"))
             .unwrap_or(false)
     {
-        let target_url = info.download_url.as_deref().unwrap_or(&info.release_url);
-        open_url_in_browser(target_url);
-        emit_progress(
-            app,
-            "up_to_date",
-            format!("已在浏览器打开 v{} Win7 兼容整合包下载页", info.latest_version),
-            Some(info.clone()),
-        );
+        open_update_download_in_browser(app, info);
         return Ok(());
     }
+
+    static INSTALL_LOCK: Mutex<()> = Mutex::new(());
+    let _install = INSTALL_LOCK.try_lock().map_err(|_| "已有 Windows 更新正在进行".to_string())?;
 
     let url = info
         .download_url
@@ -865,7 +1008,7 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
     emit_progress(
         app,
         "downloading",
-        format!("正在下载 v{}...", info.latest_version),
+        format!("正在连接 GitHub 下载 v{}…", info.latest_version),
         Some(info.clone()),
     );
 
@@ -874,7 +1017,14 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
     let safe_name = asset_name.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_");
     let target_file = temp_dir.join(safe_name);
 
-    download_and_verify_windows(url, &target_file, info.asset_sha256.as_deref())?;
+    let expected_size = info.asset_size.filter(|size| *size > 0);
+    download_and_verify_windows(
+        url,
+        &target_file,
+        expected_size,
+        info.asset_sha256.as_deref(),
+        |progress| emit_download_progress(app, expected_size, progress),
+    )?;
 
     emit_progress(
         app,
@@ -945,8 +1095,130 @@ fn find_current_macos_app_bundle() -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
+fn download_macos_archive(
+    url: &str,
+    path: &std::path::Path,
+    expected_size: Option<u64>,
+    can_resume: bool,
+    mut report: impl FnMut(DownloadProgress),
+) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let file_size = || std::fs::metadata(path).map_or(0, |metadata| metadata.len());
+    let deadline = Instant::now() + Duration::from_secs(240);
+    let mut failure = "下载超时，请重试".to_string();
+
+    for attempt in 0..DOWNLOAD_ATTEMPTS {
+        let remaining = deadline.saturating_duration_since(Instant::now()).as_secs();
+        if remaining == 0 {
+            break;
+        }
+
+        let start_offset = file_size();
+        if attempt > 0 {
+            report(DownloadProgress::Retrying {
+                retained_bytes: start_offset,
+            });
+        }
+        let mut curl = Command::new("/usr/bin/curl");
+        curl.args([
+            "-fsSL",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            &remaining.to_string(),
+            "--speed-time",
+            "15",
+            "--speed-limit",
+            "1",
+            "--write-out",
+            "%{http_code}",
+            "--user-agent",
+            &format!("KuroFufu/{}", CURRENT_VERSION),
+        ]);
+        if start_offset > 0 {
+            curl.args(["--continue-at", "-"]);
+        }
+        let mut child = curl
+            .arg("--output")
+            .arg(path)
+            .arg(url)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|err| format!("无法启动下载: {err}"))?;
+
+        let mut last_sample = Instant::now();
+        let (mut last_size, mut last_speed) = (start_offset, 0);
+        while child
+            .try_wait()
+            .map_err(|err| format!("无法读取下载状态: {err}"))?
+            .is_none()
+        {
+            std::thread::sleep(Duration::from_millis(500));
+            let bytes = file_size();
+            let elapsed = last_sample.elapsed().as_secs_f64();
+            let speed = (bytes.saturating_sub(last_size) as f64 / elapsed / 1024.0) as u64;
+            if bytes != last_size || speed != last_speed {
+                report(DownloadProgress::Transferring {
+                    bytes,
+                    kib_per_second: speed,
+                });
+            }
+            last_sample = Instant::now();
+            last_size = bytes;
+            last_speed = speed;
+        }
+
+        let result = child
+            .wait_with_output()
+            .map_err(|err| format!("下载失败: {err}"))?;
+        let size = file_size();
+        if result.status.success()
+            && size > 0
+            && expected_size.is_none_or(|expected| size == expected)
+        {
+            return Ok(());
+        }
+        if expected_size.is_some_and(|expected| size > expected) {
+            return Err("下载文件大小与发布信息不符".to_string());
+        }
+
+        let code = result.status.code();
+        let http = String::from_utf8_lossy(&result.stdout)
+            .trim()
+            .parse::<u16>()
+            .unwrap_or(0);
+        let cannot_resume = start_offset > 0 && (matches!(code, Some(33 | 36)) || http == 416);
+        failure = match (code, http) {
+            (Some(28), _) => "连接 GitHub 下载超时，请重试".to_string(),
+            (_, 400..=599) => format!("下载失败（HTTP {http}）"),
+            (Some(0 | 18), _) => "下载文件不完整，请重试".to_string(),
+            _ => "连接 GitHub 下载失败，请重试".to_string(),
+        };
+        let retryable = cannot_resume
+            || matches!(code, Some(0 | 5 | 6 | 7 | 16 | 18 | 28 | 35 | 52 | 55 | 56 | 92))
+            || matches!(http, 408 | 429 | 500..=599);
+        if !retryable || attempt + 1 == DOWNLOAD_ATTEMPTS {
+            break;
+        }
+        // Without a digest, a file from multiple requests cannot be checked against the release.
+        if size > 0 && (!can_resume || cannot_resume) {
+            std::fs::remove_file(path).map_err(|err| format!("无法重置下载文件: {err}"))?;
+        }
+    }
+    Err(failure)
+}
+
+#[cfg(target_os = "macos")]
 fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String> {
     use std::process::Command;
+
+    static INSTALL_LOCK: Mutex<()> = Mutex::new(());
+    let _install = INSTALL_LOCK
+        .try_lock()
+        .map_err(|_| "已有 macOS 更新正在进行".to_string())?;
 
     let url = info
         .download_url
@@ -958,7 +1230,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
         .unwrap_or("KuroFufu-macos-arm64.app.tar.gz");
 
     if !asset_name.to_ascii_lowercase().ends_with(".tar.gz") {
-        open_url_in_browser(url);
+        open_update_download_in_browser(app, info);
         return Ok(());
     }
 
@@ -968,7 +1240,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
     emit_progress(
         app,
         "downloading",
-        format!("正在下载 macOS v{}...", info.latest_version),
+        format!("正在连接 GitHub 下载 v{}…", info.latest_version),
         Some(info.clone()),
     );
 
@@ -977,25 +1249,14 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
     std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
     let archive_path = temp_dir.join("KuroFufu-update.app.tar.gz");
 
-    let dl = Command::new("/usr/bin/curl")
-        .args([
-            "-fsSL",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "240",
-            "-H",
-            &format!("User-Agent: KuroFufu/{}", CURRENT_VERSION),
-            "-o",
-            archive_path.to_str().unwrap_or("/tmp/KuroFufu-update.app.tar.gz"),
-            url,
-        ])
-        .output()
-        .map_err(|e| format!("下载失败: {}", e))?;
-
-    if !dl.status.success() {
-        return Err("下载 macOS 更新包失败".to_string());
-    }
+    let expected_size = info.asset_size.filter(|size| *size > 0);
+    download_macos_archive(
+        url,
+        &archive_path,
+        expected_size,
+        info.asset_sha256.is_some(),
+        |progress| emit_download_progress(app, expected_size, progress),
+    )?;
 
     // Verify SHA-256 if GitHub Release provided a digest
     if let Some(expected_sha) = info.asset_sha256.as_deref() {
@@ -1125,14 +1386,7 @@ pub fn perform_update_install(app: &AppHandle, info: UpdateInfo) -> Result<(), S
 
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
-        let target_url = info.download_url.as_deref().unwrap_or(&info.release_url);
-        open_url_in_browser(target_url);
-        emit_progress(
-            app,
-            "up_to_date",
-            format!("已在浏览器打开 v{} 安装包下载页", info.latest_version),
-            Some(info),
-        );
+        open_update_download_in_browser(app, &info);
         Ok(())
     }
 }
@@ -1161,6 +1415,88 @@ pub fn start_background_update_checker(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resumed_download_requires_the_requested_range() {
+        assert!(matches_remaining_range("bytes 42-99/100", 42, Some(100)));
+        assert!(matches_remaining_range("bytes 42-99/100", 42, None));
+        assert!(!matches_remaining_range("bytes 41-99/100", 42, Some(100)));
+        assert!(!matches_remaining_range("bytes 42-98/100", 42, Some(100)));
+        assert!(!matches_remaining_range("bytes 42-99/100", 42, Some(101)));
+        assert!(!matches_remaining_range("bytes */100", 42, Some(100)));
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn desktop_download_recovers_from_a_truncated_response() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        for supports_range in [true, false] {
+            let payload: Vec<u8> = (0..640_000).map(|index| (index % 251) as u8).collect();
+            let split = 256 * 1024;
+            let server_payload = payload.clone();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/update", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let request_count = if supports_range { 2 } else { 3 };
+                for (attempt, connection) in listener.incoming().take(request_count).enumerate() {
+                    let mut connection = connection.unwrap();
+                    connection.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                    let request = BufReader::new(&mut connection)
+                        .lines()
+                        .map(Result::unwrap)
+                        .take_while(|line| !line.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                        .to_ascii_lowercase();
+                    if attempt == 1 {
+                        assert!(request.contains(&format!("range: bytes={split}-")));
+                    } else {
+                        assert!(!request.contains("range: bytes="));
+                    }
+
+                    let total = server_payload.len();
+                    if attempt == 1 && supports_range {
+                        write!(connection, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {split}-{}/{total}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", total - 1, total - split).unwrap();
+                        connection.write_all(&server_payload[split..]).unwrap();
+                    } else {
+                        write!(connection, "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n").unwrap();
+                        if attempt != 1 {
+                            let end = if attempt == 0 { split } else { total };
+                            connection.write_all(&server_payload[..end]).unwrap();
+                        }
+                    }
+                }
+            });
+
+            let target = std::env::temp_dir().join(format!(
+                "kurofufu-download-test-{}-{supports_range}", std::process::id()
+            ));
+            let mut retries = Vec::new();
+            let report = |progress| {
+                if let DownloadProgress::Retrying { retained_bytes } = progress {
+                    retries.push(retained_bytes);
+                }
+            };
+            let size = Some(payload.len() as u64);
+            #[cfg(target_os = "macos")]
+            download_macos_archive(&url, &target, size, true, report).unwrap();
+            #[cfg(windows)]
+            {
+                let mut digest = Sha256::new();
+                digest.update(&payload);
+                download_and_verify_windows(&url, &target, size, Some(&digest.finish_hex()), report).unwrap();
+            }
+            let downloaded = std::fs::read(&target).unwrap();
+            std::fs::remove_file(target).unwrap();
+            server.join().unwrap();
+            assert_eq!(downloaded, payload);
+            let expected_retries = if supports_range { vec![split as u64] } else { vec![split as u64, 0] };
+            assert_eq!(retries, expected_retries);
+        }
+    }
 
     #[test]
     fn semver_comparison_works() {
