@@ -241,7 +241,7 @@ export class FufuRenderer3D {
       if (weight > 0) mouse.addScaledVector(desk.mouseContactWorld(button).sub(mouseBase), weight);
     }
     const target = (id: string | null | undefined) => id && desk.getKeyById(id) ? desk.keyTopWorld(id) : null;
-    const gazeTarget = pose.lookMouse ? mouse : target(pose.lookKey);
+    const gazeTarget = target(pose.lookKey);
     const controls = ([-1, 1] as const).map((side) => {
       const tap = side < 0 ? pose.left : pose.right;
       return { side, tap, key: target(tap?.id) };

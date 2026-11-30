@@ -49,7 +49,6 @@ export interface FufuPose {
   leftPonytail: FufuTapPose | null;
   rightPonytail: FufuTapPose | null;
   lookKey: string | null;
-  lookMouse: boolean;
   lookPointer: Point | null;
   mouseReach: number;
   mouseHeld: boolean;
@@ -328,7 +327,6 @@ export class FufuMotion {
       }
     }
     if (click && now - click.at < 155 && click.at >= clickAt) button = click.button;
-    if (click && now - click.at < AVATAR_GAZE_HOLD_MS) clickAt = Math.max(clickAt, click.at);
     for (const [i, candidate] of FUFU_MOUSE_BUTTONS.entries()) {
       const goal = candidate === button ? 1 : 0;
       const weight = blend(this.mouseClickWeights[i], goal, 36);
@@ -388,10 +386,8 @@ export class FufuMotion {
     const key = now - this.lastLookAt < AVATAR_GAZE_HOLD_MS ? newest?.id ?? null : heldTap?.id ?? null;
     const canLook = !this.privacy && !pet && !fromWake && sleep < 0.5;
     const keyAt = key ? this.lastLookAt : -Infinity;
-    const lookAtClick = clickAt !== -Infinity && clickAt >= keyAt;
     const lookPointer = canLook && cursor && now - cursor.movedAt < AVATAR_GAZE_HOLD_MS
-      && cursor.movedAt > Math.max(keyAt, lookAtClick ? clickAt : -Infinity) ? cursor : null;
-    const lookMouse = canLook && !lookPointer && (lookAtClick || (mouse && !key));
+      && cursor.movedAt > keyAt ? cursor : null;
     const typing = now - this.lastKeyAt < AVATAR_TYPING_HOLD_MS || left !== null || right !== null || leftPonytail !== null || rightPonytail !== null;
     this.body.update(dt, now, is108, typing, mouse, this.heldMouseX ?? this.mouseX, this.privacy, this.lastPrivacyKey);
     this.cover = blend(this.cover, this.privacy ? 1 : 0, 26);
@@ -422,7 +418,7 @@ export class FufuMotion {
     };
     return {
       now, left, right, leftPonytail, rightPonytail,
-      lookKey: canLook && !lookMouse && !lookPointer ? key : null, lookMouse, lookPointer, mouseHeld, mouseReach,
+      lookKey: canLook && !lookPointer ? key : null, lookPointer, mouseHeld, mouseReach,
       mouseClickWeights: this.mouseClickWeights.slice(),
       handSway: clamp(mouseReach - this.handFollow, -0.55, 0.55) * 0.52,
       shift: this.body.shift / FUFU_ART_UNITS, tilt: this.body.tilt, bob: breathing / FUFU_ART_UNITS,

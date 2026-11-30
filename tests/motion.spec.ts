@@ -43,6 +43,33 @@ test('moving the mouse reaches for it and typing still works while holding it', 
   expect(released.right).toBeNull();
 });
 
+test('scrolling and clicking preserve pointer gaze and still animate the mouse', async ({ desktop }) => {
+  await emit(desktop, 'kuro-cursor', { relX: 0.71, relY: 0.16, overFufu: false });
+  await desktop.clock.runFor(80);
+  const pointer = (await pose(desktop)).lookPointer;
+  expect(pointer).not.toBeNull();
+
+  await emit(desktop, 'kuro-input', { kind: 'mouseWheel', delta: 1 });
+  await desktop.clock.runFor(100);
+  const scrolling = await pose(desktop);
+  expect(scrolling.lookPointer).toEqual(pointer);
+  expect(scrolling.mouseReach).toBeGreaterThan(0.9);
+  expect(scrolling.mouseClickWeights[2]).toBeGreaterThan(0.9);
+
+  await emit(desktop, 'kuro-input', { kind: 'mouseDown', button: 'left' });
+  await desktop.clock.runFor(100);
+  const clicking = await pose(desktop);
+  expect(clicking.lookPointer).toEqual(pointer);
+  expect(clicking.mouseClickWeights[0]).toBeGreaterThan(0.9);
+
+  await desktop.clock.runFor(850);
+  expect(await pose(desktop)).toMatchObject({ lookPointer: null, lookKey: null, mouseHeld: true });
+
+  await emit(desktop, 'kuro-input', { kind: 'keyDown', vk: 65, repeat: false });
+  await desktop.clock.runFor(100);
+  expect((await pose(desktop)).lookKey).toBe('a');
+});
+
 test('custom ponytail keys move from the tail back to a hand when ponytail typing is off', async ({ desktop }) => {
   await desktop.evaluate(() => window.desktopTest.patchSettings({ twinTailKeyMode: 'custom', twinTailKeyIds: ['a'] }));
   await emit(desktop, 'kuro-input', { kind: 'keyDown', vk: 65, repeat: false });

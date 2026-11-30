@@ -492,7 +492,7 @@ export class FufuRenderer2D {
       const point = id ? desk.key(id) : null;
       return point ? local(point) : null;
     };
-    const lookWorld = pose.lookPointer ?? (pose.lookMouse ? mouseWorld : pose.lookKey ? desk.key(pose.lookKey) : null);
+    const lookWorld = pose.lookPointer ?? (pose.lookKey ? desk.key(pose.lookKey) : null);
     const authoredArt = this.facingArt.complete && this.facingArt.naturalWidth > 0;
     const headPivotY = -0.62;
     const headDrop = pose.sleep * 0.044 + annoyed * 0.023 - startled * 0.016;
