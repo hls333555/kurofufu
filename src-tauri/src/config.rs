@@ -166,6 +166,8 @@ pub struct AppSettings {
     pub always_on_top: bool,
     pub click_through_locked: bool,
     pub show_key_bubbles: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_launch_app: Option<String>,
     pub autostart: bool,
     #[serde(default = "default_fufu_breed", alias = "catBreed")]
     pub fufu_breed: String,
@@ -222,6 +224,7 @@ impl Default for AppSettings {
             always_on_top: true,
             click_through_locked: false,
             show_key_bubbles: true,
+            quick_launch_app: None,
             autostart: false,
             fufu_breed: default_fufu_breed(),
             mcp_enabled: default_mcp_enabled(),
@@ -577,6 +580,7 @@ mod tests {
             "keyboardOrientation": "cat"
         }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
+        assert!(parsed.quick_launch_app.is_none());
         assert_eq!(parsed.twin_tail_key_mode, "smart");
         assert_eq!(parsed.twin_tail_key_ids, default_twin_tail_key_ids());
         assert_eq!(parsed.fufu_breed, "ragdoll");

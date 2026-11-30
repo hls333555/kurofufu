@@ -5,6 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TWIN_TAIL_KEY_IDS, type KeyboardOrientation, type TwinTailKeyMode } from './fufuEngine';
 import { FUFU_SKIN, type FufuSkinConfig } from './fufuSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
+import { bindQuickLaunchMenu, syncQuickLaunchMenu } from './quickLaunchMenu';
 import {
   applyDomTranslations,
   isMacPlatform,
@@ -21,6 +22,7 @@ interface AppSettings {
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
+  quickLaunchApp?: string;
   autostart: boolean;
   fufuBreed: string;
   mcpEnabled: boolean;
@@ -171,6 +173,7 @@ function syncUI(): void {
 
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
+  syncQuickLaunchMenu(settings.quickLaunchApp);
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
@@ -383,6 +386,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  bindQuickLaunchMenu();
   if (isMacPlatform()) {
     const shortcutBtn = document.getElementById('btn-desktop-shortcut');
     if (shortcutBtn) shortcutBtn.classList.add('hidden');

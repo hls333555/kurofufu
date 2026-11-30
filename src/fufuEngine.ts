@@ -11,6 +11,7 @@ import { fufuAudio } from './audio';
 import { resolveCustomSkin, type FufuSkinConfig, type ResolvedSkin } from './fufuSkins';
 import { FUFU_ACCENT, FUFU_ACCENT_SIDE, FUFU_ART_UNITS, FUFU_ID, FUFU_IDLE_FRAME_MS, FufuMotion, type FufuButton } from './fufuMotion';
 import { FufuRenderer2D } from './fufuRenderer';
+import type { FufuHeadHitRegion } from './fufuHeadHit';
 import { DaFeiYuRenderer, type DaFeiYuLayout } from './dafeiyuRenderer';
 import { AVATAR_EDGE_PROTECTED_KEYS, avatarBodyClipY, avatarPunctuationFlourish, drawAvatarAngerMark } from './desktopAvatar';
 
@@ -848,6 +849,7 @@ export class KuroFufuEngine {
   private fpsCap = 0;
   private sleepTrimSent = false;
   public onDeepSleep: (() => void) | null = null;
+  public onFufuHeadRendered: ((region: FufuHeadHitRegion | null) => void) | null = null;
 
   public setFpsCap(cap: number): void {
     this.fpsCap = cap === 30 ? 30 : cap === 60 ? 60 : 0;
@@ -2476,7 +2478,8 @@ export class KuroFufuEngine {
         if (!this.showKeyBubbles || this.privacyMode) return;
         this.drawKeyBubbles(ctx, faceBottom);
         this.drawMouseBadges(ctx);
-      });
+      }, this.onFufuHeadRendered !== null);
+      this.onFufuHeadRendered?.(this.fufuRenderer.headHitRegion);
       ctx.restore();
       return;
     }

@@ -1,9 +1,10 @@
-use std::ptr::NonNull;
+use std::{cell::RefCell, ptr::NonNull};
 
 use block2::RcBlock;
 use objc2::MainThreadMarker;
+use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSApplicationDidChangeScreenParametersNotification, NSNormalWindowLevel, NSScreen,
+    NSApplicationDidChangeScreenParametersNotification, NSEvent, NSEventMask, NSEventType, NSNormalWindowLevel, NSScreen,
     NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior as Behavior,
 };
 use objc2_core_foundation::{CFRetained, CFUUID};
@@ -73,6 +74,45 @@ fn with_native_window<T>(
     // Tauri owns the NSWindow, and the reference stays on the main thread for this call.
     let native = unsafe { native.as_ref()? };
     Some(action(mtm, native))
+}
+
+thread_local! {
+    static PET_MOUSE_DOWN: RefCell<Option<Retained<NSEvent>>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn track_pet_mouse_down(window: &WebviewWindow) {
+    let Some(number) = with_native_window(window, |_, native| native.windowNumber()) else {
+        return;
+    };
+    let handler = RcBlock::new(move |event: NonNull<NSEvent>| {
+        let current = unsafe { event.as_ref() };
+        PET_MOUSE_DOWN.with(|saved| {
+            let event = if current.r#type() == NSEventType::LeftMouseDown && current.windowNumber() == number {
+                unsafe { Retained::retain(event.as_ptr()) }
+            } else {
+                None
+            };
+            saved.replace(event);
+        });
+        event.as_ptr()
+    });
+    // AppKit copies the handler and keeps the local monitor registered until app exit.
+    let _ = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+        NSEventMask::LeftMouseDown | NSEventMask::LeftMouseUp,
+        &handler,
+    ) };
+}
+
+pub(crate) fn drag_from_pet_mouse_down(window: &WebviewWindow) -> bool {
+    with_native_window(window, |_, native| {
+        // Cocoa needs the original mouse-down, even when movement confirms a drag later.
+        if let Some(event) = PET_MOUSE_DOWN.with(|saved| saved.take()) {
+            native.performWindowDragWithEvent(&event);
+            true
+        } else {
+            false
+        }
+    }).unwrap_or(false)
 }
 
 fn bottom_right_frame(visible: NSRect, size: NSSize) -> NSRect {

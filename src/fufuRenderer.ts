@@ -11,6 +11,7 @@ import {
   type FufuButton, type FufuPose,
 } from './fufuMotion';
 import { fufuHairMorph } from './fufuPonytail';
+import { readHeadAlpha, type FufuHeadHitRegion, type HeadAlphaMask } from './fufuHeadHit';
 
 type Point = { x: number; y: number };
 type EyeAnchor = Point & { width: number };
@@ -74,6 +75,7 @@ const facing: Facing = {
   clips: [{ x: 96, y: 100 }, { x: 512, y: 104 }],
   mouth: { x: 278, y: 493 },
 };
+const facingLayerHeight = facing.head.h * HEAD.w / facing.head.w;
 const facingEyes = facing.eyes.map((eye) => ({ ...registered(eye, facing.head, HEAD), width: eye.width }));
 const facingClips = facing.clips.map((p) => registered(p, facing.head, HEAD));
 const facingMouth = registered(facing.mouth, facing.head, HEAD);
@@ -390,6 +392,8 @@ function restingStrandBounds(root: Point, tip: Point, index: number, tilt: numbe
 }
 
 export class FufuRenderer2D {
+  public headHitRegion: FufuHeadHitRegion | null = null;
+  private headAlpha: HeadAlphaMask | null = null;
   private readonly art = getFufuAtlas();
   private readonly facingArt = new Image();
   private readonly torsoArt = new Image();
@@ -426,7 +430,7 @@ export class FufuRenderer2D {
   private readonly hairTracks = [new FufuContactTrack<Point>(), new FufuContactTrack<Point>()];
 
   public draw(ctx: CanvasRenderingContext2D, pose: FufuPose, desk: FufuDesk2D, drawDesk: (part: 'keyboard' | 'mouse', drawShadows?: () => void) => void, dt: number,
-    drawBubbles?: (faceBottom: number) => void): void {
+    drawBubbles?: (faceBottom: number) => void, trackHead = false): void {
     const art = this.art;
     if (!art.complete || !art.naturalWidth) {
       drawDesk('keyboard');
@@ -803,6 +807,16 @@ export class FufuRenderer2D {
       ctx.scale(ART_SCALE * headSquash, ART_SCALE * headSquash);
       ctx.translate(-418, -742);
       ctx.drawImage(this.headLayer, HEAD.x, HEAD.y);
+      if (trackHead && authoredArt) {
+        const matrix = ctx.getTransform()
+          .translate(HEAD.x, HEAD.y + HEAD.h - facingLayerHeight).scale(HEAD.w, facingLayerHeight);
+        const { width, height } = ctx.canvas;
+        this.headHitRegion = {
+          mask: this.headAlpha ??= readHeadAlpha(this.facingArt, facing.head),
+          transform: [matrix.a / width, matrix.b / height, matrix.c / width,
+            matrix.d / height, matrix.e / width, matrix.f / height],
+        };
+      }
       ctx.restore();
     };
     // Draw contact ripples below the limbs so they never tint the hair or the sleeves.
@@ -932,9 +946,7 @@ export class FufuRenderer2D {
     ctx.clearRect(0, 0, HEAD.w, HEAD.h);
     if (authored) {
       const { x, y, w, h } = facing.head;
-      const uniform = HEAD.w / w;
-      const height = h * uniform;
-      ctx.drawImage(this.facingArt, x, y, w, h, 0, HEAD.h - height, HEAD.w, height);
+      ctx.drawImage(this.facingArt, x, y, w, h, 0, HEAD.h - facingLayerHeight, HEAD.w, facingLayerHeight);
     } else {
       ctx.save();
       ctx.translate(-HEAD.x, -HEAD.y);

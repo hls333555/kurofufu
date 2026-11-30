@@ -10,6 +10,7 @@ mod macos_window;
 mod mcp;
 mod obs;
 mod privacy;
+mod quick_launch;
 mod tray;
 mod updater;
 #[cfg(windows)]
@@ -261,6 +262,8 @@ pub struct AppState {
     pub settings: Arc<Mutex<AppSettings>>,
     pub menu_open: Arc<AtomicBool>,
     twin_tail_picker_bounds: Arc<Mutex<Option<TwinTailPickerBounds>>>,
+    #[cfg(target_os = "macos")]
+    head_hit_region: Arc<Mutex<quick_launch::HeadHitRegion>>,
     pub menu_creating: Arc<AtomicBool>,
     pub menu_close_gen: Arc<AtomicU64>,
     pub menu_opened_at: Arc<Mutex<Instant>>,
@@ -426,6 +429,7 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
 
     {
         let mut s = state.settings.lock().unwrap();
+        patch.quick_launch_app.clone_from(&s.quick_launch_app);
         #[cfg(target_os = "macos")]
         {
             // Display placement is changed by the native menu and window drag, not by web settings.
@@ -769,7 +773,31 @@ fn set_dragging(state: State<'_, AppState>, dragging: bool) {
 /// Returns `true` when handled natively (Windows); `false` on other platforms so the frontend
 /// falls back to Tauri's `startDragging()`.
 #[tauri::command]
-async fn start_pet_drag(app: AppHandle) -> bool {
+async fn start_pet_drag(app: AppHandle, from_face: Option<bool>) -> bool {
+    #[cfg(target_os = "macos")]
+    if from_face == Some(true) {
+        let Some(win) = app.get_webview_window("main") else {
+            return false;
+        };
+        let (send, mut receive) = tauri::async_runtime::channel(1);
+        if app
+            .run_on_main_thread(move || {
+                let _ = send.try_send(macos_window::drag_from_pet_mouse_down(&win));
+            })
+            .is_ok()
+            && receive.recv().await == Some(true)
+        {
+            // The Window Server can consume mouse-up during a drag. Save after release.
+            let _ = tauri::async_runtime::spawn_blocking(|| {
+                while objc2_app_kit::NSEvent::pressedMouseButtons() & 1 != 0 {
+                    std::thread::sleep(Duration::from_millis(15));
+                }
+            }).await;
+        }
+        return true;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = from_face;
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::POINT;
@@ -1689,6 +1717,8 @@ fn start_hit_test_loop(
     paused_guard: Arc<AtomicBool>,
 ) {
     let twin_tail_picker_bounds = app.state::<AppState>().twin_tail_picker_bounds.clone();
+    #[cfg(target_os = "macos")]
+    let head_hit_region = app.state::<AppState>().head_hit_region.clone();
     std::thread::spawn(move || {
         let mut last_ignore: Option<bool> = None;
         let mut last_cursor: (i32, i32) = (i32::MIN, i32::MIN);
@@ -1897,6 +1927,9 @@ fn start_hit_test_loop(
             } else {
                 (false, false)
             };
+            #[cfg(target_os = "macos")]
+            let over_interactive = over_interactive
+                || (inside && !effective_locked && head_hit_region.lock().unwrap().contains(rx, ry));
             // While click-through is locked (and Alt is not held), suppress petting hover so users
             // aren't misled by squinting eyes when the fufu is intentionally click-through.
             let over_fufu = if effective_locked { false } else { raw_over_fufu };
@@ -2311,6 +2344,8 @@ pub fn run() {
             settings: settings_arc,
             menu_open,
             twin_tail_picker_bounds: Arc::new(Mutex::new(None)),
+            #[cfg(target_os = "macos")]
+            head_hit_region: Arc::new(Mutex::new(quick_launch::HeadHitRegion::default())),
             menu_creating,
             menu_close_gen: Arc::new(AtomicU64::new(0)),
             menu_opened_at,
@@ -2329,6 +2364,8 @@ pub fn run() {
             }
 
             if let Some(win) = app.get_webview_window("main") {
+                #[cfg(target_os = "macos")]
+                macos_window::track_pet_mouse_down(&win);
                 let (win_w, win_h) = window_dimensions(&s.keyboard_layout, s.scale);
                 let _ = win.set_size(Size::Logical(LogicalSize::new(win_w, win_h)));
                 #[cfg(not(target_os = "macos"))]
@@ -2504,6 +2541,11 @@ pub fn run() {
             get_obs_url,
             get_app_version,
             update_settings,
+            quick_launch::choose_app,
+            quick_launch::clear_app,
+            quick_launch::get_quick_launch_icon,
+            quick_launch::launch_app,
+            quick_launch::set_head_hit_region,
             open_context_menu,
             close_context_menu,
             open_twin_tail_picker_from_menu,

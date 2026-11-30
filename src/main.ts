@@ -9,7 +9,10 @@ import {
   type KeyboardOrientation,
   type TwinTailKeyMode,
 } from './fufuEngine';
+import { hitsFufuHead, type FufuHeadHitRegion, type HeadAlphaMask } from './fufuHeadHit';
 import { FUFU_SKIN, supports3D, type FufuSkinConfig } from './fufuSkins';
+import { bindQuickLaunchMenu, syncQuickLaunchMenu } from './quickLaunchMenu';
+import { clearQuickLaunchFeedback, showQuickLaunchFeedback, syncQuickLaunchIcon } from './quickLaunchFeedback';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -37,6 +40,7 @@ interface AppSettings {
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
+  quickLaunchApp?: string;
   autostart: boolean;
   fufuBreed: string;
   mcpEnabled: boolean;
@@ -352,6 +356,8 @@ function syncMenuUI(): void {
   };
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
+  syncQuickLaunchMenu(settings.quickLaunchApp);
+  syncQuickLaunchIcon(settings.quickLaunchApp);
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
@@ -828,6 +834,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  bindQuickLaunchMenu();
   engine.setFufuAppearance(FUFU_SKIN.id, FUFU_SKIN);
   engine.start();
 
@@ -1035,6 +1042,7 @@ async function bootstrap(): Promise<void> {
 
   await listen<boolean>('kuro-privacy', (ev) => {
     privacyActive = Boolean(ev.payload);
+    if (privacyActive) clearQuickLaunchFeedback();
     engine.setPrivacyMode(privacyActive);
     engine3d?.setPrivacyMode(privacyActive);
   });
@@ -1087,43 +1095,126 @@ async function bootstrap(): Promise<void> {
     canvas.classList.remove('twin-tail-key-hover');
   });
 
-  // Left-click keycap toggle in twin-tail-picker mode, OR drag to reposition transparent window (both 2D & 3D canvases!)
-  const handleCanvasMouseDown = async (e: MouseEvent) => {
-    if (e.button === 0) {
-      closeContextMenu();
-      if (twinTailPickerOpen) {
-        const hit = engine.hitTestKeyAtClientPoint(e.clientX, e.clientY);
-        if (hit) {
-          e.preventDefault();
-          e.stopPropagation();
-          toggleTwinTailKeyId(hit.id);
-          return;
-        }
+  const startPetDrag = async (fromFace = false) => {
+    canvas.classList.add('pet-dragging');
+    canvas3d.classList.add('pet-dragging');
+    void invoke('set_dragging', { dragging: true });
+    try {
+      const nativeHandled = await invoke<boolean>('start_pet_drag', { fromFace }).catch(() => false);
+      if (!nativeHandled) {
+        await getCurrentWindow().startDragging();
       }
-      if (settings.clickThroughLocked && !altOverride && !e.altKey) return;
-      canvas.classList.add('pet-dragging');
-      canvas3d.classList.add('pet-dragging');
-      void invoke('set_dragging', { dragging: true });
-      try {
-        const nativeHandled = await invoke<boolean>('start_pet_drag').catch(() => false);
-        if (!nativeHandled) {
-          await getCurrentWindow().startDragging();
-        }
-      } finally {
-        canvas.classList.remove('pet-dragging');
-        canvas3d.classList.remove('pet-dragging');
-        engine.onMouseUp('left');
-        engine3d?.onMouseUp('left');
-        void invoke('set_dragging', { dragging: false });
-        void invoke('save_window_pos');
+    } finally {
+      canvas.classList.remove('pet-dragging');
+      canvas3d.classList.remove('pet-dragging');
+      engine.onMouseUp('left');
+      engine3d?.onMouseUp('left');
+      void invoke('set_dragging', { dragging: false });
+      void invoke('save_window_pos');
+    }
+  };
+
+  const canInteract = (event: MouseEvent) => !settings.clickThroughLocked || altOverride || event.altKey;
+  const quickLaunchAvailable = () => Boolean(settings.quickLaunchApp && !active3d && !twinTailPickerOpen && !privacyActive);
+  let renderedHead: FufuHeadHitRegion | null = null;
+  if (isMacPlatform()) {
+    let sentTransform: FufuHeadHitRegion['transform'] | null = null;
+    let sentMask: HeadAlphaMask | null = null;
+    let lastSend = -Infinity;
+    let sending = false;
+    engine.onFufuHeadRendered = (region) => {
+      renderedHead = region;
+      const target = quickLaunchAvailable() ? region : null;
+      const transform = target?.transform ?? null;
+      const mask = target && target.mask !== sentMask ? target.mask : null;
+      const previous = sentTransform;
+      const now = performance.now();
+      if (sending || (transform && now - lastSend < 25)) return;
+      if (!mask && (transform === previous || (transform && previous
+        && transform.every((value, i) => Math.abs(value - previous[i]) < 0.001)))) return;
+      sending = true;
+      lastSend = now;
+      void invoke('set_head_hit_region', { transform, mask }).then(() => {
+        sentTransform = transform;
+        if (mask) sentMask = mask;
+      }).catch(() => {}).finally(() => { sending = false; });
+    };
+  }
+  const canQuickLaunch = (event: MouseEvent) => quickLaunchAvailable() && !event.ctrlKey && canInteract(event);
+  const launchSelectedApp = async (app: string) => {
+    const currentHead = () => quickLaunchAvailable() && settings.quickLaunchApp === app ? renderedHead : null;
+    void showQuickLaunchFeedback(app, currentHead);
+    try {
+      await invoke('launch_app', { expectedApp: app });
+    } catch {
+      showUpdateToast(t('menu.quick_launch_open_error'), { autoHideMs: 3200 });
+    }
+  };
+  let facePress: { x: number; y: number; count: number; app: string } | null = null;
+  let priorFaceClick: string | null = null;
+  const movedFromFacePress = (event: MouseEvent) => facePress !== null
+    && Math.hypot(event.clientX - facePress.x, event.clientY - facePress.y) >= 5;
+  const resetFacePress = () => {
+    facePress = null;
+    priorFaceClick = null;
+  };
+
+  const handleCanvasMouseDown = (e: MouseEvent) => {
+    facePress = null;
+    if (e.button !== 0) {
+      resetFacePress();
+      return;
+    }
+    closeContextMenu();
+    if (settings.quickLaunchApp && renderedHead && canQuickLaunch(e)
+      && hitsFufuHead(renderedHead, e.clientX / window.innerWidth, e.clientY / window.innerHeight)) {
+      facePress = { x: e.clientX, y: e.clientY, count: e.detail, app: settings.quickLaunchApp };
+      return;
+    }
+    resetFacePress();
+    if (twinTailPickerOpen) {
+      const hit = engine.hitTestKeyAtClientPoint(e.clientX, e.clientY);
+      if (hit) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleTwinTailKeyId(hit.id);
+        return;
       }
     }
+    if (canInteract(e)) void startPetDrag();
   };
   canvas.addEventListener('mousedown', handleCanvasMouseDown);
   canvas3d.addEventListener('mousedown', handleCanvasMouseDown);
 
+  window.addEventListener('mousemove', (e) => {
+    if (!facePress) return;
+    if (!(e.buttons & 1) || !canInteract(e)) {
+      resetFacePress();
+    } else if (movedFromFacePress(e)) {
+      resetFacePress();
+      void startPetDrag(true);
+    }
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (e.button !== 0 || !facePress) return;
+    const press = facePress;
+    if (movedFromFacePress(e) || !canQuickLaunch(e) || settings.quickLaunchApp !== press.app) {
+      resetFacePress();
+      return;
+    }
+    facePress = null;
+    if (press.count === 2 && priorFaceClick === press.app) {
+      priorFaceClick = null;
+      void launchSelectedApp(press.app);
+    } else {
+      priorFaceClick = press.count === 1 ? press.app : null;
+    }
+  });
+  window.addEventListener('blur', resetFacePress);
+
   // Right-click opens sleek dark glass settings menu (both 2D & 3D canvases!)
   const handleCanvasContextMenu = (e: MouseEvent) => {
+    resetFacePress();
     e.preventDefault();
     if (twinTailPickerSaving) return;
     if (twinTailPickerOpen) {
