@@ -32,13 +32,13 @@ KuroFufu は、初音ミク Fufu が登場する背景透過のデスクトッ�
 
 ## 📥 ダウンロードと対応環境
 
-インストーラーとリリースノートは [KuroFufu v1.1.0](https://github.com/hls333555/kurofufu/releases/tag/v1.1.0) に掲載されます。下記の手順でソースからビルドすることもできます。
+インストーラーとリリースノートは [KuroFufu v1.2.0](https://github.com/hls333555/kurofufu/releases/tag/v1.2.0) に掲載されます。下記の手順でソースからビルドすることもできます。
 
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
-| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-1.1.0-x64-setup.exe) |
-| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.app.tar.gz) |
-| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
+| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-1.2.0-x64-setup.exe) |
+| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-macos-arm64.app.tar.gz) |
+| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
 
@@ -63,6 +63,7 @@ macOS でキーボードとマウスに反応させるには「システム設�
 - **新しい表情**。マウスを素早く往復させると星目になります。約28秒（ブラウザ体験版では約18秒）操作しないとうたた寝し、熟睡時は20 FPSを目安に描画します。キー入力、クリック、スクロールで起こしたり、起きているときにキーを連打したりすると、頬を膨らませてツインテールを振ります。
 - **キーボードの向き**。既定は Fufu に向けた 65% コンパクト配列で、視聴者向きにも切り替えられます。既存の 108 キー設定は読み込めます。現在、画面の 108 キー切り替えボタンは無効です。
 - **デスクトップ操作**。透明部分はクリックを透過します。クリック透過をロックし、Alt または Option で一時解除できます。メニューやトレイから最前面表示、自動起動、20%–150% の拡縮を設定できます。Windows と macOS ではディスプレイを選択でき、macOS のメニューバーには背景透過の Fufu アイコンが表示されます。
+- **macOS のダブルクリック起動**。設定でアプリを選び、Fufu の頭をダブルクリックすると起動します。アプリのアイコンが頭上に浮かんで消えます。
 - **パスワード保護**。Windows と macOS でパスワード欄を検出するとキーの転送を抑制し、Fufu が目を覆ってキーボードをマスクします。ブラウザ体験版ではボタンまたはテスト用のパスワード欄で確認できます。
 - **OBS 透過ソース**。設定から有効にして URL をコピーします。既定の `http://127.0.0.1:27421/obs` を OBS の「ブラウザ」ソースに追加すると、キー操作、マウス操作、パスワード保護の状態が反映されます。「OBS のみ表示」でデスクトップ上のウィンドウを隠せます。
 - **更新と言語**。このフォークの GitHub Releases を確認できます。Windows インストーラー版と macOS 版はアプリ内更新に対応し、Linux ではブラウザでダウンロード先を開きます。デスクトップ版は日本語、英語、簡体字中国語、繁体字中国語、韓国語、システム言語に対応します。
@@ -114,7 +115,7 @@ gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurofufu-signing/
 
 ## 📈 リリースと開発状況
 
-現在のソースバージョンは **1.1.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
+現在のソースバージョンは **1.2.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
 
 ## ☕ フィードバックと応援
 

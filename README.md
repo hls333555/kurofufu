@@ -32,13 +32,13 @@ KuroFufu 是一款透明、可置顶的初音未来 Fufu 桌宠。它会跟随�
 
 ## 📥 下载与平台
 
-安装包和版本说明见 [KuroFufu v1.1.0](https://github.com/hls333555/kurofufu/releases/tag/v1.1.0)。也可以按下文步骤从源码构建。
+安装包和版本说明见 [KuroFufu v1.2.0](https://github.com/hls333555/kurofufu/releases/tag/v1.2.0)。也可以按下文步骤从源码构建。
 
 | 平台 | 当前发布工作流的产物 |
 | --- | --- |
-| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-1.1.0-x64-setup.exe) |
-| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-macos-arm64.app.tar.gz) |
-| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.1.0/KuroFufu-v1.1.0-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
+| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-1.2.0-x64-setup.exe) |
+| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-macos-arm64.app.tar.gz) |
+| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.2.0/KuroFufu-v1.2.0-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
 
 macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予「辅助功能」和「输入监控」。覆盖安装临时签名的测试包后，macOS 可能要求重新授权。[桌面发布工作流](.github/workflows/release.yml)
 
@@ -63,6 +63,7 @@ macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予
 - **新增表情**。快速来回甩动鼠标可触发星星眼。无操作约 28 秒（网页版约 18 秒）后 Fufu 会打瞌睡，深睡目标为 20 FPS。被敲键、点击或滚动吵醒，以及清醒时短时间内密集敲键，都会触发鼓腮和双马尾快甩。
 - **键盘朝向**。默认是 65% 紧凑布局、面向 Fufu，也可切为面向观众。108 键渲染与旧配置兼容，界面里的 108 键切换按钮暂时禁用。
 - **桌面控制**。透明区域点击穿透，可锁定穿透并用 Alt／Option 临时解锁。右键菜单或托盘提供置顶、开机自启和 20%–150% 缩放，Windows 和 macOS 可选择显示器。macOS 使用透明底的 Fufu 菜单栏图标。
+- **macOS 双击启动**。在设置里绑定一个 App，双击 Fufu 的头部即可打开，App 图标会同时从头顶上浮并淡出。
 - **密码隐私**。Windows 和 macOS 在检测到密码输入框时抑制按键转发，Fufu 双手遮眼，键盘显示遮罩并隐藏气泡。网页试玩可用隐私按钮或测试密码框体验。
 - **OBS 透明直播源**。在设置里开启并复制地址，默认是 `http://127.0.0.1:27421/obs`。把地址加到 OBS 的「浏览器」来源即可，画面会同步键鼠和隐私状态。也可开启「仅 OBS 显示」来隐藏桌宠窗口。
 - **更新与语言**。可从应用内检查当前 fork 的 GitHub Releases。Windows 安装版和 macOS 支持应用内更新，Linux 会在浏览器打开下载地址。桌面界面有简体中文、繁體中文、英语、日语、韩语及跟随系统。
@@ -114,7 +115,7 @@ gh secret set MACOS_SIGNING_CERT_PASSWORD < /path/outside/repo/kurofufu-signing/
 
 ## 📈 版本与项目进展
 
-当前源码版本为 **1.1.0**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
+当前源码版本为 **1.2.0**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
 
 ## ☕ 反馈与支持
 
