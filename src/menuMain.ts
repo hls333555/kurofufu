@@ -1,3 +1,4 @@
+import { bindCompanionMenu, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
 import { FUFU_ID } from './fufuMotion';
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
@@ -23,7 +24,10 @@ interface AppSettings {
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
+  showAgentSessions?: boolean;
   quickLaunchApp?: string;
+  companionEnabled?: boolean;
+  companionSound?: boolean;
   autostart: boolean;
   fufuBreed: string;
   mcpEnabled: boolean;
@@ -175,6 +179,7 @@ function syncUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   syncQuickLaunchMenu(settings.quickLaunchApp);
+  syncCompanionMenu(Boolean(settings.companionEnabled), Boolean(settings.companionSound), settings.showAgentSessions !== false);
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
@@ -271,10 +276,13 @@ function syncUI(): void {
 }
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
-  settings = { ...settings, ...patch };
-  syncUI();
+  const next = { ...settings, ...patch };
+  if (patch.companionEnabled === undefined) {
+    settings = next;
+    syncUI();
+  }
   try {
-    settings = await invoke<AppSettings>('update_settings', { patch: settings });
+    settings = await invoke<AppSettings>('update_settings', { patch: next });
     syncUI();
   } catch (err) {
     console.error('Failed to update settings:', err);
@@ -388,6 +396,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   bindQuickLaunchMenu();
+  bindCompanionMenu();
   if (isMacPlatform()) {
     const shortcutBtn = document.getElementById('btn-desktop-shortcut');
     if (shortcutBtn) shortcutBtn.classList.add('hidden');
@@ -427,6 +436,7 @@ async function bootstrap(): Promise<void> {
   switchTab(activeTab);
 
   if (inTauri) {
+    void watchCompanionStartError();
     const isWin7 = await invoke<boolean>('is_win7_ulw_mode').catch(() => false);
     if (isWin7) {
       document.documentElement.classList.add('win7-ulw-mode');
@@ -539,11 +549,20 @@ async function bootstrap(): Promise<void> {
     }
 
     switch (target.dataset.action) {
+      case 'toggle-companion':
+        void applySettingsPatch({ companionEnabled: !settings.companionEnabled });
+        break;
+      case 'toggle-companion-sound':
+        void applySettingsPatch({ companionSound: !settings.companionSound });
+        break;
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
         break;
       case 'toggle-bubbles':
         void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });
+        break;
+      case 'toggle-agent-sessions':
+        void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
         break;
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });

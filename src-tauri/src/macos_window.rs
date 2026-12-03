@@ -1,15 +1,15 @@
 use std::{cell::RefCell, ptr::NonNull};
 
 use block2::RcBlock;
-use objc2::MainThreadMarker;
-use objc2::rc::Retained;
+use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::rc::{Retained, Weak};
 use objc2_app_kit::{
     NSApplicationDidChangeScreenParametersNotification, NSEvent, NSEventMask, NSEventType, NSNormalWindowLevel, NSScreen,
-    NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior as Behavior,
+    NSStatusWindowLevel, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowCollectionBehavior as Behavior,
 };
 use objc2_core_foundation::{CFRetained, CFUUID};
 use objc2_foundation::{
-    NSNotification, NSNotificationCenter, NSNumber, NSOperationQueue, NSPoint, NSRect, NSSize,
+    NSNotification, NSNotificationCenter, NSNumber, NSObject, NSOperationQueue, NSPoint, NSRect, NSSize,
     NSString,
 };
 use tauri::menu::{CheckMenuItem, Submenu};
@@ -78,6 +78,77 @@ fn with_native_window<T>(
 
 thread_local! {
     static PET_MOUSE_DOWN: RefCell<Option<Retained<NSEvent>>> = const { RefCell::new(None) };
+    static CODEX_POPUP_HOVER: RefCell<Option<Retained<CodexPopupHover>>> = const { RefCell::new(None) };
+}
+
+struct CodexPopupHoverState {
+    app: AppHandle,
+    view: Weak<NSView>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = CodexPopupHoverState]
+    struct CodexPopupHover;
+
+    impl CodexPopupHover {
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, event: &NSEvent) {
+            self.report_position(event);
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.report_position(event);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.emit(None);
+        }
+    }
+);
+
+impl CodexPopupHover {
+    fn report_position(&self, event: &NSEvent) {
+        let point = self.ivars().view.load().and_then(|view| {
+            let bounds = view.bounds();
+            let point = view.convertPoint_fromView(event.locationInWindow(), None);
+            let x = (point.x - bounds.origin.x) / bounds.size.width;
+            let y = (point.y - bounds.origin.y) / bounds.size.height;
+            let y = if view.isFlipped() { y } else { 1.0 - y };
+            ((0.0..1.0).contains(&x) && (0.0..1.0).contains(&y)).then_some([x, y])
+        });
+        self.emit(point);
+    }
+
+    fn emit(&self, point: Option<[f64; 2]>) {
+        let _ = self.ivars().app.emit_to("codex-threads", "kuro-codex-popup-hover", point);
+    }
+}
+
+pub(crate) fn track_codex_popup_hover(window: &WebviewWindow) {
+    let window = window.clone();
+    let _ = window.clone().run_on_main_thread(move || {
+        with_native_window(&window, |mtm, native| {
+            let Some(view) = native.contentView() else { return };
+            let owner = CodexPopupHover::alloc(mtm).set_ivars(CodexPopupHoverState {
+                app: window.app_handle().clone(),
+                view: Weak::new(&view),
+            });
+            let owner: Retained<CodexPopupHover> = unsafe { msg_send![super(owner), init] };
+            // WKWebView normally tracks moves only while key. Keep this popup interactive after Codex takes focus.
+            let options = NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect
+                | NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::MouseMoved;
+            // AppKit holds the tracking area, and the popup keeps this owner alive until exit.
+            let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(
+                NSTrackingArea::alloc(), view.bounds(), options, Some(&owner), None,
+            ) };
+            view.addTrackingArea(&area);
+            CODEX_POPUP_HOVER.with(|slot| slot.replace(Some(owner)));
+        });
+    });
 }
 
 pub(crate) fn track_pet_mouse_down(window: &WebviewWindow) {

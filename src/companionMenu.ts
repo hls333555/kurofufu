@@ -1,0 +1,148 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { getActiveLocale, t } from './i18n';
+
+type CompanionStartError = { kind: 'addressInUse'; port: number } | { kind: 'unavailable' };
+let startError: CompanionStartError | null = null;
+
+const paths: Record<string, string> = {
+  codex: '~/.codex/hooks.json',
+  claude: '~/.claude/settings.json',
+  cursor: '~/.cursor/hooks.json',
+  qwen: '~/.qwen/settings.json',
+  workbuddy: '~/.workbuddy/settings.json',
+  antigravity: '~/.gemini/config/hooks.json',
+  deepseek: './kurofufu-hooks.json',
+};
+
+function setupPrompt(provider: string, client: string, config: string): string {
+  const chinese = getActiveLocale().startsWith('zh-');
+  const mode = t('companion.enable');
+  const intro = chinese
+    ? `请直接在这台电脑为 ${client} 接入 KuroFufu 的「${mode}」，并告诉我配置结果。`
+    : `Please set up KuroFufu’s “${mode}” for ${client} on this computer now and report the result.`;
+  const target = paths[provider];
+  if (!target) {
+    return `${intro}\n\n${config}\n\n${chinese
+      ? '请自行按客户端支持的方式完成本机配置，并用上面的回环地址验证。如果当前客户端无法运行本机命令或没有对应的事件入口，请说明具体限制。'
+      : 'Configure the client using its supported local integration and test the loopback endpoint above. If the client cannot run local commands or lacks the necessary lifecycle events, report the limitation.'}`;
+  }
+
+  const instructions = chinese ? [
+    `读取 ${target}。如果文件不存在，可以创建。`,
+    '直接合并下方配置，保留已有设置、其他 hook 和现有顺序。对于数组，将新条目追加到对应事件下，跳过等价的 KuroFufu 命令，确保重复运行不会加出重复项。只修改接入所需的文件。',
+    `写入前确认 KuroFufu 的绝对路径存在。写入后重新读取并验证 JSON，确认旧条目和新条目都在。通过本机 HTTP 接口发送一次测试状态。连接失败时提示我开启 Fufu 的「${mode}」。`,
+  ] : [
+    `Read ${target}. Create it if it does not exist.`,
+    'Merge the configuration below while preserving existing settings, hooks, and their order. Append new array entries to their event, skip equivalent KuroFufu commands, and make repeat runs idempotent. Edit only files needed for this setup.',
+    `Confirm the absolute KuroFufu executable path exists before editing. Read and validate the saved JSON and check that existing and new entries are present. Send a test status to the local endpoint. If it cannot connect, ask me to enable “${mode}” in Fufu.`,
+  ];
+  if (provider === 'codex') {
+    instructions.push(chinese
+      ? '如果设置了 CODEX_HOME，使用其下的 hooks.json。配置完成后告诉我在 Codex 设置 → Hooks 审核并信任 KuroFufu 的条目（CLI 用 /hooks）。'
+      : 'If CODEX_HOME is set, use its hooks.json. After setup, tell me to review and trust the KuroFufu hooks in Codex Settings → Hooks (or /hooks in the CLI).');
+  } else if (provider === 'deepseek') {
+    instructions.push(chinese
+      ? '在当前 DeepSeek Harness profile 中，把官方 @deepseek-ai/dsh-hooks-codex 的 configPath 指向此文件。若桥接插件不可用，请说明。'
+      : 'In the active DeepSeek Harness profile, point configPath in the official @deepseek-ai/dsh-hooks-codex bridge to this file. Report if the bridge is unavailable.');
+  }
+  return [
+    intro,
+    ...instructions.map((instruction, index) => `${index + 1}. ${instruction}`),
+    'POST http://127.0.0.1:27422/agent/event\nContent-Type: application/json\n'
+      + JSON.stringify({ source: client, session: 'kurofufu-setup', status: 'done' }),
+    '```json\n' + config + '\n```',
+  ].join('\n\n');
+}
+
+export function syncCompanionMenu(enabled: boolean, sound: boolean, showSessions: boolean): void {
+  const check = document.getElementById('chk-companion');
+  const soundCheck = document.getElementById('chk-companion-sound');
+  const sessionsCheck = document.getElementById('chk-agent-sessions');
+  const options = document.getElementById('companion-options');
+  if (check) check.textContent = enabled ? '✓' : '';
+  if (soundCheck) soundCheck.textContent = sound ? '✓' : '';
+  if (sessionsCheck) sessionsCheck.textContent = showSessions ? '✓' : '';
+  document.querySelector('[data-action="toggle-companion"]')?.setAttribute('aria-expanded', String(enabled));
+  document.getElementById('toggle-agent-sessions')?.setAttribute('aria-pressed', String(showSessions));
+  if (options) options.hidden = !enabled;
+  renderStartError();
+}
+
+function renderStartError(): string {
+  const mode = t('companion.enable');
+  const message = !startError ? '' : startError.kind === 'addressInUse'
+    ? t('companion.start_error_port', { mode, port: startError.port })
+    : t('companion.start_error', { mode });
+  const alert = document.getElementById('companion-start-error');
+  if (alert) {
+    alert.hidden = !message;
+    if (alert.textContent !== message) alert.textContent = message;
+  }
+  return message;
+}
+
+export async function watchCompanionStartError(onChange?: (message: string) => void): Promise<void> {
+  const update = (error: CompanionStartError | null) => {
+    startError = error;
+    const message = renderStartError();
+    onChange?.(message);
+  };
+  let receivedEvent = false;
+  try {
+    await listen<CompanionStartError | null>('kuro-companion-start-error', ({ payload }) => {
+      receivedEvent = true;
+      update(payload);
+    });
+    const initial = await invoke<CompanionStartError | null>('get_companion_start_error');
+    if (!receivedEvent) update(initial);
+  } catch {
+    // The settings preview can run without Tauri.
+  }
+}
+
+export function bindCompanionMenu(): void {
+  const select = document.querySelector<HTMLSelectElement>('#companion-provider');
+  const button = document.querySelector<HTMLButtonElement>('#copy-companion');
+  const hint = document.querySelector<HTMLElement>('#companion-copy-status');
+  if (!select || !button || !hint) return;
+
+  let config = '';
+  let request = 0;
+  const prepare = async () => {
+    const current = ++request;
+    button.disabled = true;
+    hint.textContent = '';
+    try {
+      const next = await invoke<string>('get_companion_setup', { provider: select.value });
+      if (current !== request) return;
+      config = next;
+      button.disabled = false;
+    } catch {
+      if (current === request) hint.textContent = t('companion.setup_failed');
+    }
+  };
+  select.addEventListener('change', () => void prepare());
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    const text = setupPrompt(select.value, select.selectedOptions[0].text, config);
+    try {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const input = document.createElement('textarea');
+        input.style.cssText = 'position: fixed; opacity: 0';
+        input.value = text;
+        document.body.appendChild(input);
+        input.select();
+        const copied = document.execCommand('copy');
+        input.remove();
+        if (!copied) throw new Error('Clipboard unavailable');
+      }
+      hint.textContent = t('companion.paste_setup');
+    } catch {
+      hint.textContent = t('companion.copy_failed');
+    }
+  });
+  void prepare();
+}

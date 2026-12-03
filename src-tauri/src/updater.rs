@@ -844,6 +844,10 @@ fn emit_download_progress(app: &AppHandle, expected_size: Option<u64>, progress:
 }
 
 pub fn open_url_in_browser(url: &str) {
+    let _ = open_external_url(url, false);
+}
+
+pub(crate) fn open_external_url(url: &str, _wait: bool) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         use std::ptr::{null, null_mut};
@@ -852,7 +856,7 @@ pub fn open_url_in_browser(url: &str) {
 
         let op: Vec<u16> = "open\0".encode_utf16().collect();
         let target: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
-        unsafe {
+        let result = unsafe {
             ShellExecuteW(
                 null_mut(),
                 op.as_ptr(),
@@ -860,17 +864,21 @@ pub fn open_url_in_browser(url: &str) {
                 null(),
                 null(),
                 SW_SHOWNORMAL,
-            );
+            )
+        };
+        if result as isize <= 32 {
+            return Err(std::io::Error::other("No application could open the link"));
         }
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+        let opener = if cfg!(target_os = "macos") { "/usr/bin/open" } else { "xdg-open" };
+        let mut child = std::process::Command::new(opener).arg(url).spawn()?;
+        if _wait && !child.wait()?.success() {
+            return Err(std::io::Error::other("No application could open the link"));
+        }
     }
-    #[cfg(target_os = "linux")]
-    {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
-    }
+    Ok(())
 }
 
 fn open_update_download_in_browser(app: &AppHandle, info: &UpdateInfo) {

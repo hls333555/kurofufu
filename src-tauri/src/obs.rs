@@ -26,7 +26,6 @@ struct ObsServerControl {
 static OBS_CONTROL: OnceLock<Mutex<Option<ObsServerControl>>> = OnceLock::new();
 static OBS_CLIENTS: OnceLock<Mutex<Vec<mpsc::SyncSender<String>>>> = OnceLock::new();
 static OBS_CLIENT_COUNT: AtomicUsize = AtomicUsize::new(0);
-static OBS_PRIVACY_ACTIVE: AtomicBool = AtomicBool::new(false);
 static OBS_GAME_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn control_slot() -> &'static Mutex<Option<ObsServerControl>> {
@@ -51,7 +50,6 @@ pub fn obs_url(port: u16) -> String {
 }
 
 pub fn set_privacy_active(active: bool) {
-    OBS_PRIVACY_ACTIVE.store(active, Ordering::Relaxed);
     broadcast_raw("privacy", if active { "true" } else { "false" });
 }
 
@@ -94,13 +92,14 @@ fn format_sse_frame(event_name: &str, json_data: &str) -> String {
 fn build_state_snapshot_json(app: &AppHandle) -> String {
     let settings = app.state::<AppState>().settings.lock().unwrap().clone();
     let fufus = all_fufus();
-    let privacy = OBS_PRIVACY_ACTIVE.load(Ordering::Relaxed);
+    let privacy = crate::input_hook::password_privacy_active();
     let game_active = OBS_GAME_ACTIVE.load(Ordering::Relaxed);
     serde_json::to_string(&json!({
         "settings": settings,
         "fufus": fufus,
         "privacy": privacy,
         "gameActive": game_active,
+        "companion": crate::companion::snapshot(),
     }))
     .unwrap_or_else(|_| "{}".to_string())
 }
@@ -362,19 +361,18 @@ fn handle_sse(mut stream: TcpStream, app: &AppHandle, running: &Arc<AtomicBool>)
         return;
     }
 
-    // Push immediate initial snapshot so OBS renders the exact active skin & layout on frame 1
+    let (tx, rx) = mpsc::sync_channel::<String>(SSE_CLIENT_QUEUE_CAP);
+    {
+        clients_slot().lock().unwrap().push(tx);
+        OBS_CLIENT_COUNT.fetch_add(1, Ordering::Relaxed);
+    }
+    let _guard = ClientGuard;
+
+    // Subscribe before taking the snapshot so a concurrent update cannot be lost.
     let init_frame = format_sse_frame("state", &build_state_snapshot_json(app));
     if stream.write_all(init_frame.as_bytes()).is_err() || stream.flush().is_err() {
         return;
     }
-
-    let (tx, rx) = mpsc::sync_channel::<String>(SSE_CLIENT_QUEUE_CAP);
-    {
-        let mut guard = clients_slot().lock().unwrap();
-        guard.push(tx);
-    }
-    OBS_CLIENT_COUNT.fetch_add(1, Ordering::Relaxed);
-    let _guard = ClientGuard;
 
     loop {
         if !running.load(Ordering::Relaxed) {

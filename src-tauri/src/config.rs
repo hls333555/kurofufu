@@ -15,6 +15,10 @@ fn default_privacy_password_guard() -> bool {
     true
 }
 
+fn default_show_agent_sessions() -> bool {
+    true
+}
+
 fn default_mcp_port() -> u16 {
     27420
 }
@@ -166,8 +170,14 @@ pub struct AppSettings {
     pub always_on_top: bool,
     pub click_through_locked: bool,
     pub show_key_bubbles: bool,
+    #[serde(default = "default_show_agent_sessions")]
+    pub show_agent_sessions: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_launch_app: Option<String>,
+    #[serde(default)]
+    pub companion_enabled: bool,
+    #[serde(default)]
+    pub companion_sound: bool,
     pub autostart: bool,
     #[serde(default = "default_fufu_breed", alias = "catBreed")]
     pub fufu_breed: String,
@@ -204,6 +214,10 @@ pub struct AppSettings {
 }
 
 impl AppSettings {
+    pub(crate) fn agent_session_list_enabled(&self) -> bool {
+        self.companion_enabled && self.show_agent_sessions
+    }
+
     pub(crate) fn mcp_is_enabled(&self) -> bool {
         self.mcp_enabled && crate::mcp::is_available()
     }
@@ -228,7 +242,10 @@ impl Default for AppSettings {
             always_on_top: true,
             click_through_locked: false,
             show_key_bubbles: true,
+            show_agent_sessions: default_show_agent_sessions(),
             quick_launch_app: None,
+            companion_enabled: false,
+            companion_sound: false,
             autostart: false,
             fufu_breed: default_fufu_breed(),
             mcp_enabled: default_mcp_enabled(),
@@ -321,12 +338,18 @@ pub fn save_settings(settings: &AppSettings) {
 }
 
 pub fn try_save_settings(settings: &AppSettings) -> std::io::Result<()> {
+    write_local_json(&config_path(), settings)
+}
+
+pub(crate) fn write_local_json(
+    path: &std::path::Path,
+    value: &impl Serialize,
+) -> std::io::Result<()> {
     static NEXT_WRITE: AtomicUsize = AtomicUsize::new(0);
-    let path = config_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let json = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
+    let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
     let write_id = NEXT_WRITE.fetch_add(1, Ordering::Relaxed);
     let temporary_path = path.with_extension(format!("json.{}.{write_id}.tmp", std::process::id()));
     let result = fs::write(&temporary_path, json).and_then(|()| fs::rename(&temporary_path, path));
@@ -585,6 +608,7 @@ mod tests {
             "keyboardOrientation": "cat"
         }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
+        assert!(parsed.show_agent_sessions);
         assert!(parsed.quick_launch_app.is_none());
         assert!(parsed.mcp_enabled);
         assert_eq!(parsed.mcp_is_enabled(), crate::mcp::is_available());

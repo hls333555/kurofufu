@@ -5,16 +5,18 @@ import type {} from './observePose';
 export const selectedApp = '/Applications/Example.app';
 
 type Invocation = { command: string; args: Record<string, unknown> };
-type Payload = Record<string, unknown> | boolean | string;
+type Payload = Record<string, unknown> | Record<string, unknown>[] | boolean | string | null;
 
 declare global {
   interface Window {
     desktopTest: {
       calls: Invocation[];
+      clipboardText: string;
       mask: FufuHeadHitRegion['mask'] | null;
       transform: FufuHeadHitRegion['transform'] | null;
       emit(event: string, payload: Payload): void;
       patchSettings(patch: Record<string, unknown>): void;
+      setCompanionPortBusy(busy: boolean): void;
       provideAppIcon(): void;
     };
   }
@@ -22,9 +24,14 @@ declare global {
 
 type QuickLaunchTarget = { path: string; platform: string; legacyLayered?: boolean };
 
-export const test = base.extend<{ desktop: Page; quickLaunchTarget: QuickLaunchTarget }>({
+export const test = base.extend<{
+  desktop: Page;
+  quickLaunchTarget: QuickLaunchTarget;
+  companionPortBusyAtStartup: boolean;
+}>({
   quickLaunchTarget: [{ path: selectedApp, platform: 'MacIntel' }, { option: true }],
-  desktop: async ({ page, baseURL, quickLaunchTarget }, use) => {
+  companionPortBusyAtStartup: [false, { option: true }],
+  desktop: async ({ page, baseURL, quickLaunchTarget, companionPortBusyAtStartup }, use) => {
     const origin = new URL(baseURL!).origin;
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
@@ -34,7 +41,8 @@ export const test = base.extend<{ desktop: Page; quickLaunchTarget: QuickLaunchT
       await route.fulfill({ response, body: `import '/tests/observePose.ts';\n${await response.text()}` });
     });
 
-    await page.addInitScript(({ path: app, platform, legacyLayered }) => {
+    await page.addInitScript(({ path: app, platform, legacyLayered, companionPortBusyAtStartup }) => {
+      Math.random = () => 0.75;
       Object.defineProperty(navigator, 'platform', { value: platform });
       const callbacks: ((event: { id: number; event: string; payload: Payload }) => void)[] = [];
       const listeners = new Map<string, number[]>();
@@ -44,18 +52,24 @@ export const test = base.extend<{ desktop: Page; quickLaunchTarget: QuickLaunchT
         keyboardLayout: '65', keyboardOrientation: 'fufu', privacyPasswordGuard: true,
         twinTailKeyMode: 'smart', twinTailKeyIds: [], obsEnabled: false, obsPort: 27421,
         obsHidePet: false, renderMode: '2d', collarColor: 'none', headphoneMode: 'off',
-        fpsCap: 0, language: 'zh-CN', quickLaunchApp: app,
+        fpsCap: 0, language: 'zh-CN', quickLaunchApp: app, companionEnabled: false,
       };
+      const addressInUse = { kind: 'addressInUse', port: 27422 };
+      let companionPortBusy = companionPortBusyAtStartup;
+      let companionStartError = companionPortBusyAtStartup ? addressInUse : null;
       let finishIcon!: (png: string) => void;
       const icon = new Promise<string>((resolve) => { finishIcon = resolve; });
       window.desktopTest = {
-        calls: [], mask: null, transform: null,
+        calls: [], clipboardText: '', mask: null, transform: null,
         emit(event, payload) {
           for (const id of listeners.get(event) ?? []) callbacks[id]({ id, event, payload });
         },
         patchSettings(patch) {
           Object.assign(settings, patch);
           this.emit('kuro-settings', { ...settings });
+        },
+        setCompanionPortBusy(busy) {
+          companionPortBusy = busy;
         },
         provideAppIcon() {
           const canvas = document.createElement('canvas');
@@ -66,6 +80,9 @@ export const test = base.extend<{ desktop: Page; quickLaunchTarget: QuickLaunchT
           finishIcon(canvas.toDataURL('image/png').split(',')[1]);
         },
       };
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        async writeText(text: string) { window.desktopTest.clipboardText = text; },
+      } });
       Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {
         metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
         transformCallback(callback: (typeof callbacks)[number]) { return callbacks.push(callback) - 1; },
@@ -80,6 +97,26 @@ export const test = base.extend<{ desktop: Page; quickLaunchTarget: QuickLaunchT
             case 'get_settings': return { ...settings };
             case 'get_system_locale': return 'zh-CN';
             case 'get_app_version': return '1.1.0';
+            case 'get_companion_state': return { privacy: false, statuses: [] };
+            case 'get_companion_start_error': return companionStartError;
+            case 'get_companion_setup': {
+              const provider = args.provider;
+              return provider === 'doubao'
+                ? 'POST http://127.0.0.1:27422/agent/event'
+                : JSON.stringify({ hooks: { Stop: [{ hooks: [{
+                    type: 'command', command: `/Applications/KuroFufu.app/Contents/MacOS/KuroFufu --hook ${provider} Stop`,
+                  }] }] } });
+            }
+            case 'update_settings': {
+              const patch = { ...(args.patch as Record<string, unknown>) };
+              if (patch.companionEnabled && (companionPortBusy || companionStartError)) {
+                patch.companionEnabled = !companionPortBusy;
+                companionStartError = companionPortBusy ? addressInUse : null;
+                window.desktopTest.emit('kuro-companion-start-error', companionStartError);
+              }
+              window.desktopTest.patchSettings(patch);
+              return { ...settings };
+            }
             case 'is_win7_ulw_mode': return Boolean(legacyLayered);
             case 'open_context_menu': throw new Error('Use the inline menu in this fixture');
             case 'choose_app':
@@ -95,13 +132,17 @@ export const test = base.extend<{ desktop: Page; quickLaunchTarget: QuickLaunchT
               return null;
             case 'start_pet_drag':
             case 'launch_app':
+            case 'open_codex_thread':
+            case 'set_codex_stack_bounds':
+            case 'set_codex_popup':
+            case 'close_codex_popup':
               window.desktopTest.calls.push({ command, args });
               return true;
             default: return null;
           }
         },
       } });
-    }, quickLaunchTarget);
+    }, { ...quickLaunchTarget, companionPortBusyAtStartup });
 
     await page.clock.install();
     await page.goto('/');

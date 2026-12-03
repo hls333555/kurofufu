@@ -235,7 +235,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     titles: {
       'pg.autoDemoTitle': '自动演示打字与鼠标点击',
       'pg.mouseTitle': '演示独立左/右键点击',
-      'pg.curiousTitle': '预览 Fufu 的星星眼，也可以快速来回甩动鼠标触发',
+      'pg.curiousTitle': '预览 Fufu 的星星眼',
       'pg.crossTitle': '看看 Fufu 闭眼鼓腮的样子，短时间内密集敲键也能触发',
       'pg.sleepTitle': '让 Fufu 闭眼打瞌睡，敲键或移动鼠标会唤醒',
       'pg.bubblesTitle': '开关悬浮按键气泡',
@@ -483,7 +483,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     titles: {
       'pg.autoDemoTitle': 'Toggle automatic typing & mouse demo',
       'pg.mouseTitle': 'Demo independent L/R mouse clicks',
-      'pg.curiousTitle': 'Preview Fufu’s starry eyes or trigger them by quickly moving the mouse back and forth',
+      'pg.curiousTitle': 'Preview Fufu’s starry eyes',
       'pg.crossTitle': 'See Fufu pout. A very rapid burst of keystrokes also triggers it.',
       'pg.sleepTitle': 'Let Fufu doze off. Type or move the mouse to wake her.',
       'pg.bubblesTitle': 'Toggle floating keycap bubbles',
@@ -731,7 +731,7 @@ export const KUROFUFU_I18N: Record<Locale, KuroFufuI18nBundle> = {
     titles: {
       'pg.autoDemoTitle': '自動タイピング＆クリックデモの切替',
       'pg.mouseTitle': '左右独立クリックのデモ',
-      'pg.curiousTitle': 'フフの星目をプレビューできます。マウスを素早く往復させても発動します。',
+      'pg.curiousTitle': 'フフの星目をプレビューできます。',
       'pg.crossTitle': 'フフが目を閉じてほっぺを膨らませます。短時間にキーを連打しても見られます。',
       'pg.sleepTitle': 'Fufu がうたた寝します。キー入力やマウス操作で目を覚まします。',
       'pg.bubblesTitle': 'キーバブル表示のオン/オフ',

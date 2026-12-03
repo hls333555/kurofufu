@@ -1,6 +1,8 @@
 #![recursion_limit = "256"]
 
 mod fufus;
+mod codex_popup;
+mod companion;
 mod config;
 mod game_detect;
 mod i18n;
@@ -52,7 +54,7 @@ pub fn base_dimensions(layout: &str) -> (f64, f64) {
     }
 }
 
-pub fn window_dimensions(layout: &str, scale: f64) -> (f64, f64) {
+pub fn window_dimensions(layout: &str, scale: f64, session_list: bool) -> (f64, f64) {
     let (bw, bh) = base_dimensions(layout);
     let s = scale.clamp(0.20, 1.50);
     #[cfg(windows)]
@@ -63,10 +65,42 @@ pub fn window_dimensions(layout: &str, scale: f64) -> (f64, f64) {
     };
     #[cfg(not(windows))]
     let (min_w, min_h) = (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT);
+    // The session card stays full-height when the bottom-aligned avatar is scaled down.
+    let headroom = if session_list {
+        (58.0 - 54.0 * s).max(0.0)
+    } else {
+        0.0
+    };
     (
         (bw * s).round().max(min_w),
-        (bh * s).round().max(min_h),
+        (bh * s + headroom).round().max(min_h),
     )
+}
+
+fn saved_pet_y(window: &tauri::WebviewWindow, x: i32, y: i32, settings: &AppSettings) -> i32 {
+    if !settings.agent_session_list_enabled() {
+        return y;
+    }
+    let (width, height) = window_dimensions(&settings.keyboard_layout, settings.scale, true);
+    let (_, original_height) = window_dimensions(&settings.keyboard_layout, settings.scale, false);
+    let scale_factor = window.scale_factor().unwrap_or(1.0);
+    let extra = ((height - original_height) * scale_factor).round() as i32;
+    if extra <= 0 {
+        return y;
+    }
+    let Some(monitor) = window
+        .monitor_from_point(
+            x as f64 + width * scale_factor / 2.0,
+            y as f64 + original_height * scale_factor / 2.0,
+        )
+        .ok()
+        .flatten()
+    else {
+        return y;
+    };
+    let work = monitor.work_area();
+    let max_y = work.position.y + work.size.height as i32 - (height * scale_factor).round() as i32;
+    y.min(max_y).max(y - extra)
 }
 
 /// Clamps a dragged pet window's top-left physical position against the virtual desktop bounds
@@ -104,8 +138,9 @@ fn resize_window_anchored_bottom_right(
     win: &tauri::WebviewWindow,
     layout: &str,
     scale: f64,
+    session_list: bool,
 ) -> Option<(i32, i32)> {
-    let (new_w, new_h) = window_dimensions(layout, scale);
+    let (new_w, new_h) = window_dimensions(layout, scale, session_list);
     #[cfg(target_os = "macos")]
     if win
         .state::<AppState>()
@@ -214,6 +249,7 @@ pub fn set_pet_visible(app: &AppHandle, visible: bool) {
         }
         let _ = app.emit("kuro-win7-visibility", visible);
         tray::sync_visibility_checkmark(visible);
+        codex_popup::reposition(app);
         return;
     }
 
@@ -231,6 +267,7 @@ pub fn set_pet_visible(app: &AppHandle, visible: bool) {
             tray::sync_visibility_checkmark(visible);
         }
     }
+    codex_popup::reposition(app);
 }
 
 pub fn set_pet_always_on_top(app: &AppHandle, on_top: bool) {
@@ -244,6 +281,7 @@ pub fn set_pet_always_on_top(app: &AppHandle, on_top: bool) {
         #[cfg(not(target_os = "macos"))]
         let _ = win.set_always_on_top(on_top);
     }
+    codex_popup::reposition(app);
 }
 
 pub fn shutdown_pet_windows() {
@@ -254,6 +292,8 @@ pub fn shutdown_pet_windows() {
     }
 }
 
+pub use companion::run_hook as run_companion_hook;
+
 pub fn run_mcp_stdio() -> bool {
     mcp::run_stdio_mcp()
 }
@@ -262,6 +302,7 @@ pub struct AppState {
     pub settings: Arc<Mutex<AppSettings>>,
     pub menu_open: Arc<AtomicBool>,
     twin_tail_picker_bounds: Arc<Mutex<Option<TwinTailPickerBounds>>>,
+    codex_stack_bounds: Arc<Mutex<Option<[f64; 4]>>>,
     head_hit_region: Arc<Mutex<quick_launch::HeadHitRegion>>,
     pub menu_creating: Arc<AtomicBool>,
     pub menu_close_gen: Arc<AtomicU64>,
@@ -345,6 +386,8 @@ struct WindowCursorInfo {
     inside_window: bool,
     over_fufu: bool,
     alt_override: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    codex_header_point: Option<[f64; 2]>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -392,13 +435,14 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
     patch.fps_cap = config::normalize_fps_cap(patch.fps_cap);
     patch.language = config::normalize_language(&patch.language);
 
-    let (prev_autostart, prev_scale, prev_layout, prev_obs_hide) = {
+    let (prev_autostart, prev_scale, prev_layout, prev_obs_hide, prev_session_list) = {
         let s = state.settings.lock().unwrap();
         (
             s.autostart,
             s.scale,
             s.keyboard_layout.clone(),
             s.obs_enabled && s.obs_hide_pet,
+            s.agent_session_list_enabled(),
         )
     };
     if patch.autostart != prev_autostart {
@@ -407,19 +451,23 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
 
     state.mcp_enabled.store(patch.mcp_is_enabled(), Ordering::Relaxed);
     obs::sync_obs_server(&app, patch.obs_enabled, patch.obs_port);
+    patch.companion_enabled = companion::sync_setting(&app, patch.companion_enabled);
 
     let next_obs_hide = patch.obs_enabled && patch.obs_hide_pet;
     if next_obs_hide != prev_obs_hide && !state.paused_guard.load(Ordering::Relaxed) {
         set_pet_visible(&app, !next_obs_hide);
     }
 
-    let size_changed = (patch.scale - prev_scale).abs() > 0.005 || patch.keyboard_layout != prev_layout;
+    let next_session_list = patch.agent_session_list_enabled();
+    let size_changed = (patch.scale - prev_scale).abs() > 0.005
+        || patch.keyboard_layout != prev_layout
+        || next_session_list != prev_session_list;
     set_pet_always_on_top(&app, patch.always_on_top);
     if let Some(win) = app.get_webview_window("main") {
         if size_changed {
-            if let Some((nx, ny)) =
-                resize_window_anchored_bottom_right(&win, &patch.keyboard_layout, patch.scale)
-            {
+            if let Some((nx, ny)) = resize_window_anchored_bottom_right(
+                &win, &patch.keyboard_layout, patch.scale, next_session_list,
+            ) {
                 patch.x = Some(nx);
                 patch.y = Some(ny);
             }
@@ -742,6 +790,12 @@ fn set_twin_tail_picker_bounds(state: State<'_, AppState>, bounds: Option<TwinTa
 }
 
 #[tauri::command]
+fn set_codex_stack_bounds(app: AppHandle, state: State<'_, AppState>, bounds: Option<[f64; 4]>) {
+    *state.codex_stack_bounds.lock().unwrap() = bounds;
+    codex_popup::reposition(&app);
+}
+
+#[tauri::command]
 fn save_twin_tail_picker_selection(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1038,7 +1092,8 @@ pub fn reload_and_emit_all(app: &AppHandle) {
         let mut s = state.settings.lock().unwrap();
         let disk_settings = load_settings();
         let sc = (s.scale - disk_settings.scale).abs() > 0.01
-            || s.keyboard_layout != disk_settings.keyboard_layout;
+            || s.keyboard_layout != disk_settings.keyboard_layout
+            || s.agent_session_list_enabled() != disk_settings.agent_session_list_enabled();
         let tc = s.always_on_top != disk_settings.always_on_top;
         #[cfg(target_os = "macos")]
         let display_changed = s.display_id != disk_settings.display_id;
@@ -1076,6 +1131,7 @@ pub fn reload_and_emit_all(app: &AppHandle) {
                 &win,
                 &disk_settings.keyboard_layout,
                 disk_settings.scale,
+                disk_settings.agent_session_list_enabled(),
             );
         }
     }
@@ -1111,10 +1167,13 @@ fn start_storage_watcher(app: AppHandle) {
 pub fn apply_scale_and_save(app: &AppHandle, scale: f64) {
     let clamped = scale.clamp(0.20, 1.50);
     let state = app.state::<AppState>();
-    let layout = { state.settings.lock().unwrap().keyboard_layout.clone() };
+    let (layout, session_list) = {
+        let settings = state.settings.lock().unwrap();
+        (settings.keyboard_layout.clone(), settings.agent_session_list_enabled())
+    };
     let new_pos = app
         .get_webview_window("main")
-        .and_then(|win| resize_window_anchored_bottom_right(&win, &layout, clamped));
+        .and_then(|win| resize_window_anchored_bottom_right(&win, &layout, clamped, session_list));
     let updated = {
         let mut s = state.settings.lock().unwrap();
         s.scale = clamped;
@@ -1131,10 +1190,13 @@ pub fn apply_scale_and_save(app: &AppHandle, scale: f64) {
 pub fn apply_keyboard_layout_and_save(app: &AppHandle, layout: &str) {
     let normalized = normalize_keyboard_layout(layout);
     let state = app.state::<AppState>();
-    let cur_scale = { state.settings.lock().unwrap().scale };
+    let (cur_scale, session_list) = {
+        let settings = state.settings.lock().unwrap();
+        (settings.scale, settings.agent_session_list_enabled())
+    };
     let new_pos = app
         .get_webview_window("main")
-        .and_then(|win| resize_window_anchored_bottom_right(&win, &normalized, cur_scale));
+        .and_then(|win| resize_window_anchored_bottom_right(&win, &normalized, cur_scale, session_list));
     let updated = {
         let mut s = state.settings.lock().unwrap();
         s.keyboard_layout = normalized;
@@ -1716,6 +1778,7 @@ fn start_hit_test_loop(
     paused_guard: Arc<AtomicBool>,
 ) {
     let twin_tail_picker_bounds = app.state::<AppState>().twin_tail_picker_bounds.clone();
+    let codex_stack_bounds = app.state::<AppState>().codex_stack_bounds.clone();
     let head_hit_region = app.state::<AppState>().head_hit_region.clone();
     std::thread::spawn(move || {
         let mut last_ignore: Option<bool> = None;
@@ -1724,6 +1787,7 @@ fn start_hit_test_loop(
         let mut last_inside_pet = false;
         let mut last_alt_override = false;
         let mut last_effective_locked = false;
+        let mut last_over_codex_header = false;
         let mut last_cursor_emit = Instant::now() - Duration::from_secs(1);
         let mut sleep_ms: u64 = 25;
         #[cfg(windows)]
@@ -1926,9 +1990,14 @@ fn start_hit_test_loop(
             } else {
                 (false, false)
             };
+            let over_codex_header = inside && !effective_locked && !input_hook::password_privacy_active()
+                && codex_stack_bounds.lock().unwrap().is_some_and(
+                    |[left, top, right, bottom]| rx >= left && rx <= right && ry >= top && ry <= bottom,
+                );
             let over_interactive = over_interactive
                 || (has_quick_launch && inside && !effective_locked
-                    && head_hit_region.lock().unwrap().contains(rx, ry));
+                    && head_hit_region.lock().unwrap().contains(rx, ry))
+                || over_codex_header;
             // While click-through is locked (and Alt is not held), suppress petting hover so users
             // aren't misled by squinting eyes when the fufu is intentionally click-through.
             let over_fufu = if effective_locked { false } else { raw_over_fufu };
@@ -2001,12 +2070,13 @@ fn start_hit_test_loop(
             let state_changed = over_fufu != last_over_fufu
                 || inside_pet != last_inside_pet
                 || alt_override != last_alt_override
-                || effective_locked != last_effective_locked;
+                || effective_locked != last_effective_locked
+                || over_codex_header != last_over_codex_header;
             let cursor_moved = last_cursor.0 == i32::MIN
                 || (cx - last_cursor.0).abs() > 1
                 || (cy - last_cursor.1).abs() > 1;
             let game_now = game_detect::is_game_active();
-            let min_emit_gap = if inside_pet {
+            let min_emit_gap = if inside_pet || over_codex_header {
                 Duration::from_millis(30)
             } else if game_now {
                 Duration::from_millis(65)
@@ -2020,6 +2090,7 @@ fn start_hit_test_loop(
                 last_inside_pet = inside_pet;
                 last_alt_override = alt_override;
                 last_effective_locked = effective_locked;
+                last_over_codex_header = over_codex_header;
                 last_cursor_emit = Instant::now();
                 let _ = app.emit(
                     "kuro-cursor",
@@ -2029,6 +2100,7 @@ fn start_hit_test_loop(
                         inside_window: inside_pet,
                         over_fufu,
                         alt_override,
+                        codex_header_point: over_codex_header.then_some([rx, ry]),
                     },
                 );
             }
@@ -2343,6 +2415,7 @@ pub fn run() {
             settings: settings_arc,
             menu_open,
             twin_tail_picker_bounds: Arc::new(Mutex::new(None)),
+            codex_stack_bounds: Arc::new(Mutex::new(None)),
             head_hit_region: Arc::new(Mutex::new(quick_launch::HeadHitRegion::default())),
             menu_creating,
             menu_close_gen: Arc::new(AtomicU64::new(0)),
@@ -2354,24 +2427,42 @@ pub fn run() {
         })
         .setup(move |app| {
             let handle = app.handle().clone();
-            let s = settings_for_setup.lock().unwrap().clone();
+            let mut s = settings_for_setup.lock().unwrap().clone();
 
             #[cfg(target_os = "macos")]
             {
                 let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
 
+            obs::sync_obs_server(&handle, s.obs_enabled, s.obs_port);
+            let companion_start_failed = s.companion_enabled && !companion::sync_setting(&handle, true);
+            if companion_start_failed {
+                let mut settings = settings_for_setup.lock().unwrap();
+                settings.companion_enabled = false;
+                save_settings(&settings);
+                s.companion_enabled = false;
+            }
+
             if let Some(win) = app.get_webview_window("main") {
+                let popup_app = handle.clone();
+                win.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) |
+                        tauri::WindowEvent::ScaleFactorChanged { .. }) {
+                        codex_popup::reposition(&popup_app);
+                    }
+                });
                 #[cfg(target_os = "macos")]
                 macos_window::track_pet_mouse_down(&win);
-                let (win_w, win_h) = window_dimensions(&s.keyboard_layout, s.scale);
+                let (win_w, win_h) = window_dimensions(
+                    &s.keyboard_layout, s.scale, s.agent_session_list_enabled(),
+                );
                 let _ = win.set_size(Size::Logical(LogicalSize::new(win_w, win_h)));
                 #[cfg(not(target_os = "macos"))]
                 let (target_x, target_y, sz) = {
                     let sz = win.outer_size().unwrap_or(tauri::PhysicalSize::new(420, 440));
                     let sf = win.scale_factor().unwrap_or(1.0);
                     let (x, y) = if let (Some(x), Some(y)) = (s.x, s.y) {
-                        (x, y)
+                        (x, saved_pet_y(&win, x, y, &s))
                     } else {
                         default_bottom_right_position(sz.width as i32, sz.height as i32, sf)
                     };
@@ -2435,7 +2526,7 @@ pub fn run() {
                     macos_window::configure_fullscreen(&win, s.always_on_top);
                     match (s.display_id.as_deref(), s.x, s.y) {
                         (None, Some(x), Some(y)) => {
-                            let _ = win.set_position(PhysicalPosition::new(x, y));
+                            let _ = win.set_position(PhysicalPosition::new(x, saved_pet_y(&win, x, y, &s)));
                         }
                         (preferred, _, _) => {
                             macos_window::place(&win, preferred);
@@ -2492,7 +2583,9 @@ pub fn run() {
                     .unwrap_or(false);
                 obs::set_game_active(active, raw);
             });
-            obs::sync_obs_server(&handle, s.obs_enabled, s.obs_port);
+            if companion_start_failed {
+                let _ = handle.emit("kuro-settings", &s);
+            }
             if s.obs_enabled && s.obs_hide_pet {
                 set_pet_visible(&handle, false);
             }
@@ -2532,6 +2625,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
+            companion::get_companion_start_error,
+            companion::get_companion_state,
+            companion::get_companion_setup,
+            companion::open_codex_thread,
+            codex_popup::set_codex_popup,
+            codex_popup::get_codex_popup,
+            codex_popup::close_codex_popup,
             get_system_locale,
             trim_idle_memory,
             get_fufus,
@@ -2550,6 +2650,7 @@ pub fn run() {
             preview_scale,
             set_menu_open,
             set_twin_tail_picker_bounds,
+            set_codex_stack_bounds,
             save_twin_tail_picker_selection,
             set_dragging,
             start_pet_drag,
@@ -2709,7 +2810,20 @@ mod windows_zorder_tests {
 
 #[cfg(test)]
 mod side_menu_layout_tests {
-    use super::compute_side_menu_pos;
+    use super::{compute_side_menu_pos, window_dimensions};
+
+    #[test]
+    fn smaller_avatar_reserves_room_for_a_full_height_session_card() {
+        let (width, base_height) = window_dimensions("65", 0.5, false);
+        assert_eq!(
+            window_dimensions("65", 0.5, true),
+            (width, base_height.max(251.0))
+        );
+        assert_eq!(
+            window_dimensions("108", 1.5, true),
+            window_dimensions("108", 1.5, false)
+        );
+    }
 
     #[test]
     fn places_menu_to_left_of_bottom_right_fufu_with_zero_overlap() {

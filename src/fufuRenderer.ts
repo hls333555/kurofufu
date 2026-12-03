@@ -1,6 +1,17 @@
 import {
+  COMPANION_WRITING, TERMINAL_OUTPUT_DELAY, TERMINAL_OUTPUT_RATE, terminalOutputLength, type WritingVariant,
+} from './companionWriting';
+import antigravityIconUrl from './assets/agents/antigravity.svg';
+import claudeIconUrl from './assets/agents/claude.png';
+import codexIconUrl from './assets/agents/codex.png';
+import cursorIconUrl from './assets/agents/cursor.png';
+import deepSeekIconUrl from './assets/agents/deepseek.png';
+import doubaoIconUrl from './assets/agents/doubao.png';
+import qwenIconUrl from './assets/agents/qwen.png';
+import workBuddyIconUrl from './assets/agents/workbuddy.svg';
+import {
   AVATAR_PALM_X, AVATAR_PALM_Y, AVATAR_SLEEVE_BEND, avatarCoverOffset, avatarRestHand,
-  avatarSleevePaths,
+  avatarSleevePaths, keyboardDepthScale,
 } from './desktopAvatar';
 import { drawFufuEye, drawFufuMouth, getFufuAtlas } from './fufuFace';
 import facingUrl from './assets/fufu/facing.webp';
@@ -16,16 +27,20 @@ import { readHeadAlpha, type FufuHeadHitRegion, type HeadAlphaMask } from './fuf
 type Point = { x: number; y: number };
 type EyeAnchor = Point & { width: number };
 type Rect = { x: number; y: number; w: number; h: number };
+type KeyboardPlane = { center: Point; width: number; height: number; angle: number };
+
 type FufuDesk2D = {
   center: Point;
   scale: number;
   bodyClipY: number;
+  keyboard: KeyboardPlane;
   keyboardBottomY: number;
   width: number;
   key: (id: string) => Point | null;
   height: number;
   mouseCenter: Point;
   mouse: (button: FufuButton | null) => Point;
+  sweatClearanceY?: number;
 };
 
 const BODY = { x: 105, y: 16, w: 622, h: 847 };
@@ -51,6 +66,91 @@ const MITTEN = new Path2D('M-.94,-.5 C-.86,-.84 -.51,-.96 -.08,-.99 C.47,-1 .84,
 const MITTEN_SEAM = new Path2D('M.42,.72 Q.45,.52 .28,.39 M.86,.34 Q.75,.29 .68,.18');
 const HEART = new Path2D('M0,5 Q-11,-4 -5,-6 Q-2,-7 0,-3 Q2,-7 5,-6 Q11,-4 0,5 Z');
 const DROPLET = new Path2D('M0,-6 C2,-2 3,0 3,2 C3,6 -3,6 -3,2 C-3,0 -2,-2 0,-6 Z');
+const SWEAT_DROP = new Path2D('M0 0 C.10 .19 .28 .48 .28 .70 C.28 1.08 -.28 1.08 -.28 .70 C-.28 .48 -.10 .19 0 0 Z');
+const SWEAT_DROPS = [[22, 3, 38, -2.62], [40, 19, 34, -1.94], [42, 47, 29, -1.47]] as const;
+const SWEAT_TRAVEL = { x: 12, y: -15 };
+// Bound the rotated drop path, including its outline, at the top of the flight.
+const SWEAT_FLIGHT_TOP = Math.min(...SWEAT_DROPS.map(([, y, size, tilt]) => y + SWEAT_TRAVEL.y
+  + size * (Math.min(-0.034 * Math.cos(tilt), 1.114 * Math.cos(tilt)) - 0.314 * Math.abs(Math.sin(tilt)))));
+const SWEAT_FLIGHT_RIGHT = Math.max(...SWEAT_DROPS.map(([x, , size, tilt]) => {
+  const sin = Math.sin(tilt);
+  const cos = Math.cos(tilt);
+  return x + SWEAT_TRAVEL.x + size * (Math.max(0.034 * sin, -1.114 * sin) + 0.314 * Math.abs(cos));
+}));
+const SWEAT_EYE = new Path2D('M-.52,-.29 Q-.10,-.21 .38,-.02 Q-.06,.065 -.52,.11');
+const SWEAT_MOUTH = new Path2D('M-.23,.05 Q-.06,-.055 .13,.012 Q.19,.04 .23,.058');
+const ERROR_EYE = new Path2D('M-.65,.05 C-.68,-.27 -.43,-.53 -.16,-.56 C.18,-.62 .52,-.43 .63,-.17'
+  + ' C.77,.10 .57,.43 .32,.54 C.02,.68 -.31,.57 -.49,.41 Q-.67,.26 -.65,.05 Z');
+const ERROR_EYE_INK = new Path2D('M-.60,.18 C-.74,-.18 -.42,-.57 -.12,-.59 C.22,-.64 .63,-.39 .67,-.08'
+  + ' C.71,.21 .52,.46 .28,.55 C-.11,.74 -.52,.47 -.60,.22'
+  + ' M-.61,.02 C-.59,-.31 -.35,-.58 .02,-.53 C.37,-.54 .60,-.28 .64,.02'
+  + ' C.68,.35 .37,.60 -.04,.54 C-.33,.52 -.64,.31 -.61,.02');
+const ERROR_EYELID = new Path2D('M-.59,-.65 Q-.08,-.77 .44,-.65 M-.56,-.69 Q-.06,-.80 .42,-.67');
+const ERROR_MOUTH = new Path2D('M-.34,-.15 C-.32,-.36 -.16,-.44 -.02,-.43 C.16,-.42 .23,-.23 .24,-.08'
+  + ' C.25,.12 .12,.24 -.05,.24 C-.26,.23 -.35,.05 -.34,-.15 Z');
+const TROUBLE_MARK = new Path2D([
+  'M-20,13 C-29,5 -25,-11 -12,-21 C2,-32 22,-21 21,-8',
+  'M-23,2 C-28,-6 -17,-18 -9,-19 C-2,-20 4,-23 12,-20 C27,-16 29,-5 23,7',
+  'C19,17 7,24 -4,22 C-13,22 -20,17 -21,12 C-22,7 -22,3 -23,2',
+  'M22,2 C26,10 21,20 12,21 C3,22 0,19 -5,19',
+  'M7,21 C11,24 5,28 8,31 C11,34 17,30 18,35 Q18,40 26,39',
+].join(' '));
+const TROUBLE_CROSSES = [
+  'M-17,3 Q-5,-9 11,-13 C21,-11 -2,15 -11,10 Q-18,4 9,-1',
+  'M-6,-16 C-15,-8 12,7 16,11 Q11,18 -4,9 C-12,4 3,-15 13,-7',
+  'M-16,-7 C-6,3 12,-13 16,-3 Q12,4 -7,13 C-17,15 -12,2 3,-6',
+  'M6,-17 Q-5,-13 -12,3 C-21,12 -3,10 12,7 Q22,4 9,-4 C3,-9 -3,2 1,7',
+];
+const TROUBLE_INK = [
+  'M-18,9 C-23,-4 -9,-22 9,-16 C24,-11 14,10 -3,13 C-20,17 -19,-6 -7,-10'
+    + ' C5,-17 22,-2 18,8 C14,23 -7,18 -8,6 C-10,-2 2,-13 10,-5 C18,3 4,15 -10,8 C-18,4 -7,-4 8,4',
+  'M-20,4 C-17,-14 2,-20 16,-13 C26,-7 10,12 -2,15 C-16,17 -21,-2 -9,-9'
+    + ' C1,-19 14,-8 20,3 C23,16 5,19 -5,11 C-16,3 -7,-11 5,-11 C17,-9 15,5 1,8 C-8,11 -10,1 4,-1',
+  'M-19,-3 C-6,-17 9,-23 16,-12 C21,0 11,15 -2,15 C-16,16 -22,5 -13,-7'
+    + ' C-1,-21 18,-10 19,2 C20,16 6,18 -6,12 C-16,7 -14,-8 0,-7 C12,-10 19,5 7,8 C-3,10 -5,1 4,0',
+  'M-15,-12 C0,-21 18,-15 19,-3 C24,10 7,19 -7,15 C-20,14 -20,-7 -7,-12'
+    + ' C8,-19 22,-1 15,9 C8,20 -13,11 -13,0 C-11,-13 2,-10 11,-3 C21,5 7,14 -5,7 C-11,4 -3,-3 7,3',
+  'M-10,-17 C5,-22 21,-11 17,2 C13,14 -3,19 -15,10 C-23,1 -15,-13 -2,-12'
+    + ' C13,-16 21,4 13,13 C3,21 -12,11 -11,-2 C-11,-14 9,-9 14,1 C16,10 -1,11 -8,4 C-10,-2 -1,-5 7,1',
+  'M-2,-17 C15,-20 22,-4 12,8 C4,19 -15,19 -19,5 C-24,-9 -9,-16 4,-11'
+    + ' C18,-7 20,11 7,15 C-9,21 -18,9 -10,-2 C-1,-15 16,-4 14,5 C12,15 -5,10 -6,3 C-7,-4 3,-4 6,2',
+  'M9,-17 C23,-13 17,4 9,12 C-3,22 -21,13 -20,0 C-19,-14 1,-19 12,-10'
+    + ' C24,0 15,14 3,15 C-9,17 -16,5 -11,-6 C-5,-19 13,-8 15,2 C17,12 2,12 -7,6 C-14,1 -5,-6 6,0',
+  'M18,-12 C26,0 11,13 0,16 C-16,19 -24,7 -18,-7 C-12,-20 5,-20 16,-9'
+    + ' C24,3 13,17 2,13 C-7,11 -18,3 -12,-7 C-6,-16 12,-11 14,0 C19,11 0,14 -8,5 C-11,-3 -2,-6 7,-2',
+].map((drawing, index) => new Path2D(`${drawing} ${TROUBLE_CROSSES[index % TROUBLE_CROSSES.length]}`));
+const DIZZY_EYE_SCALE = 1.24;
+const DIZZY_SPIRAL = new Path2D();
+DIZZY_SPIRAL.moveTo(0.022 * DIZZY_EYE_SCALE, 0);
+for (let step = 1; step <= 80; step++) {
+  const progress = step / 80;
+  const angle = progress * Math.PI * 3.65;
+  const radius = (0.022 + 0.38 * progress) * DIZZY_EYE_SCALE;
+  DIZZY_SPIRAL.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+}
+const DIZZY_MOUTH = new Path2D('M-.41,.04 C-.28,.06 -.24,-.16 -.10,-.12 C.015,-.08 .04,.11 .17,.10 C.29,.09 .32,-.065 .42,-.04');
+const DIZZY_VIEW_ELEVATION = 0.68;
+const DIZZY_MAX_LEAN = 0.12;
+
+function projectDizzyBody(sway: number, nod: number) {
+  const radius = Math.hypot(sway, nod);
+  if (!radius) return null;
+  const side = sway / radius;
+  const forward = nod / radius;
+  const angle = radius * DIZZY_MAX_LEAN;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const viewCos = Math.cos(DIZZY_VIEW_ELEVATION);
+  const viewSin = Math.sin(DIZZY_VIEW_ELEVATION);
+  // Project a rigid lean from an elevated view. Local (0, 0) stays at the base of the torso.
+  return {
+    a: cos + forward * forward * (1 - cos),
+    b: side * (viewCos * sin - forward * viewSin * (1 - cos)),
+    c: -side * sin / viewCos,
+    d: cos - forward * sin * viewSin / viewCos,
+  };
+}
+
 const ANGER_MARK = new Path2D([
   'M-48,-66 C-55,-81 -40,-85 -31,-76 C-17,-64 -19,-36 -30,-16 C-42,3 -63,15 -77,14',
   'C-90,14 -94,1 -86,-9 C-82,-14 -77,-16 -69,-16 C-53,-19 -43,-43 -48,-66 Z',
@@ -93,7 +193,416 @@ function drawSource(ctx: CanvasRenderingContext2D, art: HTMLImageElement, rect: 
   ctx.drawImage(art, rect.x, rect.y, rect.w, rect.h, rect.x, rect.y, rect.w, rect.h);
 }
 
-function arm(ctx: CanvasRenderingContext2D, shoulderJoin: Point, joint: Point, hand: Point, side: -1 | 1, scale: number, impact: number): void {
+function projectKeyboardPoint(keyboard: KeyboardPlane, x: number, y: number, lift: number): Point {
+  const widthAtDepth = keyboardDepthScale(y / keyboard.height + 0.5);
+  const c = Math.cos(keyboard.angle);
+  const s = Math.sin(keyboard.angle);
+  return {
+    x: keyboard.center.x + x * widthAtDepth * c - y * s,
+    y: keyboard.center.y + x * widthAtDepth * s + y * c - lift,
+  };
+}
+
+function readingDeskLayout(keyboard: KeyboardPlane, characterX: number, reading: NonNullable<FufuPose['reading']>) {
+  const halfWidth = Math.min(74, keyboard.width * 0.225);
+  const halfHeight = Math.min(24, keyboard.height * 0.27);
+  const centerY = -keyboard.height * 0.20;
+  // Center the board on Fufu after projecting it into the keyboard's tilted plane.
+  const centerX = (characterX - keyboard.center.x + centerY * Math.sin(keyboard.angle))
+    / (keyboardDepthScale(centerY / keyboard.height + 0.5) * Math.cos(keyboard.angle));
+  const boardLift = 7 + reading.reach * 7;
+  const focusX = centerX + halfWidth * 0.54 * reading.scan;
+  const focus = projectKeyboardPoint(keyboard, focusX, centerY, boardLift);
+  const lens = projectKeyboardPoint(keyboard, focusX, centerY, boardLift + 9 * reading.reach);
+  const farEdge = projectKeyboardPoint(keyboard, focusX, centerY - halfHeight, boardLift);
+  const grip = { x: lens.x + 25, y: farEdge.y - 13 };
+  return { halfWidth, halfHeight, centerX, centerY, boardLift, focus, lens, grip, opacity: reading.reach, kind: reading.kind };
+}
+
+function drawReadingDesk(
+  ctx: CanvasRenderingContext2D, keyboard: KeyboardPlane, layout: ReturnType<typeof readingDeskLayout>, hand: Point,
+): void {
+  const { halfWidth, halfHeight, centerX, centerY, boardLift, focus, grip, opacity, kind } = layout;
+  const lens = { x: layout.lens.x + hand.x - grip.x, y: layout.lens.y + hand.y - grip.y };
+  const vertex = (x: number, y: number, lift = boardLift) =>
+    projectKeyboardPoint(keyboard, centerX + x * halfWidth, centerY + y * halfHeight, lift);
+  const contentVertex = (x: number, y: number) => vertex(-x, -y);
+  const trace = (points: readonly (readonly [number, number])[]) => {
+    ctx.beginPath();
+    for (const [index, [x, y]] of points.entries()) {
+      const point = contentVertex(x, y);
+      if (index === 0) ctx.moveTo(point.x, point.y);
+      else ctx.lineTo(point.x, point.y);
+    }
+  };
+  const boardPath = (lift: number) => {
+    const corners = [vertex(-1, -1, lift), vertex(1, -1, lift), vertex(1, 1, lift), vertex(-1, 1, lift)];
+    ctx.beginPath();
+    ctx.moveTo(corners[0].x, corners[0].y);
+    for (const corner of corners.slice(1)) ctx.lineTo(corner.x, corner.y);
+    ctx.closePath();
+  };
+  const paintBoard = () => {
+    boardPath(boardLift);
+    ctx.fillStyle = '#182a35';
+    ctx.fill();
+    ctx.strokeStyle = '#6e9a9f';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    if (kind === 'image') {
+      trace([[-0.87, -0.76], [0.87, -0.76], [0.87, 0.76], [-0.87, 0.76]]);
+      ctx.closePath();
+      ctx.fillStyle = '#254553';
+      ctx.fill();
+      ctx.strokeStyle = '#93c2c9';
+      ctx.stroke();
+      trace([[-0.80, 0.64], [-0.39, -0.10], [-0.09, 0.36], [0.25, -0.14], [0.80, 0.64]]);
+      ctx.closePath();
+      ctx.fillStyle = '#70b3ae';
+      ctx.fill();
+      const sun = contentVertex(0.47, -0.44);
+      ctx.beginPath();
+      ctx.ellipse(sun.x, sun.y, halfHeight * 0.23, halfHeight * 0.17, keyboard.angle, 0, Math.PI * 2);
+      ctx.fillStyle = '#f5d58d';
+      ctx.fill();
+      return;
+    }
+    if (kind === 'file') {
+      trace([[-0.79, 0.65], [-0.79, -0.67], [-0.49, -0.67], [-0.32, -0.28], [-0.32, 0.65]]);
+      ctx.closePath();
+      ctx.fillStyle = '#395661';
+      ctx.fill();
+      ctx.strokeStyle = '#b6d2d4';
+      ctx.stroke();
+      trace([[-0.49, -0.67], [-0.49, -0.26], [-0.32, -0.26]]);
+      ctx.stroke();
+      ctx.strokeStyle = '#afc5d2';
+      for (const [row, end] of [0.57, 0.78, 0.73, 0.42].entries()) {
+        const y = -0.60 + row * 0.40;
+        trace([[-0.15, y], [end, y]]);
+        ctx.stroke();
+      }
+      return;
+    }
+    const rows = [
+      [-0.76, 0.24, 0.42, 0.40],
+      [-0.61, 0.56, 0.31, 0.38],
+      [-0.61, 0.39, 0.25, 0.44],
+      [-0.76, 0.30, 0.28, 0.33],
+    ];
+    const colors = ['#7bd4ca', '#e3b784', '#a8bed0'];
+    for (const [row, [start, ...segments]] of rows.entries()) {
+      let x = start;
+      const y = -0.61 + row * 0.39;
+      for (const [index, width] of segments.entries()) {
+        const from = contentVertex(x, y);
+        const to = contentVertex(x + width, y);
+        ctx.strokeStyle = colors[(row + index) % colors.length];
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+        x += width + 0.10;
+      }
+    }
+  };
+
+  ctx.save();
+  ctx.globalAlpha *= opacity;
+  ctx.lineJoin = 'round';
+  boardPath(0);
+  ctx.fillStyle = 'rgba(32, 54, 60, 0.30)';
+  ctx.fill();
+  boardPath(boardLift - 2.4);
+  ctx.fillStyle = '#38545e';
+  ctx.fill();
+  paintBoard();
+
+  ctx.save();
+  boardPath(boardLift);
+  ctx.clip();
+  const handShadow = vertex(0, -0.5);
+  ctx.translate(hand.x, handShadow.y);
+  ctx.scale(1, 0.41);
+  const shadow = ctx.createRadialGradient(0, 0, 2, 0, 0, 14);
+  shadow.addColorStop(0, 'rgba(7, 17, 25, 0.39)');
+  shadow.addColorStop(1, 'rgba(7, 17, 25, 0)');
+  ctx.fillStyle = shadow;
+  ctx.fillRect(-14, -14, 28, 28);
+  ctx.restore();
+
+  const radiusX = 21;
+  const radiusY = 11;
+  ctx.beginPath();
+  ctx.ellipse(focus.x + 1, focus.y + 2.5, radiusX, radiusY, keyboard.angle, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(9, 21, 31, 0.28)';
+  ctx.fill();
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  const dx = hand.x - lens.x;
+  const dy = hand.y - lens.y;
+  const bezel = 0.91 / Math.hypot(dx / radiusX, dy / radiusY);
+  ctx.beginPath();
+  ctx.moveTo(lens.x + dx * bezel, lens.y + dy * bezel);
+  ctx.lineTo(hand.x, hand.y);
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#29434d';
+  ctx.stroke();
+  ctx.lineWidth = 3.8;
+  ctx.strokeStyle = '#78b6bc';
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(lens.x, lens.y, radiusX, radiusY, keyboard.angle, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.translate(lens.x, lens.y);
+  ctx.scale(1.34, 1.34);
+  ctx.translate(-focus.x, -focus.y);
+  paintBoard();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.ellipse(lens.x, lens.y, radiusX, radiusY, keyboard.angle, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(152, 229, 232, 0.16)';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#29434d';
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#8bcbd0';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(lens.x, lens.y, radiusX - 4, radiusY - 2.5, keyboard.angle, 3.6, 4.85);
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = 'rgba(236, 255, 254, 0.80)';
+  ctx.stroke();
+  ctx.restore();
+}
+
+const EDITOR_AGENT_ICONS = {
+  Codex: codexIconUrl,
+  'Claude Code': claudeIconUrl,
+  Cursor: cursorIconUrl,
+  'Qwen Code': qwenIconUrl,
+  WorkBuddy: workBuddyIconUrl,
+  'DeepSeek Harness': deepSeekIconUrl,
+  Antigravity: antigravityIconUrl,
+  Doubao: doubaoIconUrl,
+};
+
+function writingEditorBounds(desk: FufuDesk2D, variant: WritingVariant): Rect {
+  const { before, after } = COMPANION_WRITING[variant];
+  const lineCount = before.length + after.length + 1;
+  const w = 184;
+  const h = 63 + Math.max(0, lineCount - 5) * 9;
+  return { x: Math.min(desk.width - w - 8, desk.center.x + 63), y: desk.bodyClipY - h - 5, w, h };
+}
+
+function terminalBounds(desk: FufuDesk2D, lineCount: number): Rect {
+  const w = 166;
+  const h = 49 + (lineCount - 1) * 11;
+  return { x: Math.min(desk.width - w - 8, desk.center.x + 63), y: desk.bodyClipY - h - 12, w, h };
+}
+
+class CompanionPanel {
+  public key = '';
+  public caret = { x: 0, y: 0 };
+  private readonly context = document.createElement('canvas').getContext('2d')!;
+  private width = 0;
+  private height = 0;
+
+  public repaint(target: CanvasRenderingContext2D, w: number, h: number, content: string): CanvasRenderingContext2D | null {
+    const scale = Math.min(2.5, Math.max(1, Math.ceil(target.getTransform().a * 2) / 2));
+    const key = JSON.stringify([w, h, scale, content]);
+    if (key === this.key) return null;
+    this.key = key;
+    this.width = w;
+    this.height = h;
+    const ctx = this.context;
+    const pixelWidth = Math.ceil(w * scale);
+    const pixelHeight = Math.ceil(h * scale);
+    if (ctx.canvas.width !== pixelWidth || ctx.canvas.height !== pixelHeight) {
+      ctx.canvas.width = pixelWidth;
+      ctx.canvas.height = pixelHeight;
+    } else {
+      ctx.resetTransform();
+      ctx.clearRect(0, 0, pixelWidth, pixelHeight);
+    }
+    ctx.setTransform(pixelWidth / w, 0, 0, pixelHeight / h, 0, 0);
+    return ctx;
+  }
+
+  public draw(ctx: CanvasRenderingContext2D): void {
+    ctx.drawImage(this.context.canvas, 0, 0, this.width, this.height);
+  }
+}
+
+function drawCompanionTerminal(ctx: CanvasRenderingContext2D, desk: FufuDesk2D, panel: CompanionPanel,
+  { elapsed, opacity, command, lines }: Omit<NonNullable<FufuPose['running']>, 'elapsed'> & { elapsed?: number }, now: number,
+): number {
+  const { x, y, w, h } = terminalBounds(desk, lines.length);
+  const typing = elapsed === undefined;
+  const total = terminalOutputLength(lines);
+  const visible = typing ? 0 : Math.max(0, Math.min(total, Math.floor((elapsed - TERMINAL_OUTPUT_DELAY) * TERMINAL_OUTPUT_RATE)));
+  const layer = panel.repaint(ctx, w + 2, h + 4, JSON.stringify([command, lines, visible, typing]));
+  if (layer) {
+    layer.fillStyle = 'rgba(11, 19, 27, 0.32)';
+    layer.fillRect(2, 4, w, h);
+    layer.fillStyle = '#141d25';
+    layer.fillRect(0, 0, w, h);
+    layer.strokeStyle = '#a28355';
+    layer.strokeRect(0.5, 0.5, w - 1, h - 1);
+    layer.fillStyle = '#31302d';
+    layer.fillRect(1, 1, w - 2, 14);
+    layer.font = '9px ui-monospace, Menlo, Consolas, monospace';
+    layer.textBaseline = 'middle';
+    layer.fillStyle = '#f8cd85';
+    layer.fillText('>_', 6, 8);
+    layer.fillStyle = '#e9e3d6';
+    layer.fillText('Terminal', 23, 8);
+    layer.fillStyle = '#f8cd85';
+    layer.fillText('$', 6, 24);
+    layer.fillStyle = '#f2f4f4';
+    layer.fillText(command, 17, 24, w - 23);
+    layer.fillStyle = '#a8e8c1';
+    panel.caret = { x: Math.min(w - 7, 17 + layer.measureText(command).width), y: 19 };
+    let available = visible;
+    for (const [index, line] of (typing ? [] : lines).entries()) {
+      const printed = line.slice(0, available);
+      const lineY = 38 + index * 11;
+      layer.fillText(printed, 6, lineY, w - 13);
+      if (available <= line.length || index === lines.length - 1) {
+        panel.caret = { x: Math.min(w - 7, 6 + layer.measureText(printed).width), y: lineY - 5 };
+        break;
+      }
+      available -= line.length + 1;
+    }
+  }
+
+  ctx.save();
+  ctx.globalAlpha *= opacity;
+  ctx.translate(x, y + (1 - opacity) * 5);
+  panel.draw(ctx);
+  if ((!typing && visible < total) || Math.floor(now / 400) % 2 === 0) {
+    ctx.fillStyle = '#a8e8c1';
+    ctx.fillRect(panel.caret.x, panel.caret.y, 4, 9);
+  }
+  ctx.restore();
+  return x;
+}
+
+const EDITOR_FONT = '8.5px ui-monospace, Menlo, Consolas, monospace';
+
+function paintEditorCode(ctx: CanvasRenderingContext2D, line: string, rowY: number): void {
+  let at = 22;
+  const tokens = line.match(/#include|<iostream>|"[^"]*"|\w+|[^\w"#]+/g) ?? [];
+  for (const token of tokens) {
+    ctx.fillStyle = token === 'int' || token === '#include' ? '#86e1d4'
+      : token.startsWith('"') ? '#bdda8b' : /^\w/.test(token) ? '#e2e8eb' : '#f0be91';
+    ctx.fillText(token, at, rowY);
+    at += ctx.measureText(token).width;
+  }
+}
+
+function paintEditorBase(ctx: CanvasRenderingContext2D, w: number, h: number, source: string,
+  lines: readonly string[], activeRow: number, icon?: HTMLImageElement,
+): void {
+  ctx.fillStyle = 'rgba(11, 19, 27, 0.28)';
+  ctx.fillRect(2, 4, w, h);
+  ctx.fillStyle = '#172734';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#619196';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+  ctx.fillStyle = '#273e49';
+  ctx.fillRect(1, 1, w - 2, 15);
+  ctx.textBaseline = 'middle';
+  if (icon) {
+    ctx.drawImage(icon, 4, 1.5, 14, 14);
+  } else {
+    ctx.fillStyle = '#48616f';
+    ctx.fillRect(6, 3.5, 10, 10);
+    ctx.font = '600 8px system-ui, sans-serif';
+    ctx.fillStyle = '#e0eaef';
+    ctx.textAlign = 'center';
+    ctx.fillText(source.charAt(0).toUpperCase() || 'A', 11, 8.5);
+    ctx.textAlign = 'start';
+  }
+  ctx.font = EDITOR_FONT;
+  ctx.fillStyle = '#d1e4e6';
+  ctx.fillText(source, 23, 8.5, w - 80);
+  ctx.fillStyle = '#9bddd4';
+  ctx.textAlign = 'right';
+  ctx.fillText('main.cpp', w - 8, 8.5);
+  ctx.textAlign = 'start';
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(3, 18, w - 6, h - 20);
+  ctx.clip();
+  for (const [index, line] of lines.entries()) {
+    const rowY = 22 + index * 9;
+    if (index === activeRow) {
+      ctx.fillStyle = '#223845';
+      ctx.fillRect(3, rowY - 4.5, w - 6, 9);
+    }
+    ctx.fillStyle = '#91a5b1';
+    ctx.fillText(String(index + 1), 8, rowY);
+    paintEditorCode(ctx, line, rowY);
+  }
+  ctx.restore();
+}
+
+function drawWritingPanel(ctx: CanvasRenderingContext2D, desk: FufuDesk2D, pose: FufuPose,
+  agentIcons: ReadonlyMap<string, HTMLImageElement>, base: CompanionPanel, panel: CompanionPanel, terminal: CompanionPanel,
+): number | undefined {
+  if (!pose.writing) return;
+  const { source, count, opacity, reviewing, variant } = pose.writing;
+  const { before, after, strokes, run } = COMPANION_WRITING[variant];
+  const typed = strokes[count - 1]?.text ?? '';
+  if ('terminalInput' in run) {
+    return drawCompanionTerminal(ctx, desk, terminal, { ...run, command: typed, opacity }, pose.now);
+  }
+  const icon = agentIcons.get(source);
+  const agentIcon = icon?.complete && icon.naturalWidth ? icon : undefined;
+  const { x, y, w, h } = writingEditorBounds(desk, variant);
+  const line = `  ${typed}`;
+  const rowY = 22 + before.length * 9;
+
+  const baseLayer = base.repaint(ctx, w + 2, h + 4, JSON.stringify([source, variant, Boolean(agentIcon)]));
+  if (baseLayer) paintEditorBase(baseLayer, w, h, source, [...before, '', ...after], before.length, agentIcon);
+  const layer = panel.repaint(ctx, w + 2, h + 4, JSON.stringify([base.key, typed]));
+  if (layer) {
+    base.draw(layer);
+    layer.save();
+    layer.beginPath();
+    layer.rect(3, 18, w - 6, h - 20);
+    layer.clip();
+    layer.font = EDITOR_FONT;
+    layer.textBaseline = 'middle';
+    paintEditorCode(layer, line, rowY);
+    panel.caret.x = 22 + layer.measureText(line).width;
+    layer.restore();
+  }
+
+  ctx.save();
+  ctx.globalAlpha *= opacity;
+  ctx.translate(x, y + (1 - opacity) * 4);
+  panel.draw(ctx);
+  if ((!reviewing || Math.floor(pose.now / 310) % 2 === 0) && panel.caret.x < w - 3) {
+    ctx.fillStyle = '#b2fff0';
+    ctx.fillRect(panel.caret.x, rowY - 4.5, 1, 9);
+  }
+  ctx.restore();
+  return x;
+}
+
+function arm(ctx: CanvasRenderingContext2D, shoulderJoin: Point, joint: Point, hand: Point,
+  side: -1 | 1, scale: number, impact: number, drawHeldProp?: () => void,
+): void {
   // Run the shoulder cap into the vest armhole and under the knit sleeve.
   ctx.save();
   const shoulder = FUFU_SLEEVE.shoulder / scale;
@@ -180,6 +689,8 @@ function arm(ctx: CanvasRenderingContext2D, shoulderJoin: Point, joint: Point, h
   ctx.lineWidth = 1.7 / scale;
   ctx.stroke(opening);
 
+  // The sleeve stays below a held prop while the mitten closes over its handle.
+  drawHeldProp?.();
   ctx.save();
   ctx.translate(distance, 0);
   ctx.scale(padX, padY * side * (1 - 0.10 * impact));
@@ -253,7 +764,8 @@ const REST_OUTLINES = [
 ] as const;
 
 function bendingHair(root: Point, rest: Point, tip: Point, flex: number, side: -1 | 1, reach: number, spacing: number): Path2D {
-  const idle = REST_OUTLINES[side < 0 ? 0 : 1];
+  const sideIndex = side < 0 ? 0 : 1;
+  const idle = REST_OUTLINES[sideIndex];
   const blend = fufuHairMorph(reach);
   const restDx = rest.x - root.x;
   const restDy = rest.y - root.y;
@@ -397,6 +909,10 @@ export class FufuRenderer2D {
   private readonly art = getFufuAtlas();
   private readonly facingArt = new Image();
   private readonly torsoArt = new Image();
+  private readonly editorAgentIcons = new Map<string, HTMLImageElement>();
+  private readonly editorBase = new CompanionPanel();
+  private readonly editorPanel = new CompanionPanel();
+  private readonly terminalPanel = new CompanionPanel();
   private readonly eyeTracking = new FufuEyeTracking();
   private reach = { x: 0, y: 0 };
   private readonly headLayer = document.createElement('canvas');
@@ -418,6 +934,11 @@ export class FufuRenderer2D {
     this.facingArt.src = facingUrl;
     this.torsoArt.decoding = 'async';
     this.torsoArt.src = torsoUrl;
+    for (const [source, url] of Object.entries(EDITOR_AGENT_ICONS)) {
+      const icon = new Image();
+      icon.src = url;
+      this.editorAgentIcons.set(source, icon);
+    }
   }
   private readonly hands = [new FufuContactTrack<Point>(), new FufuContactTrack<Point>()];
   private readonly hairDepth = ([-1, 1] as const).map(() => ({
@@ -430,13 +951,14 @@ export class FufuRenderer2D {
   private readonly hairTracks = [new FufuContactTrack<Point>(), new FufuContactTrack<Point>()];
 
   public draw(ctx: CanvasRenderingContext2D, pose: FufuPose, desk: FufuDesk2D, drawDesk: (part: 'keyboard' | 'mouse', drawShadows?: () => void) => void, dt: number,
-    drawBubbles?: (faceBottom: number) => void, trackHead = false): void {
+    drawBubbles?: (faceBottom: number, panelLeft?: number) => void, trackHead = false,
+    onWritingRendered?: ((variant: WritingVariant, now: number) => void) | null): Readonly<Point> | null {
     const art = this.art;
     if (!art.complete || !art.naturalWidth) {
       drawDesk('keyboard');
       drawDesk('mouse');
       drawBubbles?.(-Infinity);
-      return;
+      return null;
     }
     const { scale, center } = desk;
     const squashX = 1 + pose.bobAmount * 0.022;
@@ -444,18 +966,25 @@ export class FufuRenderer2D {
     const headSquash = 1 + pose.bobAmount * 0.005;
     const attached = (x: number, y: number): Point => ({ x: x * squashX, y: y * squashY });
     const { annoyed, startled } = pose;
+    const trouble = pose.errorTrouble ?? 0;
     const origin = { x: center.x + pose.shift * scale,
       y: center.y + (pose.bob + pose.sleep * 0.043 - startled * 0.038) * scale };
-    const c = Math.cos(pose.tilt);
-    const s = Math.sin(pose.tilt);
+    const cos = Math.cos(pose.tilt);
+    const sin = Math.sin(pose.tilt);
+    const orbit = pose.dizzy && projectDizzyBody(pose.dizzy.sway, pose.dizzy.nod);
+    const xx = orbit ? cos * orbit.a - sin * orbit.b : cos;
+    const xy = orbit ? cos * orbit.c - sin * orbit.d : -sin;
+    const yx = orbit ? sin * orbit.a + cos * orbit.b : sin;
+    const yy = orbit ? sin * orbit.c + cos * orbit.d : cos;
+    const determinant = orbit ? xx * yy - xy * yx : 1;
     const local = (p: Point): Point => {
-      const dx = (p.x - origin.x) / scale;
-      const dy = (p.y - origin.y) / scale;
-      return { x: dx * c + dy * s, y: -dx * s + dy * c };
+      const dx = (p.x - origin.x) / (scale * determinant);
+      const dy = (p.y - origin.y) / (scale * determinant);
+      return { x: dx * yy - dy * xy, y: dy * xx - dx * yx };
     };
     const world = (p: Point): Point => ({
-      x: origin.x + (p.x * c - p.y * s) * scale,
-      y: origin.y + (p.x * s + p.y * c) * scale,
+      x: origin.x + (p.x * xx + p.y * xy) * scale,
+      y: origin.y + (p.x * yx + p.y * yy) * scale,
     });
     const controls = ([-1, 1] as const).map((side, index) => {
       const tap = side < 0 ? pose.left : pose.right;
@@ -495,14 +1024,24 @@ export class FufuRenderer2D {
     const lookWorld = pose.lookPointer ?? (pose.lookKey ? desk.key(pose.lookKey) : null);
     const authoredArt = this.facingArt.complete && this.facingArt.naturalWidth > 0;
     const headPivotY = -0.62;
-    const headDrop = pose.sleep * 0.044 + annoyed * 0.023 - startled * 0.016;
-    const headRoll = pose.sleep * -0.065 - annoyed * 0.012 + startled * 0.017;
+    const light = pose.completionLight ?? 0;
+    const brace = pose.dizzy?.brace ?? 0;
+    const errorLean = pose.errorLean ?? 0;
+    const rush = (pose.sweat?.strength ?? 0) * (1 - (pose.dizzy?.expression ?? 0));
+    const headDrop = pose.sleep * 0.044 + annoyed * 0.023 - startled * 0.016 - light * 0.035
+      + rush * 0.018 + brace * 0.055 + errorLean * 0.027;
+    const neckY = headPivotY + headDrop;
+    const headRoll = pose.sleep * -0.065 - annoyed * 0.012 + startled * 0.017 - light * 0.032
+      + rush * (pose.sweat?.focus ?? 0) * 0.024 - errorLean * 0.052;
     const headCos = Math.cos(headRoll);
     const headSin = Math.sin(headRoll);
+    // Scale about the neck so a backward lean does not stretch the crown up with the torso.
+    const headStretchY = orbit ? Math.max(1, Math.hypot(xy * headCos - xx * headSin, yy * headCos - yx * headSin)) : 1;
+    const headScaleY = 0.18 + 0.82 / headStretchY;
     const headAnchor = (point: Point): Point => {
       const x = (point.x - 418) * ART_SCALE * headSquash;
-      const y = (point.y - 742) * ART_SCALE * headSquash - headPivotY;
-      return { x: x * headCos - y * headSin, y: headPivotY + headDrop + x * headSin + y * headCos };
+      const y = ((point.y - 742) * ART_SCALE * headSquash - headPivotY) * headScaleY;
+      return { x: x * headCos - y * headSin, y: neckY + x * headSin + y * headCos };
     };
     const clips = authoredArt ? facingClips : [0, 1].map((i) => (
       { x: 418 + (i ? 0.528 : -0.528) / ART_SCALE, y: 742 - 1.778 / ART_SCALE }
@@ -524,7 +1063,23 @@ export class FufuRenderer2D {
 
     const mouse = local(mouseWorld);
     const eyeMid = headAnchor(mix(eyes[0], eyes[1], 0.5));
-    const look = lookWorld ? local(lookWorld) : null;
+    const reading = pose.reading;
+    const keyboard = desk.keyboard;
+    const readingLayout = reading && readingDeskLayout(keyboard, desk.center.x, reading);
+    const scanPoint = readingLayout && local(readingLayout.focus);
+    let look = reading && scanPoint
+      ? mix(lookWorld ? local(lookWorld) : eyeMid, scanPoint, reading.reach)
+      : lookWorld ? local(lookWorld) : null;
+    if (pose.writing?.reviewing) {
+      const { variant } = pose.writing;
+      const { run } = COMPANION_WRITING[variant];
+      const panel = 'terminalInput' in run ? terminalBounds(desk, run.lines.length) : writingEditorBounds(desk, variant);
+      look = local({ x: panel.x + 33, y: panel.y + 19 });
+    }
+    if (pose.running && pose.running.elapsed > 0.28 && !pose.lookPointer) {
+      const terminal = terminalBounds(desk, pose.running.lines.length);
+      look = local({ x: terminal.x + 32, y: terminal.y + 32 });
+    }
     this.eyeTracking.update(dt, look ? { x: (look.x - eyeMid.x) * scale, y: (look.y - eyeMid.y) * scale } : null);
     const hairTaps = [pose.leftPonytail, pose.rightPonytail];
     const hairTargets = hairTaps.map((tap) => tapPoint(tap?.id));
@@ -612,10 +1167,8 @@ export class FufuRenderer2D {
         this.particles.push({ point, at: pose.now, vx: (Math.random() - 0.5) * 48, vy: -75, heart: Math.random() > 0.45 });
       }
     }
-    const transform = () => {
-      ctx.translate(origin.x, origin.y);
-      ctx.rotate(pose.tilt);
-      ctx.scale(scale, scale);
+    const transform = (target = ctx) => {
+      target.transform(xx * scale, yx * scale, xy * scale, yy * scale, origin.x, origin.y);
     };
     const viewport = ctx.getTransform();
     const drawStrand = (strand: typeof strands[number], front: boolean) => {
@@ -645,7 +1198,7 @@ export class FufuRenderer2D {
       ctx.save();
       ctx.resetTransform();
       ctx.globalCompositeOperation = 'source-atop';
-      ctx.globalAlpha = entry;
+      ctx.globalAlpha *= entry;
       ctx.drawImage(layer.canvas, 0, top);
       ctx.restore();
     };
@@ -672,6 +1225,9 @@ export class FufuRenderer2D {
       if (side > 0 && !keyTap && starReach > 0) {
         hand = mix(hand, handByMouth, starReach);
         hand.x += Math.sin(starReach * Math.PI) * 0.115;
+      }
+      if (side > 0 && readingLayout) {
+        hand = mix(hand, local(readingLayout.grip), readingLayout.opacity);
       }
       const cover = headAnchor({ ...eyes[index], y: eyes[index].y + avatarCoverOffset(pose.now, side) / (scale * ART_SCALE) });
       hand = mix(hand, cover, pose.cover);
@@ -713,9 +1269,7 @@ export class FufuRenderer2D {
           scan.beginPath();
           scan.ellipse(desk.mouseCenter.x, desk.mouseCenter.y + 1.8, 20, 25.8, -0.06, 0, Math.PI * 2);
           scan.fill();
-          scan.translate(origin.x, origin.y);
-          scan.rotate(pose.tilt);
-          scan.scale(scale, scale);
+          transform(scan);
           for (const { shoulder, sleeveTop, hand, side, impact } of arms) {
             arm(scan, shoulder, sleeveTop, hand, side, scale, impact);
           }
@@ -789,35 +1343,49 @@ export class FufuRenderer2D {
       }
       ctx.restore();
     } : undefined;
+    const inHeadSpace = (draw: () => void) => {
+      ctx.save();
+      ctx.translate(0, neckY);
+      ctx.rotate(headRoll);
+      ctx.scale(1, headScaleY);
+      ctx.translate(0, -headPivotY);
+      ctx.scale(ART_SCALE * headSquash, ART_SCALE * headSquash);
+      ctx.translate(-418, -742);
+      draw();
+      ctx.restore();
+    };
+    const trackDrawnHead = (mask: HeadAlphaMask, { x, y, w, h }: Rect) => {
+      const matrix = ctx.getTransform().translate(x, y).scale(w, h);
+      const { width, height } = ctx.canvas;
+      this.headHitRegion = {
+        mask,
+        transform: [matrix.a / width, matrix.b / height, matrix.c / width,
+          matrix.d / height, matrix.e / width, matrix.f / height],
+      };
+    };
+
+    const drawStrands = (front: boolean) => {
+      for (const strand of strands) drawStrand(strand, front);
+    };
     ctx.save();
     transform();
-    for (const strand of strands) drawStrand(strand, false);
+    drawStrands(false);
     ctx.restore();
     drawDesk('keyboard', drawShadows);
     drawDesk('mouse', drawShadows);
 
     ctx.save();
     transform();
-    this.prepareFace(pose, authoredArt, eyes, mouth);
     const drawHead = () => {
-      ctx.save();
-      ctx.translate(0, headPivotY + headDrop);
-      ctx.rotate(headRoll);
-      ctx.translate(0, -headPivotY);
-      ctx.scale(ART_SCALE * headSquash, ART_SCALE * headSquash);
-      ctx.translate(-418, -742);
-      ctx.drawImage(this.headLayer, HEAD.x, HEAD.y);
-      if (trackHead && authoredArt) {
-        const matrix = ctx.getTransform()
-          .translate(HEAD.x, HEAD.y + HEAD.h - facingLayerHeight).scale(HEAD.w, facingLayerHeight);
-        const { width, height } = ctx.canvas;
-        this.headHitRegion = {
-          mask: this.headAlpha ??= readHeadAlpha(this.facingArt, facing.head),
-          transform: [matrix.a / width, matrix.b / height, matrix.c / width,
-            matrix.d / height, matrix.e / width, matrix.f / height],
-        };
-      }
-      ctx.restore();
+      this.prepareFace(pose, authoredArt, eyes, mouth);
+      inHeadSpace(() => {
+        ctx.drawImage(this.headLayer, HEAD.x, HEAD.y);
+        if (trackHead && authoredArt) {
+          trackDrawnHead(this.headAlpha ??= readHeadAlpha(this.facingArt, facing.head), {
+            ...HEAD, y: HEAD.y + HEAD.h - facingLayerHeight, h: facingLayerHeight,
+          });
+        }
+      });
     };
     // Draw contact ripples below the limbs so they never tint the hair or the sleeves.
     for (const { id, at } of this.keyRipples) {
@@ -837,22 +1405,36 @@ export class FufuRenderer2D {
       ctx.restore();
     }
     const coverFace = pose.cover >= 0.35;
-    const raiseRightArm = !coverFace && starReach > 0.55 && !pose.right;
-    const drawArm = ({ shoulder, sleeveTop, hand, side, impact }: typeof arms[number]) =>
-      arm(ctx, shoulder, sleeveTop, hand, side, scale, impact);
+    const raiseRightArm = !coverFace && (Boolean(readingLayout) || (starReach > 0.55 && !pose.right));
+    const drawArm = ({ shoulder, sleeveTop, hand, side, impact }: typeof arms[number], drawHeldProp?: () => void) =>
+      arm(ctx, shoulder, sleeveTop, hand, side, scale, impact, drawHeldProp);
     if (coverFace) {
-      for (const strand of strands) drawStrand(strand, true);
+      drawStrands(true);
       drawHead();
     }
     for (const part of arms) {
       if (!raiseRightArm || part.side < 0) drawArm(part);
     }
     if (!coverFace) {
-      for (const strand of strands) drawStrand(strand, true);
+      drawStrands(true);
       drawHead();
     }
-    if (raiseRightArm) drawArm(arms[1]);
+    if (raiseRightArm) {
+      drawArm(arms[1], readingLayout ? () => {
+        ctx.save();
+        ctx.setTransform(viewport);
+        drawReadingDesk(ctx, keyboard, readingLayout, world(arms[1].hand));
+        ctx.restore();
+      } : undefined);
+    }
     ctx.restore();
+    const writingLeft = drawWritingPanel(ctx, desk, pose, this.editorAgentIcons, this.editorBase, this.editorPanel, this.terminalPanel);
+    const written = pose.writing;
+    if (onWritingRendered && written?.opacity === 1
+        && written.count === COMPANION_WRITING[written.variant].strokes.length) {
+      onWritingRendered(written.variant, pose.now);
+    }
+    const runningLeft = pose.running && drawCompanionTerminal(ctx, desk, this.terminalPanel, pose.running, pose.now);
     for (const { point, at, vx, vy, heart } of this.particles) {
       const t = (pose.now - at) / 1000;
       ctx.save();
@@ -866,6 +1448,20 @@ export class FufuRenderer2D {
       world(headAnchor({ x: HEAD.x, y: HEAD.y + HEAD.h })).y,
       world(headAnchor({ x: HEAD.x + HEAD.w, y: HEAD.y + HEAD.h })).y,
     );
+    if (light > 0) {
+      const anchor = world(headAnchor({ x: HEAD.x + 40, y: HEAD.y + 46 }));
+      this.drawCompletionLight(ctx, anchor, light);
+    }
+    if (trouble > 0) {
+      const anchor = world(headAnchor({ x: HEAD.x + 23, y: HEAD.y + 121 }));
+      this.drawTroubleMark(ctx, anchor, trouble, pose.errorElapsedMs ?? 0);
+    }
+    if (pose.sweat?.dropOpacity) {
+      const anchor = world(headAnchor({ x: HEAD.x + HEAD.w, y: HEAD.y + 83 }));
+      anchor.x = Math.min(anchor.x, desk.width - 19 - SWEAT_FLIGHT_RIGHT);
+      if (desk.sweatClearanceY !== undefined) anchor.y = Math.max(anchor.y, desk.sweatClearanceY - SWEAT_FLIGHT_TOP);
+      this.drawSweatDrops(ctx, pose.sweat, anchor);
+    }
     this.drawSleepMarks(ctx, pose, world(headAnchor({ x: HEAD.x + HEAD.w * 0.89, y: HEAD.y + 130 })));
     if (startled > 0.03) {
       const anchor = world(headAnchor({ x: HEAD.x + HEAD.w * 0.90, y: HEAD.y + 121 }));
@@ -891,7 +1487,83 @@ export class FufuRenderer2D {
       ctx.stroke(ANGER_MARK);
       ctx.restore();
     }
-    drawBubbles?.(headBottomY);
+    drawBubbles?.(headBottomY, Math.min(writingLeft ?? Infinity, runningLeft ?? Infinity));
+    return pose.lookPointer && !reading && !pose.writing?.reviewing ? this.eyeTracking.offset : null;
+  }
+
+  private drawTroubleMark(ctx: CanvasRenderingContext2D, anchor: Point, strength: number, elapsedMs: number): void {
+    const ink = TROUBLE_INK[Math.floor(elapsedMs / 105) % TROUBLE_INK.length];
+    ctx.save();
+    ctx.translate(Math.max(32, anchor.x - 42), anchor.y + 12);
+    ctx.rotate(-0.08);
+    ctx.scale(0.93, 0.93);
+    ctx.globalAlpha *= strength;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#050608';
+    ctx.lineWidth = 3.5;
+    ctx.stroke(TROUBLE_MARK);
+    ctx.stroke(ink);
+    ctx.restore();
+  }
+
+  private drawCompletionLight(ctx: CanvasRenderingContext2D, anchor: Point, strength: number): void {
+    ctx.save();
+    ctx.translate(anchor.x - 30, anchor.y + 19 + 6 * (1 - strength));
+    ctx.rotate(-0.17);
+    const size = 1.21 + 0.50 * strength;
+    ctx.scale(size, size);
+    ctx.globalAlpha *= strength;
+    const glow = ctx.createRadialGradient(0, -1, 7, 0, -1, 28);
+    glow.addColorStop(0, '#ffd66c73');
+    glow.addColorStop(1, '#ffd66c00');
+    ctx.fillStyle = glow;
+    ctx.fillRect(-28, -29, 56, 56);
+
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = '#695343';
+    ctx.fillStyle = '#bbc5c7';
+    ctx.beginPath();
+    ctx.roundRect(-4, 6, 8, 7, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    const glass = ctx.createLinearGradient(-4, -11, 4, 8);
+    glass.addColorStop(0, '#fff4b4');
+    glass.addColorStop(1, '#ffc75b');
+    ctx.fillStyle = glass;
+    ctx.beginPath();
+    ctx.moveTo(-4, 7);
+    ctx.bezierCurveTo(-4, 3, -9, 2, -9, -4);
+    ctx.bezierCurveTo(-9, -15, 9, -15, 9, -4);
+    ctx.bezierCurveTo(9, 2, 4, 3, 4, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#fff4c9';
+    ctx.beginPath();
+    ctx.moveTo(-5.5, -4);
+    ctx.quadraticCurveTo(-5, -8, -1.5, -9);
+    ctx.stroke();
+    ctx.strokeStyle = '#c9802d';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(-1.5, 4.7);
+    ctx.lineTo(-2.8, -1);
+    ctx.quadraticCurveTo(0, 0.8, 2.8, -1);
+    ctx.lineTo(1.5, 4.7);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffdc79';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(-13, -9);
+    ctx.lineTo(-17, -11.5);
+    ctx.moveTo(0, -16);
+    ctx.lineTo(0, -21);
+    ctx.moveTo(13, -9);
+    ctx.lineTo(17, -11.5);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawWakeMarks(ctx: CanvasRenderingContext2D, anchor: Point, startled: number): void {
@@ -907,6 +1579,32 @@ export class FufuRenderer2D {
     ctx.moveTo(7, 0);
     ctx.lineTo(15, -4);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawSweatDrops(ctx: CanvasRenderingContext2D, { dropOpacity, dropTravel }: NonNullable<FufuPose['sweat']>, anchor: Point): void {
+    ctx.save();
+    ctx.globalAlpha *= dropOpacity;
+    for (const [x, y, size, tilt] of SWEAT_DROPS) {
+      ctx.save();
+      ctx.translate(anchor.x + x + SWEAT_TRAVEL.x * dropTravel, anchor.y + y + SWEAT_TRAVEL.y * dropTravel);
+      ctx.rotate(tilt);
+      ctx.scale(size, size);
+      const water = ctx.createLinearGradient(0, 0, 0, 1);
+      water.addColorStop(0, '#effeff');
+      water.addColorStop(1, '#80d8f2');
+      ctx.fillStyle = water;
+      ctx.strokeStyle = '#294e62';
+      ctx.lineWidth = 0.067;
+      ctx.lineJoin = 'round';
+      ctx.fill(SWEAT_DROP);
+      ctx.stroke(SWEAT_DROP);
+      ctx.beginPath();
+      ctx.ellipse(-0.105, 0.65, 0.043, 0.096, 0.25, 0, Math.PI * 2);
+      ctx.fillStyle = '#f1fbfb';
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -937,6 +1635,9 @@ export class FufuRenderer2D {
     const gaze = this.eyeTracking.offset;
     const expression = [
       pose.eyeClose, pose.eyeSmile, pose.blush, pose.smile, pose.mouthOpen, pose.annoyed, pose.starEyes,
+      pose.dizzy?.expression ?? 0, pose.dizzy?.elapsed ?? 0, pose.sweat?.strength ?? 0, pose.sweat?.dropOpacity ?? 0,
+      pose.sweat?.focus ?? 0,
+      pose.completionLight ?? 0, pose.errorFace ?? 0,
     ];
     const key = [authored, Math.round(gaze.x * 512), Math.round(gaze.y * 512),
       ...expression.map((v) => Math.round(v * 120))].join('|');
@@ -985,16 +1686,63 @@ export class FufuRenderer2D {
 
   private drawExpression(ctx: CanvasRenderingContext2D, pose: FufuPose, eyes: EyeAnchor[], mouth: Point): void {
     const squeeze = fufuHairMorph(pose.annoyed);
+    const dizzy = pose.dizzy?.expression ?? 0;
+    const sweat = pose.sweat?.strength ?? 0;
+    const tension = sweat * (1 - dizzy) * (0.72 + (pose.sweat?.dropOpacity ?? 0) * 0.28);
+    const light = pose.completionLight ?? 0;
+    const trouble = pose.errorFace ?? 0;
+    const gaze = mix(this.eyeTracking.offset, { x: -0.24, y: -0.11 }, light);
+    const starEyes = Math.max(pose.starEyes, light);
     for (const [index, eye] of eyes.entries()) {
       ctx.save();
       ctx.translate(eye.x, eye.y);
       const side = index === 0 ? -1 : 1;
       ctx.scale(86 * eye.width, 94);
-      if (squeeze < 1) {
+      if (squeeze < 1 && dizzy < 1 && sweat < 1 && trouble < 1) {
         ctx.save();
-        ctx.globalAlpha *= 1 - squeeze;
-        drawFufuEye(ctx, this.art, side, this.eyeTracking.offset, Math.max(pose.eyeClose, squeeze * 0.72),
-          pose.eyeSmile, pose.starEyes);
+        ctx.globalAlpha *= (1 - squeeze) * (1 - dizzy) * (1 - sweat) * (1 - trouble);
+        drawFufuEye(ctx, this.art, side, gaze, Math.max(pose.eyeClose, squeeze * 0.72), pose.eyeSmile, starEyes);
+        ctx.restore();
+      }
+      if (trouble > 0) {
+        ctx.save();
+        ctx.globalAlpha *= trouble;
+        ctx.scale(-side, 1 - pose.eyeClose * 0.89);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#36272c';
+        ctx.fillStyle = '#fff2e9';
+        ctx.lineWidth = 0.034;
+        ctx.fill(ERROR_EYE);
+        ctx.stroke(ERROR_EYE);
+        ctx.lineWidth = 0.019;
+        ctx.stroke(ERROR_EYE_INK);
+        ctx.lineWidth = 0.034;
+        ctx.stroke(ERROR_EYELID);
+        ctx.restore();
+      }
+      if (sweat > 0 && dizzy < 1) {
+        ctx.save();
+        ctx.globalAlpha *= sweat * (1 - dizzy);
+        ctx.scale(-side, 0.9 + 0.1 * tension);
+        ctx.strokeStyle = '#3c2a32';
+        ctx.lineWidth = 0.095;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke(SWEAT_EYE);
+        ctx.restore();
+      }
+      if (pose.dizzy) {
+        ctx.save();
+        ctx.globalAlpha *= dizzy;
+        ctx.translate(0, 0.045);
+        ctx.rotate((index === 0 ? 1.22 : 2.62) + pose.dizzy.elapsed * 0.85 * side);
+        ctx.scale(1, side);
+        ctx.strokeStyle = '#305761';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 0.072;
+        ctx.stroke(DIZZY_SPIRAL);
         ctx.restore();
       }
       if (squeeze > 0) {
@@ -1054,10 +1802,43 @@ export class FufuRenderer2D {
     }
     ctx.translate(mouth.x, mouth.y);
     ctx.scale(59, 57);
-    if (squeeze < 1) {
+    if (squeeze < 1 && dizzy < 1) {
       ctx.save();
-      ctx.globalAlpha *= 1 - squeeze;
+      ctx.globalAlpha *= (1 - squeeze) * (1 - dizzy) * (1 - sweat) * (1 - trouble);
       drawFufuMouth(ctx, pose.smile, pose.mouthOpen);
+      ctx.restore();
+    }
+    if (trouble > 0) {
+      ctx.save();
+      ctx.globalAlpha *= trouble;
+      const lipColor = ctx.createLinearGradient(0, -0.43, 0, 0.24);
+      lipColor.addColorStop(0, '#b55e6f');
+      lipColor.addColorStop(1, '#f59bab');
+      ctx.fillStyle = lipColor;
+      ctx.strokeStyle = '#513238';
+      ctx.lineWidth = 0.075;
+      ctx.fill(ERROR_MOUTH);
+      ctx.stroke(ERROR_MOUTH);
+      ctx.restore();
+    }
+    if (sweat > 0 && dizzy < 1) {
+      ctx.save();
+      ctx.globalAlpha *= sweat * (1 - dizzy);
+      ctx.scale(0.94 + 0.08 * tension, 1);
+      ctx.strokeStyle = '#553940';
+      ctx.lineWidth = 0.065;
+      ctx.lineCap = 'round';
+      ctx.stroke(SWEAT_MOUTH);
+      ctx.restore();
+    }
+    if (dizzy > 0) {
+      ctx.save();
+      ctx.globalAlpha *= dizzy;
+      ctx.strokeStyle = '#553940';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 0.068;
+      ctx.stroke(DIZZY_MOUTH);
       ctx.restore();
     }
     if (squeeze > 0) {

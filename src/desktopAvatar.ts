@@ -117,6 +117,10 @@ export const AVATAR_PALM_Y = 8.2;
 export const AVATAR_SLEEVE_BEND = 2.5;
 export const AVATAR_HAND_FOLLOW = 26;
 
+export function keyboardDepthScale(depth: number): number {
+  return 0.955 + depth * 0.08;
+}
+
 export function avatarBodyClipY(keyboardCenterY: number, keyboardHeight: number): number {
   return keyboardCenterY - keyboardHeight * 0.36;
 }

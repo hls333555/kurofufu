@@ -91,19 +91,65 @@ test('custom ponytail keys move from the tail back to a hand when ponytail typin
   expect(off.rightPonytail).toBeNull();
 });
 
-test('only a back-and-forth shake triggers star eyes and an open mouth', async ({ desktop }) => {
+test('rapid pointer reversals no longer trigger the star-eye reaction', async ({ desktop }) => {
   await movePointer(desktop, [0.23, 0.29, 0.35, 0.41, 0.47, 0.53, 0.59, 0.65]);
   await desktop.clock.runFor(220);
   expect((await pose(desktop)).starEyes, 'fast travel in one direction is not a shake').toBe(0);
 
   await movePointer(desktop, [0.4, 0.6, 0.4, 0.6, 0.4, 0.6, 0.4, 0.6, 0.4, 0.6]);
   await desktop.clock.runFor(460);
-  const excited = await pose(desktop);
-  expect(excited.starEyes, 'repeated reversals trigger star eyes').toBeGreaterThan(0.8);
-  expect(excited.mouthOpen, 'the mouth opens with star eyes').toBeGreaterThan(1.2);
+  const after = await pose(desktop);
+  expect(after.starEyes).toBe(0);
+  expect(after.mouthOpen).toBeLessThan(1.2);
+});
 
-  await desktop.clock.runFor(2900);
-  expect((await pose(desktop)).starEyes).toBeLessThan(0.05);
+async function sweepGaze(page: Page, strokes: number, strokeMs = 280, width = 0.49, vertical = false, center = 0.48) {
+  for (let elapsed = 0; elapsed <= strokes * strokeMs; elapsed += 40) {
+    const position = center + Math.cos(elapsed * Math.PI / strokeMs) * width;
+    await emit(page, 'kuro-cursor', { relX: vertical ? 0.89 : position, relY: vertical ? position : 0.12, overFufu: false });
+    await page.clock.runFor(40);
+  }
+}
+
+test('dizziness needs sustained fast gaze reversals rather than a mouse path around the pet', async ({ desktop }) => {
+  await sweepGaze(desktop, 6, 280, 0.19, false, 1.28);
+  expect((await pose(desktop)).dizzy, 'cursor movement on one side keeps the gaze nearly still').toBeUndefined();
+  await desktop.clock.runFor(360);
+  await sweepGaze(desktop, 6, 280, 0.025);
+  expect((await pose(desktop)).dizzy, 'small gaze corrections are insufficient').toBeUndefined();
+  await desktop.clock.runFor(360);
+  await sweepGaze(desktop, 6, 760);
+  expect((await pose(desktop)).dizzy, 'slow tracking does not count').toBeUndefined();
+  await desktop.clock.runFor(360);
+  for (let pass = 0; pass < 2; pass++) {
+    await sweepGaze(desktop, 3);
+    expect((await pose(desktop)).dizzy, 'a short burst or a pause does not complete the sequence').toBeUndefined();
+    await desktop.clock.runFor(360);
+  }
+  await sweepGaze(desktop, 6);
+  await desktop.clock.runFor(195);
+  const dizzy = await pose(desktop);
+  expect(dizzy.dizzy).toMatchObject({ expression: 1, strength: 0, brace: 0, sway: 0, nod: 0 });
+  expect(dizzy.starEyes).toBe(0);
+  expect(dizzy.sweat).toBeUndefined();
+
+  await desktop.clock.runFor(2450 - Math.round(dizzy.dizzy!.elapsed * 1000));
+  expect((await pose(desktop)).dizzy?.expression).toBe(1);
+  await desktop.clock.runFor(350);
+  const fading = (await pose(desktop)).dizzy!.expression;
+  expect(fading).toBeGreaterThan(0);
+  expect(fading).toBeLessThan(1);
+  await desktop.clock.runFor(280);
+  expect((await pose(desktop)).dizzy).toBeUndefined();
+  await sweepGaze(desktop, 6);
+  expect((await pose(desktop)).dizzy, 'continuous sweeps during cooldown do not immediately replay').toBeUndefined();
+});
+
+test('fast vertical gaze tracking can also trigger facial dizziness through the click-through lock', async ({ desktop }) => {
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ clickThroughLocked: true }));
+  await sweepGaze(desktop, 6, 280, 0.49, true);
+  await desktop.clock.runFor(195);
+  expect((await pose(desktop)).dizzy).toMatchObject({ expression: 1, strength: 0, sway: 0, nod: 0 });
 });
 
 test('petting needs repeated strokes over the head', async ({ desktop }) => {
@@ -116,7 +162,14 @@ test('petting needs repeated strokes over the head', async ({ desktop }) => {
   await stroke([0.37, 0.43, 0.49, 0.55]);
   expect((await pose(desktop)).happy, 'passing over the head once is not petting').toBe(false);
 
-  await stroke([0.4, 0.52, 0.4, 0.52, 0.4]);
+  await desktop.clock.runFor(700);
+  await stroke([0.45, 0.49, 0.45, 0.49, 0.45, 0.49, 0.45]);
+  expect((await pose(desktop)).happy, 'small cursor corrections are not petting').toBe(false);
+
+  await desktop.clock.runFor(700);
+  await stroke([0.4, 0.52, 0.4, 0.52]);
+  expect((await pose(desktop)).happy, 'two reversals are not enough').toBe(false);
+  await stroke([0.4]);
   await desktop.clock.runFor(200);
   const petted = await pose(desktop);
   expect(petted.happy, 'repeated head strokes trigger petting').toBe(true);

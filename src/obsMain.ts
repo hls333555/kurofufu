@@ -6,6 +6,8 @@ import {
   type TwinTailKeyMode,
 } from './fufuEngine';
 import { fufuAudio } from './audio';
+import { AgentCompanion, type CompanionStatus } from './agentCompanion';
+import { setActiveLocale } from './i18n';
 import { FUFU_SKIN, supports3D, type FufuSkinConfig } from './fufuSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import type { CollarColorId, KuroFufuEngine3D } from './fufuEngine3d';
@@ -15,6 +17,8 @@ type ObsHeadphoneMode = 'auto' | 'on' | 'off';
 
 interface ObsAppSettings {
   scale?: number;
+  language?: string;
+  companionEnabled?: boolean;
   showKeyBubbles?: boolean;
   keyboardLayout?: KeyboardLayoutId;
   keyboardOrientation?: KeyboardOrientation;
@@ -38,11 +42,13 @@ interface ObsStateSnapshot {
   settings?: ObsAppSettings;
   privacy?: boolean;
   gameActive?: boolean;
+  companion?: CompanionStatus[];
 }
 
 const canvas = document.getElementById('obs-canvas') as HTMLCanvasElement;
 const canvas3d = document.getElementById('obs-canvas-3d') as HTMLCanvasElement;
 const engine = new KuroFufuEngine(canvas);
+const companion = new AgentCompanion(engine);
 
 let engine3d: KuroFufuEngine3D | null = null;
 let loading3d: Promise<void> | null = null;
@@ -167,6 +173,8 @@ function syncObs3D(
 }
 
 function applyState(): void {
+  setActiveLocale(currentSettings.language);
+  companion.configure(Boolean(currentSettings.companionEnabled));
   const activeFufu = FUFU_SKIN;
   const layout: KeyboardLayoutId =
     overrideLayout || (currentSettings.keyboardLayout === '108' ? '108' : '65');
@@ -203,6 +211,8 @@ function applyState(): void {
 }
 
 function handleInput(p: InputEvent): void {
+  if (p.kind !== 'privacyTyping' && companion.isResultInputProtected()) return;
+  if (p.kind === 'keyDown' || p.kind === 'mouseDown' || p.kind === 'mouseWheel') companion.interrupt();
   switch (p.kind) {
     case 'keyDown':
       if (active3d && engine3d) engine3d.onKeyDown(p.vk, p.repeat);
@@ -252,12 +262,14 @@ function connectStream(): void {
       if (typeof snap.privacy === 'boolean') {
         privacyActive = snap.privacy;
         engine.setPrivacyMode(privacyActive);
+        companion.setPrivacy(privacyActive);
         engine3d?.setPrivacyMode(privacyActive);
       }
       if (typeof snap.gameActive === 'boolean') {
         gameActive = snap.gameActive;
       }
       applyState();
+      companion.receive(snap.companion ?? [], true);
     } catch {}
   });
 
@@ -274,6 +286,7 @@ function connectStream(): void {
       const active = JSON.parse((ev as MessageEvent).data) === true;
       privacyActive = active;
       engine.setPrivacyMode(active);
+      companion.setPrivacy(active);
       engine3d?.setPrivacyMode(active);
     } catch {}
   });
@@ -283,6 +296,12 @@ function connectStream(): void {
       const parsed = JSON.parse((ev as MessageEvent).data) as boolean | { active?: boolean };
       gameActive = typeof parsed === 'boolean' ? parsed : Boolean(parsed?.active);
       applyState();
+    } catch {}
+  });
+
+  es.addEventListener('companion', (ev) => {
+    try {
+      companion.receive(JSON.parse((ev as MessageEvent).data) as CompanionStatus[]);
     } catch {}
   });
 

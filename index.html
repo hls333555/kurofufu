@@ -6,8 +6,20 @@
     <title>KuroFufu</title>
   </head>
   <body>
+    <div id="companion-live" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);pointer-events:none"></div>
     <canvas id="pet-canvas"></canvas>
     <canvas id="pet-canvas-3d" class="hidden"></canvas>
+    <section id="codex-stack" class="codex-stack" aria-label="Codex" hidden>
+      <div class="codex-stack-panel">
+        <div class="codex-stack-header">
+          <div class="codex-stack-latest"></div>
+          <button class="codex-stack-toggle" type="button" aria-haspopup="dialog" aria-expanded="false">
+            <span aria-hidden="true"></span><span aria-hidden="true" class="codex-stack-chevron"></span>
+          </button>
+        </div>
+      </div>
+      <div class="codex-stack-tooltip" role="tooltip" hidden></div>
+    </section>
 
     <div id="update-toast" class="update-toast hidden" role="status" aria-live="polite">
       <span class="update-toast-text" id="update-toast-text">✨ 新版本</span>
@@ -59,6 +71,38 @@
           <button class="kb-pill" data-headphonemode="auto" data-i18n="menu.headphone_auto" type="button">🎮 游戏自动</button>
           <button class="kb-pill" data-headphonemode="on" data-i18n="menu.headphone_on" type="button">🎧 常戴</button>
         </div>
+      </div>
+      <div class="menu-sep"></div>
+      <button class="menu-item" data-action="toggle-companion" type="button" aria-expanded="false" aria-controls="companion-options" aria-describedby="companion-start-error">
+        <span><span data-i18n="companion.enable">AI 联动模式</span> <span class="menu-hint" data-i18n="companion.beta">测试版</span></span>
+        <span class="menu-check" id="chk-companion" aria-hidden="true"></span>
+      </button>
+      <div class="companion-start-error" id="companion-start-error" role="alert" hidden></div>
+      <div id="companion-options" hidden>
+        <button class="menu-item" data-action="toggle-companion-sound" type="button">
+          <span data-i18n="companion.sound">AI 状态提示音</span>
+          <span class="menu-check" id="chk-companion-sound"></span>
+        </button>
+        <button class="menu-item" id="toggle-agent-sessions" data-action="toggle-agent-sessions" type="button" aria-pressed="true">
+          <span data-i18n="companion.show_sessions">显示 AI 会话列表</span>
+          <span class="menu-check" id="chk-agent-sessions" aria-hidden="true">✓</span>
+        </button>
+        <div class="companion-config">
+          <select id="companion-provider" aria-label="AI Agent" aria-describedby="companion-support-scope">
+            <option value="codex">Codex</option>
+            <option value="claude">Claude Code</option>
+            <option value="cursor">Cursor</option>
+            <option value="qwen">Qwen Code</option>
+            <option value="workbuddy">WorkBuddy</option>
+            <option value="doubao" data-i18n="companion.doubao">豆包工作版</option>
+            <option value="deepseek">DeepSeek Harness</option>
+            <option value="antigravity">Antigravity</option>
+            <option value="http">HTTP</option>
+          </select>
+          <button class="kb-pill" id="copy-companion" type="button" data-i18n="companion.copy" disabled>发给 AI 自动配置</button>
+        </div>
+        <div class="companion-support-scope" id="companion-support-scope" data-i18n="companion.support_scope">目前仅验证 Codex，其他 Agent 尚未测试。</div>
+        <div class="companion-copy-status" id="companion-copy-status" role="status"></div>
       </div>
       <div class="menu-sep"></div>
       <button class="menu-item" data-action="toggle-privacy">

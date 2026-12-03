@@ -1,6 +1,10 @@
 import { FUFU_ID } from './fufuMotion';
 import { mcp as mcpAvailable } from './features.json';
 import './style.css';
+import { AgentCompanion, type CompanionStatus } from './agentCompanion';
+import { bindCompanionMenu, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
+import { CodexThreadStack } from './codexThreadStack';
+import type { CodexThread } from './codexThreadRow';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -41,7 +45,10 @@ interface AppSettings {
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
+  showAgentSessions?: boolean;
   quickLaunchApp?: string;
+  companionEnabled?: boolean;
+  companionSound?: boolean;
   autostart: boolean;
   fufuBreed: string;
   mcpEnabled: boolean;
@@ -76,6 +83,7 @@ interface WindowCursorInfo {
   insideWindow: boolean;
   overFufu: boolean;
   altOverride?: boolean;
+  codexHeaderPoint?: [number, number];
 }
 
 interface UpdateInfo {
@@ -121,7 +129,7 @@ let appVersion = '1.1.0';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let dismissedVersion: string | null = loadDismissedVersion();
-type UpdateToastKind = 'update' | 'download' | 'transient';
+type UpdateToastKind = 'update' | 'download' | 'transient' | 'companion-error';
 let currentToastKind: UpdateToastKind | null = null;
 let toastAutoHideTimer: number | null = null;
 let sliderDragging = false;
@@ -179,6 +187,13 @@ const btnTwinTailCancelEl = document.getElementById('btn-twin-tail-cancel') as H
 const twinTailModeBadgeEl = document.getElementById('twin-tail-mode-badge') as HTMLSpanElement;
 const twinTailKeysCountEl = document.getElementById('twin-tail-keys-count') as HTMLSpanElement;
 const engine = new KuroFufuEngine(canvas);
+const companion = new AgentCompanion(engine);
+const codexStack = new CodexThreadStack(
+  document.getElementById('codex-stack')!,
+  () => syncWin7OverlayFn?.(false),
+  () => showUpdateToast(t('companion.threads_open_error'), { autoHideMs: 3200 }),
+);
+engine.getSessionCardBottom = () => codexStack.bounds()?.bottom;
 engine.onDeepSleep = () => {
   void invoke('trim_idle_memory').catch(() => {});
 };
@@ -348,6 +363,15 @@ function updateScaleSliderVisual(scaleVal: number): void {
   }
 }
 
+function syncAgentSessionVisibility(privacy = privacyActive): void {
+  codexStack.configure(Boolean(settings.companionEnabled) && settings.showAgentSessions !== false, privacy);
+}
+
+function receiveCodexThreads(threads: CodexThread[]): void {
+  companion.setCodexRunning(threads.some(({ status }) => status === 'running'));
+  codexStack.receive(threads);
+}
+
 function syncMenuUI(): void {
   setActiveLocale(settings.language, systemLocale);
   applyDomTranslations();
@@ -359,6 +383,9 @@ function syncMenuUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   syncQuickLaunchMenu(settings.quickLaunchApp);
+  syncCompanionMenu(Boolean(settings.companionEnabled), Boolean(settings.companionSound), settings.showAgentSessions !== false);
+  companion.configure(Boolean(settings.companionEnabled), Boolean(settings.companionSound));
+  syncAgentSessionVisibility();
   syncQuickLaunchIcon(settings.quickLaunchApp);
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-top', settings.alwaysOnTop);
@@ -627,9 +654,12 @@ async function confirmTwinTailPicker(): Promise<void> {
 }
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
-  settings = { ...settings, ...patch };
-  syncMenuUI();
-  settings = await invoke<AppSettings>('update_settings', { patch: settings });
+  const next = { ...settings, ...patch };
+  if (patch.companionEnabled === undefined) {
+    settings = next;
+    syncMenuUI();
+  }
+  settings = await invoke<AppSettings>('update_settings', { patch: next });
   syncMenuUI();
 }
 
@@ -693,7 +723,7 @@ function hideUpdateToast(restorePendingUpdate = false): void {
   }
   const prevKind = currentToastKind;
   currentToastKind = null;
-  if (restorePendingUpdate && prevKind === 'transient' && showPendingUpdateToast()) {
+  if (restorePendingUpdate && (prevKind === 'transient' || prevKind === 'companion-error') && showPendingUpdateToast()) {
     return;
   }
   if (!updateToastEl.classList.contains('hidden')) {
@@ -719,6 +749,7 @@ function showUpdateToast(
     toastAutoHideTimer = null;
   }
   currentToastKind = options.kind ?? 'transient';
+  updateToastEl.dataset.kind = currentToastKind;
   updateToastTextEl.textContent = text;
   btnToastInstallEl.classList.toggle('hidden', !options.showInstall);
   btnToastInstallEl.disabled = Boolean(options.busy);
@@ -852,6 +883,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   bindQuickLaunchMenu();
+  bindCompanionMenu();
   engine.setFufuAppearance(FUFU_SKIN.id, FUFU_SKIN);
   engine.start();
 
@@ -1014,6 +1046,8 @@ async function bootstrap(): Promise<void> {
 
   await listen<InputEvent>('kuro-input', (ev) => {
     const p = ev.payload;
+    if (p.kind !== 'privacyTyping' && companion.isResultInputProtected()) return;
+    if (p.kind === 'keyDown' || p.kind === 'mouseDown' || p.kind === 'mouseWheel') companion.interrupt();
     switch (p.kind) {
       case 'keyDown':
         if (twinTailPickerOpen) {
@@ -1057,12 +1091,42 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  // Hold companion rendering until the initial password-guard snapshot is known.
+  companion.setPrivacy(true);
+  syncAgentSessionVisibility(true);
+  let privacyReceived = false;
   await listen<boolean>('kuro-privacy', (ev) => {
+    privacyReceived = true;
     privacyActive = Boolean(ev.payload);
+    companion.setPrivacy(privacyActive);
+    syncAgentSessionVisibility();
     if (privacyActive) clearQuickLaunchFeedback();
     engine.setPrivacyMode(privacyActive);
     engine3d?.setPrivacyMode(privacyActive);
   });
+
+  let companionReceived = false;
+  await listen<CompanionStatus[]>('kuro-companion', ({ payload }) => {
+    companionReceived = true;
+    companion.receive(payload);
+  });
+  let codexThreadsReceived = false;
+  await listen('kuro-codex-popup-close', () => codexStack.setExpanded(false));
+  await listen<CodexThread[]>('kuro-codex-threads', ({ payload }) => {
+    codexThreadsReceived = true;
+    receiveCodexThreads(payload);
+  });
+  const companionSnapshot = await invoke<{
+    privacy: boolean; statuses: CompanionStatus[]; threads?: CodexThread[];
+  }>('get_companion_state').catch(() => null);
+  if (!privacyReceived) {
+    privacyActive = Boolean(companionSnapshot?.privacy);
+    companion.setPrivacy(privacyActive);
+    syncAgentSessionVisibility();
+    if (privacyActive) engine.setPrivacyMode(true);
+  }
+  if (companionSnapshot && !companionReceived) companion.receive(companionSnapshot.statuses, true);
+  if (!codexThreadsReceived) receiveCodexThreads(companionSnapshot?.threads ?? []);
 
   try {
     gameActive = await invoke<boolean>('get_game_active');
@@ -1088,9 +1152,11 @@ async function bootstrap(): Promise<void> {
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
     const c = ev.payload;
     altOverride = Boolean(c.altOverride);
-    if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overFufu);
-    else engine.onWindowCursor(c.relX, c.relY, c.overFufu);
+    codexStack.updateHover(c.codexHeaderPoint);
+    if (companion.isResultInputProtected()) return;
     const interactive = !settings.clickThroughLocked || altOverride;
+    if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overFufu);
+    else engine.onWindowCursor(c.relX, c.relY, c.overFufu, true);
     const petHover = c.overFufu && interactive;
     if (petHover !== lastPetHover) {
       lastPetHover = petHover;
@@ -1131,7 +1197,8 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const canInteract = (event: MouseEvent) => !settings.clickThroughLocked || altOverride || event.altKey;
+  const canInteract = (event: MouseEvent) => !companion.isResultInputProtected()
+    && (!settings.clickThroughLocked || altOverride || event.altKey);
   const quickLaunchAvailable = () => Boolean(settings.quickLaunchApp && !active3d && !twinTailPickerOpen && !privacyActive);
   let renderedHead: FufuHeadHitRegion | null = null;
   let sentTransform: FufuHeadHitRegion['transform'] | null = null;
@@ -1157,8 +1224,9 @@ async function bootstrap(): Promise<void> {
   };
   const canQuickLaunch = (event: MouseEvent) => quickLaunchAvailable() && !event.ctrlKey && canInteract(event);
   const launchSelectedApp = async (app: string) => {
+    engine.pausePettingForClick();
     const currentHead = () => quickLaunchAvailable() && settings.quickLaunchApp === app ? renderedHead : null;
-    void showQuickLaunchFeedback(app, currentHead);
+    void showQuickLaunchFeedback(app, currentHead, () => codexStack.bounds());
     try {
       await invoke('launch_app', { expectedApp: app });
     } catch {
@@ -1176,13 +1244,14 @@ async function bootstrap(): Promise<void> {
 
   const handleCanvasMouseDown = (e: MouseEvent) => {
     facePress = null;
-    if (e.button !== 0) {
+    if (e.button !== 0 || companion.isResultInputProtected()) {
       resetFacePress();
       return;
     }
     closeContextMenu();
     if (settings.quickLaunchApp && renderedHead && canQuickLaunch(e)
       && hitsFufuHead(renderedHead, e.clientX / window.innerWidth, e.clientY / window.innerHeight)) {
+      engine.pausePettingForClick();
       facePress = { x: e.clientX, y: e.clientY, count: e.detail, app: settings.quickLaunchApp };
       return;
     }
@@ -1231,7 +1300,7 @@ async function bootstrap(): Promise<void> {
   const handleCanvasContextMenu = (e: MouseEvent) => {
     resetFacePress();
     e.preventDefault();
-    if (twinTailPickerSaving) return;
+    if (twinTailPickerSaving || companion.isResultInputProtected()) return;
     if (twinTailPickerOpen) {
       closeTwinTailPicker();
     }
@@ -1321,11 +1390,20 @@ async function bootstrap(): Promise<void> {
     }
 
     switch (target.dataset.action) {
+      case 'toggle-companion':
+        void applySettingsPatch({ companionEnabled: !settings.companionEnabled });
+        break;
+      case 'toggle-companion-sound':
+        void applySettingsPatch({ companionSound: !settings.companionSound });
+        break;
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
         break;
       case 'toggle-bubbles':
         void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });
+        break;
+      case 'toggle-agent-sessions':
+        void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
         break;
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });
@@ -1378,6 +1456,16 @@ async function bootstrap(): Promise<void> {
         const physW = Math.max(1, Math.round(window.innerWidth * dpr));
         const physH = Math.max(1, Math.round(window.innerHeight * dpr));
         const rects: number[] = [];
+        const threads = codexStack.bounds();
+        if (threads) {
+          rects.push(
+            Math.max(0, Math.floor(threads.left * dpr)),
+            Math.max(0, Math.floor(threads.top * dpr)),
+            Math.min(physW, Math.ceil(threads.right * dpr)),
+            Math.min(physH, Math.ceil(threads.bottom * dpr)),
+            Math.round(13 * dpr),
+          );
+        }
 
         if (menuEl && !menuEl.classList.contains('hidden')) {
           const r = menuEl.getBoundingClientRect();
@@ -1524,6 +1612,14 @@ async function bootstrap(): Promise<void> {
       kind: 'transient',
     });
   }
+
+  void watchCompanionStartError((message) => {
+    if (!message) {
+      if (currentToastKind === 'companion-error') hideUpdateToast(true);
+    } else if (!updateBusy && (currentToastKind === null || btnToastUnlockEl.classList.contains('hidden'))) {
+      showUpdateToast(message, { autoHideMs: 6500, kind: 'companion-error' });
+    }
+  });
 
   // If the background updater already discovered a release before the webview finished loading, show it.
   try {

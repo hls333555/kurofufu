@@ -3,12 +3,15 @@ import {
   AVATAR_TAIL_RETURN_MS, AVATAR_TAIL_TRAVEL_MS, AVATAR_TYPING_HOLD_MS, avatarGazeBlend,
   avatarPunctuationFlourish, avatarWagRate, DesktopAvatarBody, DesktopAvatarExpression,
 } from './desktopAvatar';
+import type { CompanionRun, WritingVariant } from './companionWriting';
+import type { CompanionReadingKind } from './agentCompanion';
 
 export const FUFU_ID = 'miku-fufu';
 export const FUFU_IDLE_FRAME_MS = 1000 / 30;
 export const FUFU_ACCENT = '#59c6c1';
 export const FUFU_ACCENT_SIDE = '#288681';
 export const FUFU_ART_UNITS = 129;
+export const FUFU_STAR_MOUTH_OPEN = 1.65;
 export const FUFU_PALM_SCALE = 1.31;
 export const FUFU_PALM_COLOR = '#fbe4de';
 export const FUFU_SLEEVE = { shoulder: 8.6, middle: 12.8, cuff: 15.4 };
@@ -23,7 +26,7 @@ export const FUFU_MOUSE_BUTTONS = ['left', 'right', 'middle'] as const;
 export type FufuButton = typeof FUFU_MOUSE_BUTTONS[number];
 export type FufuLimb = 'left' | 'right' | 'leftPonytail' | 'rightPonytail';
 const LIMBS: readonly FufuLimb[] = ['left', 'right', 'leftPonytail', 'rightPonytail'];
-type Tap = { id: string; bias: number; at: number; heldAt: number; approachAt: number; up: number; travel: number };
+type Tap = { vk: number; id: string; bias: number; at: number; heldAt: number; approachAt: number; up: number; travel: number };
 type Point = { x: number; y: number };
 type CursorTarget = Point & { movedAt: number };
 const GRUMPY_DURATION_MS = 2370;
@@ -72,6 +75,16 @@ export interface FufuPose {
   happy: boolean;
   celebrating: boolean;
   bobAmount: number;
+  reading?: { reach: number; scan: number; kind: CompanionReadingKind };
+  writing?: { source: string; count: number; opacity: number; reviewing: boolean; variant: WritingVariant };
+  running?: CompanionRun & { elapsed: number; opacity: number };
+  sweat?: { strength: number; dropOpacity: number; dropTravel: number; focus: number };
+  dizzy?: { elapsed: number; strength: number; expression: number; brace: number; sway: number; nod: number };
+  completionLight?: number;
+  errorTrouble?: number;
+  errorFace?: number;
+  errorElapsedMs?: number;
+  errorLean?: number;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -261,13 +274,34 @@ export class FufuMotion {
     this.keyUp(-1, now + 170);
   }
 
+  public companionTap(id: string, bias: number, now: number, leftHand: boolean, is108: boolean,
+    shift?: { id: string; bias: number }): void {
+    if (this.privacy) return;
+    const limb = leftHand || bias < 0 ? 'left' : 'right';
+    if (shift) this.strike(limb === 'left' ? 'right' : 'left', -2, shift.id, shift.bias, now - 24);
+    this.strike(limb, -2, id, bias, now);
+    this.body.type(clamp(bias / 0.92, -1, 1), is108, false, false);
+    this.keyUp(-2, now + 105);
+  }
+
+  public clearCompanionTaps(): void {
+    let cleared = false;
+    for (const limb of LIMBS) {
+      if (this.latest[limb]?.vk === -2) {
+        delete this.latest[limb];
+        cleared = true;
+      }
+    }
+    if (cleared) this.lastLookAt = -Infinity;
+  }
+
   private strike(limb: FufuLimb, vk: number, id: string, bias: number, now: number): void {
     const previous = this.latest[limb];
     const chaining = previous && now - previous.at < 310;
     const hairTravel = chaining ? 30 + Math.min(38, Math.abs(bias - previous.bias) * 60) : 76;
     const travel = limb === 'leftPonytail' || limb === 'rightPonytail'
       ? AVATAR_TAIL_TRAVEL_MS + hairTravel : (chaining ? 50 : 72);
-    const tap: Tap = { id, bias, at: now, heldAt: now, approachAt: now, up: Infinity, travel };
+    const tap: Tap = { vk, id, bias, at: now, heldAt: now, approachAt: now, up: Infinity, travel };
     this.taps[limb].set(vk, tap);
     this.latest[limb] = tap;
     this.lastLookAt = now;
@@ -301,7 +335,7 @@ export class FufuMotion {
 
   public update(
     dt: number, now: number, petEnergy: number, heldMouse: ReadonlySet<FufuButton>, is108 = false, cursor?: CursorTarget,
-    sleep = 0, starEyes = 0,
+    sleep = 0, starEyes = 0, tailWagRateScale = 1,
   ): FufuPose {
     const blend = (from: number, to: number, speed: number) => to + (from - to) * Math.exp(-speed * dt);
     const pet = !this.privacy && petEnergy > 0.25;
@@ -403,7 +437,7 @@ export class FufuMotion {
     const awake = 1 - sleep;
     const regularMouthOpen = this.mouthOpen * awake * (fromWake ? 1 - grumpyFade : 1);
     const wagRate = avatarWagRate(pet, this.expression.heat, typing) * (pet ? 0.78 : 1);
-    this.wagSpeed = blend(this.wagSpeed, wagRate * awake + 0.0017 * sleep, 5);
+    this.wagSpeed = blend(this.wagSpeed, wagRate * awake * tailWagRateScale + 0.0017 * sleep, 5);
     this.wagPhase = (this.wagPhase + this.wagSpeed * dt * 1000) % (Math.PI * 2);
     const leftWagAmplitude = 0.075 - this.happyWag * 0.009;
     const rightWagAmplitude = (0.095 + this.expression.heat * 0.048) * (1 - this.happyWag) + 0.075 * this.happyWag;
@@ -429,7 +463,7 @@ export class FufuMotion {
       eyeClose: this.privacy ? 1 : Math.max(sleep, wakeEyeClose, blink, this.eyeSmile, this.smile * 0.19) * (1 - starEyes),
       eyeSmile: this.privacy ? 0 : this.eyeSmile * awake,
       smile: this.privacy ? 0 : this.smile * awake,
-      mouthOpen: this.privacy ? 0 : regularMouthOpen + (1.65 - regularMouthOpen) * starEyes,
+      mouthOpen: this.privacy ? 0 : regularMouthOpen + (FUFU_STAR_MOUTH_OPEN - regularMouthOpen) * starEyes,
       blush: this.expression.blush, happy: pet, celebrating: delight && !grumpy && !this.privacy && sleep < 0.1,
     };
   }

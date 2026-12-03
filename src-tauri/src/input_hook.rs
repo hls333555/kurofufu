@@ -74,6 +74,10 @@ static PASSWORD_PRIVACY_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub fn set_password_privacy_active(active: bool) {
     PASSWORD_PRIVACY_ACTIVE.store(active, Ordering::SeqCst);
 }
+
+pub(crate) fn password_privacy_active() -> bool {
+    PASSWORD_PRIVACY_ACTIVE.load(Ordering::SeqCst)
+}
 #[cfg(windows)]
 static WIN_HOOK_TID: AtomicU32 = AtomicU32::new(0);
 #[cfg(windows)]
