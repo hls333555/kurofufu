@@ -24,19 +24,19 @@ KuroFufu is an independently maintained fork of KuroCat. [Original KuroCat repos
 
 [AI Integration setup](docs/ai-integration.md) · [v1.4.0 release notes](.github/release-notes/v1.4.0.md)
 
-## 🎬 Animation Demo
-
 <p align="center">
-  <a href="docs/fufu-demo-starry-eyes-v1.1.webp"><img src="docs/fufu-demo-starry-eyes-v1.1.webp" width="480" alt="Fufu with gold star pupils, an open mouth, and the hand on the right of the screen raised to her cheek" /></a>
+  <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Sample Codex sessions show Fufu reading, typing, running a command, and reacting to completion" /></a>
 </p>
 
-<p align="center"><sub>The v1.1.0 starry-eyes animation.</sub></p>
+<p align="center"><sub>AI Integration demo recorded with sample sessions.</sub></p>
+
+## 🎬 Animation Demo
 
 <p align="center">
   <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="Hatsune Miku Fufu idling, following the cursor, typing while holding the mouse, tapping a key with one ponytail, covering her eyes in privacy mode, and smiling when petted" /></a>
 </p>
 
-<p align="center"><sub>An 8-second clip recorded in v1.0.0. At around 3 seconds, the ponytail on the left taps N once.</sub></p>
+<p align="center"><sub>2D animation demo in v1.4.0. The ponytail on the left taps N once.</sub></p>
 
 ## 📥 Downloads and Platforms
 
@@ -107,7 +107,7 @@ Open the `/kurofufu/` address printed in the terminal. Run `npm run build:web` f
 <details>
   <summary>View the playground</summary>
 
-  <p align="center"><img src="docs/fufu-playground-v1.1.webp" width="580" alt="The KuroFufu 1.1.0 web playground running locally" /></p>
+  <p align="center"><img src="docs/fufu-playground-v1.4.webp" width="580" alt="The KuroFufu 1.4.0 web playground running locally" /></p>
 
 </details>
 

@@ -24,19 +24,19 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 [AI 連携の接続ガイド](docs/ai-integration.md) · [v1.4.0 リリースノート](.github/release-notes/v1.4.0.md)
 
-## 🎬 アニメーションデモ
-
 <p align="center">
-  <a href="docs/fufu-demo-starry-eyes-v1.1.webp"><img src="docs/fufu-demo-starry-eyes-v1.1.webp" width="480" alt="Fufu が金色の星目で口を開けて画面右側の手を口元に上げる実機アニメーション" /></a>
+  <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Codex のサンプルセッションに合わせて Fufu が読み取り、入力、コマンド実行、完了の動きを見せる AI 連携デモ" /></a>
 </p>
 
-<p align="center"><sub>v1.1.0 の星目デモ。</sub></p>
+<p align="center"><sub>サンプルセッションで収録した AI 連携デモ。</sub></p>
+
+## 🎬 アニメーションデモ
 
 <p align="center">
   <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="初音ミク Fufu の待機、視線追従、マウスを持ちながらのタイピング、片側のツインテールでの打鍵、プライバシーモードの目隠し、なでたときの反応" /></a>
 </p>
 
-<p align="center"><sub>v1.0.0 の 2D 版で収録した8秒のデモです。約3秒で、画面左側のツインテールが N キーを1回押します。</sub></p>
+<p align="center"><sub>v1.4.0 の 2D デモです。画面左側のツインテールが N キーを1回押します。</sub></p>
 
 ## 📥 ダウンロードと対応環境
 
@@ -107,7 +107,7 @@ npm run dev -- --config vite.web.config.ts
 <details>
   <summary>ブラウザ体験版の画面を見る</summary>
 
-  <p align="center"><img src="docs/fufu-playground-v1.1.webp" width="580" alt="KuroFufu 1.1.0 のローカルブラウザ体験版" /></p>
+  <p align="center"><img src="docs/fufu-playground-v1.4.webp" width="580" alt="KuroFufu 1.4.0 のローカルブラウザ体験版" /></p>
 
 </details>
 

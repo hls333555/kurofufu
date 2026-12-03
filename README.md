@@ -24,19 +24,19 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 [AI 联动接入说明](docs/ai-integration.md) · [v1.4.0 更新说明](.github/release-notes/v1.4.0.md)
 
-## 🎬 动作演示
-
 <p align="center">
-  <a href="docs/fufu-demo-starry-eyes-v1.1.webp"><img src="docs/fufu-demo-starry-eyes-v1.1.webp" width="480" alt="星星眼、张嘴和画面右手抬到嘴角下方的实机动画" /></a>
+  <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="示例 Codex 会话驱动 Fufu 阅读、打字、运行命令和完成反馈" /></a>
 </p>
 
-<p align="center"><sub>v1.1.0 的四角星眼演示。</sub></p>
+<p align="center"><sub>用示例会话录制的 AI 联动演示。</sub></p>
+
+## 🎬 动作演示
 
 <p align="center">
   <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="初音未来 Fufu 待机、追踪光标、握鼠标打字、单侧马尾拍键、隐私捂眼和摸头反馈的实机动画" /></a>
 </p>
 
-<p align="center"><sub>v1.0.0 的 8 秒 2D 实录。约第 3 秒，画面左侧的马尾按一次 N 键。</sub></p>
+<p align="center"><sub>v1.4.0 的 2D 动作演示，画面左侧的马尾按一次 N 键。</sub></p>
 
 ## 📥 下载与平台
 
@@ -107,7 +107,7 @@ npm run dev -- --config vite.web.config.ts
 <details>
   <summary>查看试玩界面</summary>
 
-  <p align="center"><img src="docs/fufu-playground-v1.1.webp" width="580" alt="KuroFufu 1.1.0 本地网页试玩界面" /></p>
+  <p align="center"><img src="docs/fufu-playground-v1.4.webp" width="580" alt="KuroFufu 1.4.0 本地网页试玩界面" /></p>
 
 </details>
 
