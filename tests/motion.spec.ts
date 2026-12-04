@@ -8,6 +8,48 @@ async function movePointer(page: Page, positions: number[]) {
   }
 }
 
+test('the keyboard stays visible if its canvas cache is lost and uses the cache again after recovery', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth?) {
+      if (text === 'Esc' && !this.canvas.isConnected) Reflect.set(window, 'keyboardCache', this);
+      if (maxWidth === undefined) fillText.call(this, text, x, y);
+      else fillText.call(this, text, x, y, maxWidth);
+    };
+    window.desktopTest.patchSettings({ keyboardOrientation: 'viewer' });
+  });
+  await desktop.clock.runFor(240);
+
+  const visibleKeyboardPixels = () => desktop.locator('#pet-canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const x = canvas.width / canvas.clientWidth;
+    const y = canvas.height / canvas.clientHeight;
+    const strip = canvas.getContext('2d')!.getImageData(140 * x, 365 * y, 150 * x, 8 * y).data;
+    return strip.filter((alpha, index) => index % 4 === 3 && alpha > 230).length;
+  });
+  const original = await visibleKeyboardPixels();
+  expect(original).toBeGreaterThan(900);
+  await desktop.evaluate(() => {
+    const cache: CanvasRenderingContext2D = Reflect.get(window, 'keyboardCache');
+    cache.clearRect(0, 0, cache.canvas.width, cache.canvas.height);
+    Object.defineProperty(cache, 'isContextLost', { value: () => true, configurable: true });
+    cache.canvas.dispatchEvent(new Event('contextlost'));
+  });
+  await desktop.clock.runFor(160);
+  expect(await visibleKeyboardPixels()).toBeGreaterThan(original * 0.9);
+
+  await desktop.evaluate(() => {
+    const cache: CanvasRenderingContext2D = Reflect.get(window, 'keyboardCache');
+    Reflect.deleteProperty(cache, 'isContextLost');
+    cache.canvas.dispatchEvent(new Event('contextrestored'));
+  });
+  await desktop.clock.runFor(160);
+  expect(await visibleKeyboardPixels()).toBe(original);
+  await expect.poll(() => desktop.evaluate(() => {
+    const cache: CanvasRenderingContext2D = Reflect.get(window, 'keyboardCache');
+    return cache.getImageData(cache.canvas.width / 2, cache.canvas.height / 2, 1, 1).data[3];
+  })).toBe(255);
+});
+
 test('pressing and releasing a key moves the hand to and from the key', async ({ desktop }) => {
   await emit(desktop, 'kuro-input', { kind: 'keyDown', vk: 65, repeat: false });
   await desktop.clock.runFor(220);
