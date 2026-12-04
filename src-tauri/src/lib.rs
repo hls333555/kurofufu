@@ -2626,6 +2626,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             companion::get_companion_start_error,
+            companion::get_codex_hook_verified,
             companion::get_companion_state,
             companion::get_companion_setup,
             companion::open_codex_thread,

@@ -20,7 +20,7 @@ KuroFufu is an independently maintained fork of KuroCat. [Original KuroCat repos
 
 ## What's New in v1.4.0
 
-**AI Integration Mode (beta).** Enable it in desktop settings and use **Set up with AI** to connect Codex. Fufu shows running, completed, and failed sessions. Click a session to open it in Codex. Fufu reacts to task progress, with OBS animation mirroring and optional status sounds. Codex is the only client tested for this release.
+**AI Integration Mode (beta).** Enable it in desktop settings, use **Set up with AI** to connect Codex, then trust the hooks in Codex. Fufu shows running, completed, and failed sessions. Click a session to open it in Codex. Fufu reacts to task progress, with OBS animation mirroring and optional status sounds. Codex is the only client tested for this release.
 
 [AI Integration setup](docs/ai-integration.md) · [v1.4.0 release notes](.github/release-notes/v1.4.0.md)
 

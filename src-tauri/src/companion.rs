@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,8 +21,10 @@ const TIMEOUT: Duration = Duration::from_millis(750);
 const MAX_SESSIONS: usize = 16;
 const CODEX_ERROR_FEEDBACK_MS: u64 = 3_000;
 const CODEX_INDEX_WINDOW: u64 = 4 * 1024 * 1024;
+const SETUP_TEST_SESSION: &str = "kurofufu-setup";
 static SERVER: Mutex<Option<Server>> = Mutex::new(None);
 static START_ERROR: Mutex<Option<StartError>> = Mutex::new(None);
+static CODEX_HOOK_VERIFIED: OnceLock<AtomicBool> = OnceLock::new();
 static SESSIONS: Mutex<BTreeMap<(Source, String), Session>> = Mutex::new(BTreeMap::new());
 static CODEX_ACTIVITY: Mutex<BTreeMap<String, CodexActivity>> = Mutex::new(BTreeMap::new());
 static CODEX_TITLES: Mutex<Option<CodexTitles>> = Mutex::new(None);
@@ -508,7 +511,7 @@ fn send_hook(args: &[String]) {
     };
     let _ = stream.set_write_timeout(Some(TIMEOUT));
     let _ = stream.set_read_timeout(Some(TIMEOUT));
-    if write!(stream, "POST /agent/event HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())
+    if write!(stream, "POST /agent/event HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nContent-Type: application/json\r\nX-KuroFufu-Delivery: hook\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())
         .and_then(|()| stream.write_all(&body)).is_ok()
     {
         // Let the server acknowledge the event before the hook process exits.
@@ -516,7 +519,7 @@ fn send_hook(args: &[String]) {
     }
 }
 
-fn read_event(stream: &mut TcpStream) -> Result<Option<Event>, u16> {
+fn read_event(stream: &mut TcpStream) -> Result<Option<(Event, bool)>, u16> {
     let deadline = Instant::now() + TIMEOUT;
     let mut bytes = Vec::with_capacity(4096);
     let mut buffer = [0u8; 4096];
@@ -564,6 +567,7 @@ fn read_event(stream: &mut TcpStream) -> Result<Option<Event>, u16> {
     let mut length = None;
     let mut valid_type = false;
     let mut valid_host = false;
+    let mut hook_delivery = false;
     for header in headers {
         let (name, value) = header.split_once(':').ok_or(400u16)?;
         let value = value.trim();
@@ -587,6 +591,7 @@ fn read_event(stream: &mut TcpStream) -> Result<Option<Event>, u16> {
                 length = Some(value.parse::<usize>().map_err(|_| 400u16)?)
             }
             "content-length" => return Err(400),
+            "x-kurofufu-delivery" => hook_delivery = value == "hook",
             _ => {}
         }
     }
@@ -609,7 +614,43 @@ fn read_event(stream: &mut TcpStream) -> Result<Option<Event>, u16> {
     if !body.is_object() {
         return Err(400);
     }
-    Ok(normalize(body, None, None))
+    Ok(normalize(body, None, None)
+        .filter(|event| event.session != SETUP_TEST_SESSION)
+        .map(|event| (event, hook_delivery)))
+}
+
+fn confirms_codex_hook(event: &Event, hook_delivery: bool) -> bool {
+    hook_delivery && event.source == Source::Codex && valid_codex_id(&event.session)
+}
+
+fn codex_hook_verification_path() -> PathBuf {
+    crate::config::app_data_dir().join("codex-hook-verified.json")
+}
+
+fn codex_hook_verification() -> &'static AtomicBool {
+    CODEX_HOOK_VERIFIED.get_or_init(|| {
+        let verified = std::fs::read(codex_hook_verification_path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<bool>(&bytes).ok())
+            .unwrap_or(false);
+        AtomicBool::new(verified)
+    })
+}
+
+#[tauri::command]
+pub(crate) fn get_codex_hook_verified() -> bool {
+    codex_hook_verification().load(Ordering::Relaxed)
+}
+
+fn confirm_codex_hook(app: &AppHandle, event: &Event, hook_delivery: bool) {
+    if confirms_codex_hook(event, hook_delivery)
+        && !codex_hook_verification().swap(true, Ordering::Relaxed)
+    {
+        if let Err(error) = crate::config::write_local_json(&codex_hook_verification_path(), &true) {
+            eprintln!("Could not save the Codex hook verification: {error}");
+        }
+        let _ = app.emit("kuro-codex-hook-verified", true);
+    }
 }
 
 fn apply(
@@ -1061,7 +1102,7 @@ fn codex_display_title<'a>(
 // Startup recovery and the desktop session list rely on Codex's local history.
 // Other providers currently report activity only through hooks or HTTP.
 fn codex_threads() -> Vec<CodexThread> {
-    if crate::input_hook::password_privacy_active() {
+    if !get_codex_hook_verified() || crate::input_hook::password_privacy_active() {
         return Vec::new();
     }
     let local = codex_unread::snapshot();
@@ -1141,24 +1182,31 @@ fn sync(app: &AppHandle, enabled: bool) -> io::Result<()> {
             .name("companion-hook".into())
             .spawn(move || {
                 let (restored_tx, restored_rx) = std::sync::mpsc::channel();
-                if let Some(sessions) = codex_home().map(|home| home.join("sessions")) {
-                    let _ = thread::Builder::new()
-                        .name("codex-session-restore".into())
-                        .spawn(move || {
-                            let _ = restored_tx
-                                .send(codex_rollouts::recover(&sessions, SystemTime::now()));
-                        });
-                }
+                let mut restore_pending = Some(restored_tx);
                 let mut revision = 0;
                 let mut next_expiry = None;
                 let mut next_thread_poll = Instant::now();
                 let mut next_restored_poll = Instant::now();
                 let mut restored_turns = Vec::new();
                 let mut last_threads = Vec::new();
-                let mut image_views = codex_home().map(|home| codex_unread::ImageViews::new(&home));
+                let mut image_views = None;
                 while rx.recv_timeout(Duration::from_millis(25))
                     == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
                 {
+                    if get_codex_hook_verified() {
+                        if let Some(restored_tx) = restore_pending.take() {
+                            if let Some(home) = codex_home() {
+                                image_views = Some(codex_unread::ImageViews::new(&home));
+                                let _ = thread::Builder::new()
+                                    .name("codex-session-restore".into())
+                                    .spawn(move || {
+                                        let _ = restored_tx.send(codex_rollouts::recover(
+                                            &home.join("sessions"), SystemTime::now(),
+                                        ));
+                                    });
+                            }
+                        }
+                    }
                     for (session, failure) in failed_rx.try_iter() {
                         let event = Event {
                             source: Source::Codex,
@@ -1235,7 +1283,8 @@ fn sync(app: &AppHandle, enabled: bool) -> io::Result<()> {
                     let _ = stream.set_nonblocking(false);
                     let _ = stream.set_write_timeout(Some(TIMEOUT));
                     let code = match read_event(&mut stream) {
-                        Ok(Some(event)) => {
+                        Ok(Some((event, hook_delivery))) => {
+                            confirm_codex_hook(&app, &event, hook_delivery);
                             revision += 1;
                             if apply_hook(event, Instant::now(), revision) {
                                 next_expiry = publish(&app);
@@ -1351,7 +1400,17 @@ pub(crate) async fn open_codex_thread(id: String) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
+fn windows_codex_hook_command(path: &str, event: &str) -> String {
+    // PowerShell needs a call operator to invoke a quoted executable path.
+    format!("&'{}' --hook codex {event}", path.replace('\'', "''"))
+}
+
 fn hook_command(path: &str, provider: &str, event: &str) -> Result<String, String> {
+    #[cfg(windows)]
+    if provider == "codex" {
+        return Ok(windows_codex_hook_command(path, event));
+    }
     #[cfg(windows)]
     let quoted = {
         if path.contains(['%', '!', '"', '\r', '\n']) {
@@ -2008,13 +2067,34 @@ mod tests {
     }
 
     #[test]
+    fn only_a_codex_hook_delivery_for_a_real_session_confirms_setup() {
+        for (source, session, header, expected) in [
+            ("Codex", "codex-session", "X-KuroFufu-Delivery: hook\r\n", true),
+            ("Codex", "codex-session", "", false),
+            ("Codex", "kurofufu-setup", "X-KuroFufu-Delivery: hook\r\n", false),
+            ("Claude Code", "claude-session", "X-KuroFufu-Delivery: hook\r\n", false),
+        ] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let body = json!({ "source": source, "session": session, "status": "reading" }).to_string();
+            write!(client, "POST /agent/event HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nContent-Type: application/json\r\n{header}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            let delivery = read_event(&mut listener.accept().unwrap().0).unwrap();
+            if session == SETUP_TEST_SESSION {
+                assert!(delivery.is_none(), "the setup probe must not trigger a reaction");
+            }
+            let confirmed = delivery.is_some_and(|(event, hook)| confirms_codex_hook(&event, hook));
+            assert_eq!(confirmed, expected, "{source}/{session}");
+        }
+    }
+
+    #[test]
     fn http_validates_loopback_host_origin_body_and_method() {
         let request = |method, path, host, extra, body: &str| {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
             let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
             write!(client, "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
             read_event(&mut listener.accept().unwrap().0)
-                .map(|event| event.map(|event| event.status))
+                .map(|event| event.map(|(event, _)| event.status))
         };
         let body = r#"{"status":"waiting","source":"WorkBuddy"}"#;
         for route in ["/hook", "/agent/event"] {
@@ -2058,12 +2138,22 @@ mod tests {
     }
 
     #[test]
+    fn windows_codex_hook_invokes_the_quoted_path_in_powershell() {
+        assert_eq!(
+            windows_codex_hook_command(r"C:\Program Files\Fufu's $Desk\KuroFufu.exe", "UserPromptSubmit"),
+            r"&'C:\Program Files\Fufu''s $Desk\KuroFufu.exe' --hook codex UserPromptSubmit"
+        );
+    }
+
+    #[test]
     fn copied_setup_uses_each_clients_hook_schema() {
         let codex: Value = serde_json::from_str(&get_companion_setup("codex").unwrap()).unwrap();
         let command = codex["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
             .as_str()
             .unwrap();
         assert!(command.ends_with("--hook codex PreToolUse"));
+        #[cfg(windows)]
+        assert!(command.starts_with("&'"));
         assert!(codex["hooks"]["PermissionRequest"].is_null());
         let cursor: Value = serde_json::from_str(&get_companion_setup("cursor").unwrap()).unwrap();
         assert_eq!(cursor["version"], 1);

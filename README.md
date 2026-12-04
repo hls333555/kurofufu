@@ -20,7 +20,7 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 ## v1.4.0 重点更新
 
-**AI 联动模式（测试版）**。在桌面设置中开启后，用「发给 AI 自动配置」接入 Codex。Fufu 可显示多个会话的运行、完成和出错状态，单击可跳转到对应会话。任务进展会带动桌宠动作，可同步到 OBS，也可单独开启提示音。本版仅验证 Codex，其他 Agent 尚未测试。
+**AI 联动模式（测试版）**。在桌面设置中开启后，用「发给 AI 自动配置」接入 Codex，并在 Codex 中信任 Hook。Fufu 可显示多个会话的运行、完成和出错状态，单击可跳转到对应会话。任务进展会带动桌宠动作，可同步到 OBS，也可单独开启提示音。本版仅验证 Codex，其他 Agent 尚未测试。
 
 [AI 联动接入说明](docs/ai-integration.md) · [v1.4.0 更新说明](.github/release-notes/v1.4.0.md)
 

@@ -12,7 +12,10 @@ test('menu copies a complete AI setup request for the selected client', async ({
   await desktop.getByRole('tab', { name: /键盘.*OBS/ }).click();
   await desktop.getByRole('button', { name: integrationModeName }).click();
   const copy = desktop.getByRole('button', { name: '发给 AI 自动配置' });
+  const hook = desktop.locator('#companion-hook-status');
+  await expect(hook).toContainText('等待 Codex Hook');
   await copy.click();
+  await expect(hook).toContainText('等待 Codex Hook');
 
   const clipboard = () => desktop.evaluate(() => window.desktopTest.clipboardText);
   const codex = await clipboard();
@@ -23,19 +26,41 @@ test('menu copies a complete AI setup request for the selected client', async ({
   expect(codex).toContain('保留已有设置、其他 hook 和现有顺序');
   expect(codex).toContain('跳过等价的 KuroFufu 命令');
   expect(codex).toContain('审核并信任');
+  expect(codex).toContain('HTTP 测试只检查本机监听');
   expect(codex).toContain('CODEX_HOME');
   expect(codex).toContain('127.0.0.1:27422/agent/event');
   const jsonBlock = codex.split('```')[1].replace(/^json\n/, '');
   expect(JSON.parse(jsonBlock).hooks.Stop[0].hooks[0].command).toContain('--hook codex Stop');
   await expect(desktop.locator('#companion-copy-status')).toHaveText('已复制，粘贴到所选 AI 的聊天');
+  await emit(desktop, 'kuro-codex-hook-verified', true);
+  await expect(hook).toHaveText('已收到 Codex Hook。');
 
   await desktop.locator('#companion-provider').selectOption('doubao');
+  await expect(hook).toBeHidden();
   await copy.click();
   const doubao = await clipboard();
   expect(doubao).toContain('请直接在这台电脑为 豆包工作版');
   expect(doubao).toContain(`KuroFufu 的「${integrationModeName}」`);
   expect(doubao).toContain('POST http://127.0.0.1:27422/agent/event');
   expect(doubao).not.toContain('~/.codex/hooks.json');
+});
+
+test.describe('Windows Codex setup', () => {
+  test.use({ quickLaunchTarget: { platform: 'Win32', path: 'C:\\Program Files\\KuroFufu\\KuroFufu.exe' } });
+
+  test('copied setup replaces older KuroFufu handlers and asks to trust the new ones', async ({ desktop }) => {
+    await desktop.goto('/menu.html');
+    await desktop.getByRole('tab', { name: /键盘.*OBS/ }).click();
+    await desktop.getByRole('button', { name: integrationModeName }).click();
+    await desktop.getByRole('button', { name: '发给 AI 自动配置' }).click();
+    const copied = await desktop.evaluate(() => window.desktopTest.clipboardText);
+    expect(copied).toContain('替换同一事件的旧 KuroFufu handler');
+    expect(copied).toContain('已经用 & 调用同一安装路径和事件的条目可以保留');
+    expect(copied).toContain('其他 Hook 原样保留');
+    expect(copied).toContain('审核并信任');
+    const setup = JSON.parse(copied.split('```')[1].replace(/^json\n/, ''));
+    expect(setup.hooks.Stop[0].hooks[0].command).toBe("&'C:\\Program Files\\KuroFufu\\KuroFufu.exe' --hook codex Stop");
+  });
 });
 
 test('companion status follows the setting and password privacy, including events received during privacy', async ({ desktop }) => {

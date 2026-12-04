@@ -1,6 +1,6 @@
 [package]
 name = "kuro-fufu"
-version = "1.4.0"
+version = "1.4.1"
 description = "Cross-platform desktop fufu typing & mouse companion for Windows and macOS"
 authors = ["Kevin Hao"]
 edition = "2021"

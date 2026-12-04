@@ -14,6 +14,8 @@
     "enable": "AI 連携モード",
     "beta": "ベータ版",
     "support_scope": "このベータ版で動作確認済みなのは Codex のみです。他のエージェントは未検証です。",
+    "hook_pending": "Codex のフックを待っています。「AI に設定を任せる」で内容をコピーして Codex に貼り付け、フックを信頼してからメッセージを送信してください。",
+    "hook_received": "Codex のフックを受信しました。",
     "start_error": "{mode}を有効にできませんでした。もう一度お試しください。",
     "start_error_port": "{mode}を有効にできませんでした。ポート {port} は使用中です。",
     "sound": "AI 状態通知音",

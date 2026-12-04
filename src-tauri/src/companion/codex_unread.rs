@@ -472,6 +472,11 @@ pub(super) fn observe(
     stop: mpsc::Receiver<()>,
     live_failures: mpsc::Sender<(String, PublishedFailure)>,
 ) {
+    while !super::get_codex_hook_verified() {
+        if stop.recv_timeout(POLL_INTERVAL) != Err(mpsc::RecvTimeoutError::Timeout) {
+            return;
+        }
+    }
     let sqlite = sqlite_home(home);
     let sessions = home.join("sessions");
     let mut marks = BTreeMap::new();

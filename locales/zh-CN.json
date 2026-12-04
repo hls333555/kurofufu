@@ -14,6 +14,8 @@
     "enable": "AI 联动模式",
     "beta": "测试版",
     "support_scope": "目前仅验证 Codex，其他 Agent 尚未测试。",
+    "hook_pending": "等待 Codex Hook。点「发给 AI 自动配置」，把内容粘贴到 Codex，信任 Hook 后发送一条消息。",
+    "hook_received": "已收到 Codex Hook。",
     "start_error": "无法开启 {mode}，请重试。",
     "start_error_port": "无法开启 {mode}。端口 {port} 已被占用。",
     "sound": "AI 状态提示音",

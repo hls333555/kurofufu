@@ -14,6 +14,8 @@
     "enable": "AI Integration Mode",
     "beta": "Beta",
     "support_scope": "This beta has been tested with Codex only. Other agents are untested.",
+    "hook_pending": "Waiting for a Codex hook. Choose Set up with AI, paste into Codex, then trust the hook and send a message.",
+    "hook_received": "Codex hook received.",
     "start_error": "Could not enable {mode}. Please try again.",
     "start_error_port": "Could not enable {mode}. Port {port} is already in use.",
     "sound": "AI status sounds",

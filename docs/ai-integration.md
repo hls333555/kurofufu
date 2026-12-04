@@ -25,6 +25,10 @@ Fufu 会随阅读、编辑和命令执行切换动作，任务完成或出错时
 
 接入说明会让 AI 保留已有设置和 hook，跳过等价的 KuroFufu 条目。Codex 配置完成后，在「设置 → Hooks」审核并信任新增条目，CLI 中使用 `/hooks`。Claude Code、Cursor 和 Qwen Code 也可以在客户端的 hook 管理界面检查配置是否启用。
 
+信任后在 Codex 发送一条普通消息。Fufu 收到第一条 Codex Hook 后，设置显示「已收到 Codex Hook」，会话列表开始显示。复制配置用于准备接入，自动配置里的 HTTP 测试只检查本机监听，过程中不会播放任务动画。Hook 接收记录保存在本机，重启后可以直接恢复会话。
+
+Windows 上使用 PowerShell 时，KuroFufu Hook 用 `&` 调用带引号的安装路径。如果旧条目缺少 `&`，可重新复制配置，由 Codex 只替换这些 KuroFufu 条目，再审核并信任更新后的条目。已手动改好的等价条目可以继续使用。
+
 Codex 提问卡片和审批事件暂不联动。其他客户端仍可上报等待状态来触发提示音。撤回原因见[开发日志](development-log.md#2026-12-02-撤回-codex-提问卡片联动)。
 
 官方参考：[Codex](https://learn.chatgpt.com/docs/hooks) · [Claude Code](https://code.claude.com/docs/en/hooks) · [Cursor](https://cursor.com/docs/hooks) · [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/) · [CodeBuddy](https://cloud.tencent.com/document/product/1831/137030) · [Antigravity](https://antigravity.google/docs/hooks) · [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/hooks/hooks-codex)
