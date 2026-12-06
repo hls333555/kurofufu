@@ -1635,7 +1635,7 @@ export class FufuRenderer2D {
     const gaze = this.eyeTracking.offset;
     const expression = [
       pose.eyeClose, pose.eyeSmile, pose.blush, pose.smile, pose.mouthOpen, pose.annoyed, pose.starEyes,
-      pose.dizzy?.expression ?? 0, pose.dizzy?.elapsed ?? 0, pose.sweat?.strength ?? 0, pose.sweat?.dropOpacity ?? 0,
+      pose.dizzy?.expression ?? 0, pose.dizzy?.eyeRotation ?? 0, pose.sweat?.strength ?? 0, pose.sweat?.dropOpacity ?? 0,
       pose.sweat?.focus ?? 0,
       pose.completionLight ?? 0, pose.errorFace ?? 0,
     ];
@@ -1736,7 +1736,7 @@ export class FufuRenderer2D {
         ctx.save();
         ctx.globalAlpha *= dizzy;
         ctx.translate(0, 0.045);
-        ctx.rotate((index === 0 ? 1.22 : 2.62) + pose.dizzy.elapsed * 0.85 * side);
+        ctx.rotate((index === 0 ? 1.22 : 2.62) + pose.dizzy.eyeRotation * side);
         ctx.scale(1, side);
         ctx.strokeStyle = '#305761';
         ctx.lineCap = 'round';

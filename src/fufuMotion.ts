@@ -79,7 +79,7 @@ export interface FufuPose {
   writing?: { source: string; count: number; opacity: number; reviewing: boolean; variant: WritingVariant };
   running?: CompanionRun & { elapsed: number; opacity: number };
   sweat?: { strength: number; dropOpacity: number; dropTravel: number; focus: number };
-  dizzy?: { elapsed: number; strength: number; expression: number; brace: number; sway: number; nod: number };
+  dizzy?: { elapsed: number; eyeRotation: number; strength: number; expression: number; brace: number; sway: number; nod: number };
   completionLight?: number;
   errorTrouble?: number;
   errorFace?: number;
