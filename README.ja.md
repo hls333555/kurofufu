@@ -18,11 +18,13 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 [ダウンロード](https://github.com/hls333555/kurofufu/releases/latest) · [ブラウザ体験版をローカルで起動](#playground)
 
-## v1.4.0 の主な変更
+## v1.4.1 の主な変更
 
-**AI 連携モード（ベータ版）**。デスクトップ設定で有効にし、「AI に設定を任せる」から Codex を接続できます。実行中・完了・エラーのセッションを一覧で確認し、クリックで該当のセッションを開けます。Fufu はタスクの進捗に合わせて反応し、アニメーションを OBS に表示できます。通知音も設定できます。今回の動作確認は Codex のみです。
+**AI 連携モード（ベータ版）**。デスクトップ設定で有効にし、「AI に設定を任せる」で Codex に接続したら、Codex でフックを信頼してください。実行中・完了・エラーのセッションを一覧で確認し、クリックで該当のセッションを開けます。Fufu はタスクの進捗に合わせて反応し、アニメーションを OBS に表示できます。通知音も設定できます。今回の動作確認は Codex のみです。
 
-[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.4.0 リリースノート](.github/release-notes/v1.4.0.md)
+v1.4.1 では Codex フックの接続状況と、表示を切り替えられるコンテキスト圧縮回数を追加しました。セッション名は1行で表示され、省略された場合はカーソルを合わせると全文を確認できます。
+
+[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.4.1 リリースノート](.github/release-notes/v1.4.1.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Codex のサンプルセッションに合わせて Fufu が読み取り、入力、コマンド実行、完了の動きを見せる AI 連携デモ" /></a>
@@ -40,13 +42,13 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 ## 📥 ダウンロードと対応環境
 
-インストーラーとリリースノートは [KuroFufu v1.4.0](https://github.com/hls333555/kurofufu/releases/tag/v1.4.0) に掲載されます。下記の手順でソースからビルドすることもできます。
+インストーラーとリリースノートは [KuroFufu v1.4.1](https://github.com/hls333555/kurofufu/releases/tag/v1.4.1) に掲載されます。下記の手順でソースからビルドすることもできます。
 
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
-| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.4.0/KuroFufu-1.4.0-x64-setup.exe) |
-| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.4.0/KuroFufu-v1.4.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.4.0/KuroFufu-v1.4.0-macos-arm64.app.tar.gz) |
-| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.0/KuroFufu-v1.4.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.0/KuroFufu-v1.4.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
+| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-1.4.1-x64-setup.exe) |
+| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-v1.4.1-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-v1.4.1-macos-arm64.app.tar.gz) |
+| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-v1.4.1-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-v1.4.1-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
 
@@ -125,7 +127,7 @@ GitHub が 3 プラットフォームをビルドし、Windows と Linux のパ�
 
 ## 📈 リリースと開発状況
 
-現在のソースバージョンは **1.4.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
+現在のソースバージョンは **1.4.1** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
 
 ## ☕ フィードバックと応援
 
