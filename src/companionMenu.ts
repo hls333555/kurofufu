@@ -4,6 +4,7 @@ import { getActiveLocale, t } from './i18n';
 
 type CompanionStartError = { kind: 'addressInUse'; port: number } | { kind: 'unavailable' };
 let startError: CompanionStartError | null = null;
+let codexHookVerified: boolean | undefined;
 
 const paths: Record<string, string> = {
   codex: '~/.codex/hooks.json',
@@ -31,16 +32,21 @@ function setupPrompt(provider: string, client: string, config: string): string {
   const instructions = chinese ? [
     `读取 ${target}。如果文件不存在，可以创建。`,
     '直接合并下方配置，保留已有设置、其他 hook 和现有顺序。对于数组，将新条目追加到对应事件下，跳过等价的 KuroFufu 命令，确保重复运行不会加出重复项。只修改接入所需的文件。',
-    `写入前确认 KuroFufu 的绝对路径存在。写入后重新读取并验证 JSON，确认旧条目和新条目都在。通过本机 HTTP 接口发送一次测试状态。连接失败时提示我开启 Fufu 的「${mode}」。`,
+    `写入前确认 KuroFufu 的绝对路径存在。写入后重新读取并验证 JSON，确认 KuroFufu 接入条目正确且其他已有设置完整。通过本机 HTTP 接口发送一次测试状态。连接失败时提示我开启 Fufu 的「${mode}」。`,
   ] : [
     `Read ${target}. Create it if it does not exist.`,
     'Merge the configuration below while preserving existing settings, hooks, and their order. Append new array entries to their event, skip equivalent KuroFufu commands, and make repeat runs idempotent. Edit only files needed for this setup.',
-    `Confirm the absolute KuroFufu executable path exists before editing. Read and validate the saved JSON and check that existing and new entries are present. Send a test status to the local endpoint. If it cannot connect, ask me to enable “${mode}” in Fufu.`,
+    `Confirm the absolute KuroFufu executable path exists before editing. Read and validate the saved JSON, check the KuroFufu handlers, and confirm that other settings are intact. Send a test status to the local endpoint. If it cannot connect, ask me to enable “${mode}” in Fufu.`,
   ];
   if (provider === 'codex') {
+    if (navigator.platform.startsWith('Win')) {
+      instructions.push(chinese
+        ? 'Windows 上若已有缺少 PowerShell 调用符 & 的 KuroFufu.exe 条目，用本模板替换同一事件的旧 KuroFufu handler（含旧的 commandWindows 覆盖）。已经用 & 调用同一安装路径和事件的条目可以保留，其他 Hook 原样保留。'
+        : 'On Windows, replace older KuroFufu.exe handlers that lack the PowerShell call operator & for the same events, including old commandWindows overrides. Keep equivalent handlers that already use & for the same path and event, and preserve all other hooks.');
+    }
     instructions.push(chinese
-      ? '如果设置了 CODEX_HOME，使用其下的 hooks.json。配置完成后告诉我在 Codex 设置 → Hooks 审核并信任 KuroFufu 的条目（CLI 用 /hooks）。'
-      : 'If CODEX_HOME is set, use its hooks.json. After setup, tell me to review and trust the KuroFufu hooks in Codex Settings → Hooks (or /hooks in the CLI).');
+      ? '如果设置了 CODEX_HOME，使用其下的 hooks.json。配置完成后告诉我在 Codex 设置 → Hooks 审核并信任 KuroFufu 的条目（CLI 用 /hooks），再发送一条普通消息。Fufu 显示「已收到 Codex Hook」时才确认接入，HTTP 测试只检查本机监听。'
+      : 'If CODEX_HOME is set, use its hooks.json. Tell me to review and trust the KuroFufu hooks in Codex Settings → Hooks (or /hooks in the CLI), then send a normal message. Fufu confirms setup when it shows “Codex hook received”. The HTTP test only checks the local listener.');
   } else if (provider === 'deepseek') {
     instructions.push(chinese
       ? '在当前 DeepSeek Harness profile 中，把官方 @deepseek-ai/dsh-hooks-codex 的 configPath 指向此文件。若桥接插件不可用，请说明。'
@@ -55,18 +61,48 @@ function setupPrompt(provider: string, client: string, config: string): string {
   ].join('\n\n');
 }
 
-export function syncCompanionMenu(enabled: boolean, sound: boolean, showSessions: boolean): void {
+export function syncCompanionMenu(enabled: boolean, sound: boolean, showSessions: boolean, showCompactions: boolean): void {
   const check = document.getElementById('chk-companion');
   const soundCheck = document.getElementById('chk-companion-sound');
   const sessionsCheck = document.getElementById('chk-agent-sessions');
+  const compactionsCheck = document.getElementById('chk-codex-compactions');
   const options = document.getElementById('companion-options');
   if (check) check.textContent = enabled ? '✓' : '';
   if (soundCheck) soundCheck.textContent = sound ? '✓' : '';
   if (sessionsCheck) sessionsCheck.textContent = showSessions ? '✓' : '';
+  if (compactionsCheck) compactionsCheck.textContent = showCompactions ? '✓' : '';
   document.querySelector('[data-action="toggle-companion"]')?.setAttribute('aria-expanded', String(enabled));
   document.getElementById('toggle-agent-sessions')?.setAttribute('aria-pressed', String(showSessions));
+  document.getElementById('toggle-codex-compactions')?.setAttribute('aria-pressed', String(showCompactions));
   if (options) options.hidden = !enabled;
   renderStartError();
+  renderCodexOptions();
+}
+
+function renderCodexOptions(): void {
+  const status = document.getElementById('companion-hook-status');
+  const provider = document.querySelector<HTMLSelectElement>('#companion-provider');
+  const isCodex = provider?.value === 'codex';
+  document.getElementById('toggle-codex-compactions')?.classList.toggle('hidden', !isCodex);
+  if (!status) return;
+  status.hidden = !isCodex || codexHookVerified === undefined;
+  if (status.hidden) return;
+  const message = t(codexHookVerified ? 'companion.hook_received' : 'companion.hook_pending');
+  if (status.textContent !== message) status.textContent = message;
+}
+
+async function watchCodexHookVerification(): Promise<void> {
+  try {
+    await listen<boolean>('kuro-codex-hook-verified', ({ payload }) => {
+      codexHookVerified ||= payload;
+      renderCodexOptions();
+    });
+    const verified = await invoke<boolean>('get_codex_hook_verified');
+    codexHookVerified ||= verified === true;
+    renderCodexOptions();
+  } catch {
+    // The settings preview can run without Tauri.
+  }
 }
 
 function renderStartError(): string {
@@ -122,7 +158,10 @@ export function bindCompanionMenu(): void {
       if (current === request) hint.textContent = t('companion.setup_failed');
     }
   };
-  select.addEventListener('change', () => void prepare());
+  select.addEventListener('change', () => {
+    renderCodexOptions();
+    void prepare();
+  });
   button.addEventListener('click', async () => {
     if (button.disabled) return;
     const text = setupPrompt(select.value, select.selectedOptions[0].text, config);
@@ -145,4 +184,5 @@ export function bindCompanionMenu(): void {
     }
   });
   void prepare();
+  void watchCodexHookVerification();
 }

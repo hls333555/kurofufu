@@ -4,7 +4,7 @@ import './style.css';
 import { AgentCompanion, type CompanionStatus } from './agentCompanion';
 import { bindCompanionMenu, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
 import { CodexThreadStack } from './codexThreadStack';
-import type { CodexThread } from './codexThreadRow';
+import { CODEX_POPUP_TITLE_EVENT, type CodexThread } from './codexThreadRow';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -46,6 +46,7 @@ interface AppSettings {
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
   showAgentSessions?: boolean;
+  showCodexCompactionCounts?: boolean;
   quickLaunchApp?: string;
   companionEnabled?: boolean;
   companionSound?: boolean;
@@ -364,7 +365,11 @@ function updateScaleSliderVisual(scaleVal: number): void {
 }
 
 function syncAgentSessionVisibility(privacy = privacyActive): void {
-  codexStack.configure(Boolean(settings.companionEnabled) && settings.showAgentSessions !== false, privacy);
+  codexStack.configure(
+    Boolean(settings.companionEnabled) && settings.showAgentSessions !== false,
+    privacy,
+    settings.showCodexCompactionCounts !== false,
+  );
 }
 
 function receiveCodexThreads(threads: CodexThread[]): void {
@@ -383,7 +388,12 @@ function syncMenuUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   syncQuickLaunchMenu(settings.quickLaunchApp);
-  syncCompanionMenu(Boolean(settings.companionEnabled), Boolean(settings.companionSound), settings.showAgentSessions !== false);
+  syncCompanionMenu(
+    Boolean(settings.companionEnabled),
+    Boolean(settings.companionSound),
+    settings.showAgentSessions !== false,
+    settings.showCodexCompactionCounts !== false,
+  );
   companion.configure(Boolean(settings.companionEnabled), Boolean(settings.companionSound));
   syncAgentSessionVisibility();
   syncQuickLaunchIcon(settings.quickLaunchApp);
@@ -1112,6 +1122,7 @@ async function bootstrap(): Promise<void> {
   });
   let codexThreadsReceived = false;
   await listen('kuro-codex-popup-close', () => codexStack.setExpanded(false));
+  await listen<string | null>(CODEX_POPUP_TITLE_EVENT, ({ payload }) => codexStack.setPopupTitle(payload));
   await listen<CodexThread[]>('kuro-codex-threads', ({ payload }) => {
     codexThreadsReceived = true;
     receiveCodexThreads(payload);
@@ -1404,6 +1415,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-agent-sessions':
         void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
+        break;
+      case 'toggle-codex-compactions':
+        void applySettingsPatch({ showCodexCompactionCounts: settings.showCodexCompactionCounts === false });
         break;
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });

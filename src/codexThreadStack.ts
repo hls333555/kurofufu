@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { createCodexThreadRow, updateCodexThreadRow, type CodexThread } from './codexThreadRow';
+import { CODEX_TITLE_HOVER_MS, createCodexThreadRow, truncatedCodexTitle, updateCodexThreadRow, type CodexThread } from './codexThreadRow';
 import { getActiveLocale, t } from './i18n';
 
 export class CodexThreadStack {
@@ -14,7 +14,10 @@ export class CodexThreadStack {
   private expanded = false;
   private enabled = false;
   private privacy = true;
+  private showCompactionCounts = true;
   private tooltipTimer: number | undefined;
+  private headerTitle: string | null = null;
+  private popupTooltipId: string | null = null;
   private boundsKey = '';
   private popupKey = 'null';
   private hoveredButton: HTMLButtonElement | null = null;
@@ -31,11 +34,10 @@ export class CodexThreadStack {
     this.count = this.toggle.querySelector('span')!;
     this.tooltip = root.querySelector('.codex-stack-tooltip')!;
     this.toggle.addEventListener('click', () => this.setExpanded(!this.expanded));
-    const label = this.row.querySelector<HTMLElement>('.codex-stack-title')!;
-    this.row.addEventListener('pointerenter', () => this.showTitle(label, 380));
-    this.row.addEventListener('pointerleave', () => this.hideTitle());
-    this.row.addEventListener('focus', () => this.showTitle(label, 0));
-    this.row.addEventListener('blur', () => this.hideTitle());
+    this.row.addEventListener('pointerenter', () => this.showHeaderTitle(CODEX_TITLE_HOVER_MS));
+    this.row.addEventListener('pointerleave', () => this.hideHeaderTitle());
+    this.row.addEventListener('focus', () => this.showHeaderTitle(0));
+    this.row.addEventListener('blur', () => this.hideHeaderTitle());
     this.row.addEventListener('click', () => this.hideTitle());
     document.addEventListener('pointerdown', (event) => {
       if (this.expanded && !this.root.contains(event.target as Node)) this.setExpanded(false);
@@ -48,13 +50,17 @@ export class CodexThreadStack {
         this.toggle.focus();
       }
     });
-    new ResizeObserver(() => this.syncBounds()).observe(this.panel);
+    new ResizeObserver(() => {
+      this.syncBounds();
+      this.renderTitle();
+    }).observe(this.panel);
     window.addEventListener('resize', () => this.syncBounds());
   }
 
-  public configure(enabled: boolean, privacy: boolean): void {
+  public configure(enabled: boolean, privacy: boolean, showCompactionCounts: boolean): void {
     this.enabled = enabled;
     this.privacy = privacy;
+    this.showCompactionCounts = showCompactionCounts;
     this.render();
   }
 
@@ -88,8 +94,8 @@ export class CodexThreadStack {
     }
     this.hoveredButton = button;
     if (button) button.dataset.headerHover = '';
-    if (button === this.row) this.showTitle(this.row.querySelector<HTMLElement>('.codex-stack-title')!, 380);
-    else this.hideTitle();
+    if (button === this.row) this.showHeaderTitle(CODEX_TITLE_HOVER_MS);
+    else this.hideHeaderTitle();
   }
 
   private syncBounds(): void {
@@ -111,18 +117,39 @@ export class CodexThreadStack {
     this.render();
   }
 
-  private hideTitle(): void {
-    window.clearTimeout(this.tooltipTimer);
-    this.tooltip.hidden = true;
+  public setPopupTitle(id: string | null): void {
+    this.popupTooltipId = this.expanded ? id : null;
+    this.renderTitle();
   }
 
-  private showTitle(label: HTMLElement, delay: number): void {
-    this.hideTitle();
-    if (this.expanded || label.scrollWidth <= label.clientWidth + 1) return;
+  private hideTitle(): void {
+    this.popupTooltipId = null;
+    this.hideHeaderTitle();
+  }
+
+  private hideHeaderTitle(): void {
+    window.clearTimeout(this.tooltipTimer);
+    this.headerTitle = null;
+    this.renderTitle();
+  }
+
+  private showHeaderTitle(delay: number): void {
+    this.hideHeaderTitle();
+    if (!truncatedCodexTitle(this.row)) return;
     this.tooltipTimer = window.setTimeout(() => {
-      this.tooltip.textContent = label.textContent;
-      this.tooltip.hidden = false;
+      this.headerTitle = truncatedCodexTitle(this.row);
+      this.renderTitle();
     }, delay);
+  }
+
+  private renderTitle(): void {
+    const popupId = this.popupTooltipId;
+    const popupTitle = this.expanded && popupId && this.displayed.indexOf(popupId) > 0
+      ? this.threads.find(({ id }) => id === popupId)?.title : null;
+    const title = this.root.hidden ? null
+      : (this.headerTitle && truncatedCodexTitle(this.row)) || popupTitle;
+    if (this.tooltip.textContent !== (title ?? '')) this.tooltip.textContent = title ?? '';
+    this.tooltip.hidden = !title;
   }
 
   private render(): void {
@@ -140,7 +167,10 @@ export class CodexThreadStack {
     this.toggle.setAttribute('aria-label', t(this.expanded ? 'companion.threads_collapse' : 'companion.threads_expand'));
     this.count.textContent = String(active.length);
 
-    const threads = new Map(active.map((thread) => [thread.id, thread]));
+    const threads = new Map(active.map((thread) => [
+      thread.id,
+      this.showCompactionCounts ? thread : { ...thread, compactionCount: undefined },
+    ]));
     const previous = new Set(this.displayed);
     // Swap the featured session with the old header, keeping other open rows steady.
     const ids = this.expanded
@@ -154,10 +184,19 @@ export class CodexThreadStack {
       : ids.findIndex(id => threads.get(id)!.status !== 'unread');
     if (featuredIndex > 0) [ids[0], ids[featuredIndex]] = [ids[featuredIndex], ids[0]];
     if (ids.length) {
-      if (this.row.dataset.id !== ids[0]) this.hideTitle();
-      updateCodexThreadRow(this.row, threads.get(ids[0])!);
+      const thread = threads.get(ids[0])!;
+      const titleChanged = this.row.dataset.id !== thread.id
+        || this.row.querySelector('.codex-stack-title')!.textContent !== thread.title;
+      updateCodexThreadRow(this.row, thread);
+      if (titleChanged) {
+        const hovering = this.hoveredButton === this.row
+          || (this.panel.dataset.nativeHover === undefined && this.row.matches(':hover'));
+        if (hovering && !this.row.hasAttribute('data-pointer-activated')) this.showHeaderTitle(CODEX_TITLE_HOVER_MS);
+        else this.hideHeaderTitle();
+      }
     }
     this.displayed = ids;
+    this.renderTitle();
     this.syncBounds();
 
     const content = this.expanded ? {

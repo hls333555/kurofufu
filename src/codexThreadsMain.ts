@@ -1,6 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
-import { createCodexThreadRow, updateCodexThreadRow, type CodexPopupContent } from './codexThreadRow';
+import { emitTo, listen } from '@tauri-apps/api/event';
+import {
+  CODEX_POPUP_TITLE_EVENT, CODEX_TITLE_HOVER_MS, createCodexThreadRow, truncatedCodexTitle,
+  updateCodexThreadRow, type CodexPopupContent,
+} from './codexThreadRow';
 import { setActiveLocale, t } from './i18n';
 import './style.css';
 
@@ -11,6 +14,27 @@ let errorTimer: number | undefined;
 let hoverPoint: [number, number] | null = null;
 let hoveredRow: HTMLButtonElement | null = null;
 let hoverFramePending = false;
+let tooltipCandidate: string | null = null;
+let shownTitleId: string | null = null;
+let titleTimer: number | undefined;
+
+function publishTitle(id: string | null): void {
+  if (id === shownTitleId) return;
+  shownTitleId = id;
+  // The main webview has space below the pinned card even when the popup fits only one row.
+  void emitTo('main', CODEX_POPUP_TITLE_EVENT, id).catch(() => {});
+}
+
+function updateHoveredTitle(): void {
+  const row = hoveredRow;
+  const id = row && !row.hasAttribute('data-pointer-activated') && truncatedCodexTitle(row)
+    ? row.dataset.id ?? null : null;
+  if (id === tooltipCandidate) return;
+  tooltipCandidate = id;
+  window.clearTimeout(titleTimer);
+  publishTitle(null);
+  if (id !== null) titleTimer = window.setTimeout(() => publishTitle(id), CODEX_TITLE_HOVER_MS);
+}
 
 function scheduleNativeHover(): void {
   if (hoverFramePending) return;
@@ -32,6 +56,7 @@ function updateNativeHover(): void {
   }
   hoveredRow = next;
   if (next) next.dataset.popupHover = '';
+  updateHoveredTitle();
 }
 
 function showLaunchError(): void {
@@ -59,11 +84,11 @@ function render(content: CodexPopupContent | null): void {
     const button = rows.get(thread.id) ?? createCodexThreadRow(showLaunchError);
     rows.set(thread.id, button);
     updateCodexThreadRow(button, thread);
-    button.title = thread.title;
     const position = list.children[index] ?? null;
     if (position !== button) list.insertBefore(button, position);
   }
   updateNativeHover();
+  updateHoveredTitle();
 }
 
 async function init(): Promise<void> {
@@ -82,8 +107,26 @@ async function init(): Promise<void> {
 }
 
 void init();
+list.addEventListener('pointermove', (event) => {
+  if (list.dataset.nativeHover !== undefined) return;
+  hoverPoint = [event.clientX / window.innerWidth, event.clientY / window.innerHeight];
+  scheduleNativeHover();
+});
+list.addEventListener('pointerleave', () => {
+  if (list.dataset.nativeHover !== undefined) return;
+  hoverPoint = null;
+  scheduleNativeHover();
+});
+list.addEventListener('click', () => {
+  tooltipCandidate = null;
+  window.clearTimeout(titleTimer);
+  publishTitle(null);
+});
 list.addEventListener('scroll', scheduleNativeHover);
-window.addEventListener('resize', scheduleNativeHover);
+window.addEventListener('resize', () => {
+  scheduleNativeHover();
+  updateHoveredTitle();
+});
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') void invoke('close_codex_popup');
 });

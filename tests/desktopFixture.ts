@@ -98,13 +98,16 @@ export const test = base.extend<{
             case 'get_system_locale': return 'zh-CN';
             case 'get_app_version': return '1.1.0';
             case 'get_companion_state': return { privacy: false, statuses: [] };
+            case 'get_codex_hook_verified': return false;
             case 'get_companion_start_error': return companionStartError;
             case 'get_companion_setup': {
               const provider = args.provider;
               return provider === 'doubao'
                 ? 'POST http://127.0.0.1:27422/agent/event'
                 : JSON.stringify({ hooks: { Stop: [{ hooks: [{
-                    type: 'command', command: `/Applications/KuroFufu.app/Contents/MacOS/KuroFufu --hook ${provider} Stop`,
+                    type: 'command', command: platform === 'Win32' && provider === 'codex'
+                      ? `&'${app}' --hook codex Stop`
+                      : `/Applications/KuroFufu.app/Contents/MacOS/KuroFufu --hook ${provider} Stop`,
                   }] }] } });
             }
             case 'update_settings': {
@@ -136,6 +139,7 @@ export const test = base.extend<{
             case 'set_codex_stack_bounds':
             case 'set_codex_popup':
             case 'close_codex_popup':
+            case 'plugin:event|emit_to':
               window.desktopTest.calls.push({ command, args });
               return true;
             default: return null;

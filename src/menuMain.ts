@@ -25,6 +25,7 @@ interface AppSettings {
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
   showAgentSessions?: boolean;
+  showCodexCompactionCounts?: boolean;
   quickLaunchApp?: string;
   companionEnabled?: boolean;
   companionSound?: boolean;
@@ -179,7 +180,12 @@ function syncUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   syncQuickLaunchMenu(settings.quickLaunchApp);
-  syncCompanionMenu(Boolean(settings.companionEnabled), Boolean(settings.companionSound), settings.showAgentSessions !== false);
+  syncCompanionMenu(
+    Boolean(settings.companionEnabled),
+    Boolean(settings.companionSound),
+    settings.showAgentSessions !== false,
+    settings.showCodexCompactionCounts !== false,
+  );
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
@@ -563,6 +569,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-agent-sessions':
         void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
+        break;
+      case 'toggle-codex-compactions':
+        void applySettingsPatch({ showCodexCompactionCounts: settings.showCodexCompactionCounts === false });
         break;
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });

@@ -6,11 +6,20 @@ export interface CodexThread {
   id: string;
   title: string;
   status: 'running' | 'error' | 'failed' | 'completed' | 'unread';
+  compactionCount?: number;
 }
 
 export interface CodexPopupContent {
   threads: CodexThread[];
   language: string;
+}
+
+export const CODEX_TITLE_HOVER_MS = 380;
+export const CODEX_POPUP_TITLE_EVENT = 'kuro-codex-popup-title';
+
+export function truncatedCodexTitle(row: HTMLButtonElement): string | null {
+  const title = row.querySelector<HTMLElement>('.codex-stack-title')!;
+  return title.scrollWidth > title.clientWidth ? title.textContent : null;
 }
 
 export function createCodexThreadRow(onLaunchError: () => void): HTMLButtonElement {
@@ -26,7 +35,11 @@ export function createCodexThreadRow(onLaunchError: () => void): HTMLButtonEleme
   badge.className = 'codex-thread-badge';
   badge.hidden = true;
   badge.setAttribute('role', 'img');
-  iconWrap.append(icon, badge);
+  const compactions = document.createElement('span');
+  compactions.className = 'codex-compaction-count';
+  compactions.hidden = true;
+  compactions.setAttribute('role', 'img');
+  iconWrap.append(icon, badge, compactions);
   const title = document.createElement('span');
   title.className = 'codex-title-wrap';
   const label = document.createElement('span');
@@ -69,6 +82,17 @@ export function updateCodexThreadRow(row: HTMLButtonElement, thread: CodexThread
   if (label.textContent !== thread.title) {
     label.textContent = thread.title;
     row.querySelector<HTMLElement>('.codex-title-highlight')!.dataset.title = thread.title;
+  }
+  const compactions = row.querySelector<HTMLElement>('.codex-compaction-count')!;
+  const count = thread.compactionCount ?? 0;
+  compactions.hidden = count <= 0;
+  if (count > 0) {
+    const digits = String(count);
+    const description = t('companion.threads_compactions', { count });
+    if (compactions.textContent !== digits) compactions.textContent = digits;
+    if (compactions.getAttribute('aria-label') !== description) {
+      compactions.setAttribute('aria-label', description);
+    }
   }
   const badge = row.querySelector<HTMLElement>('.codex-thread-badge')!;
   const failed = status === 'error';

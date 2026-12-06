@@ -23,6 +23,7 @@ pub(super) struct LocalState {
     pub unread: Vec<ManualUnread>,
     pub failures: BTreeMap<String, PublishedFailure>,
     pub threads: BTreeMap<String, LocalThread>,
+    pub compactions: BTreeMap<String, u32>,
 }
 
 #[derive(Clone)]
@@ -68,6 +69,7 @@ struct Unread {
     dismissed: BTreeMap<String, String>,
     failures: BTreeMap<String, PublishedFailure>,
     threads: BTreeMap<String, LocalThread>,
+    compactions: BTreeMap<String, u32>,
 }
 
 impl Unread {
@@ -184,6 +186,61 @@ impl ImageViews {
     }
 }
 
+#[derive(Default)]
+struct CompactionCounts {
+    rowid: i64,
+    counts: BTreeMap<String, u32>,
+}
+
+impl CompactionCounts {
+    fn refresh(
+        &mut self,
+        connection: &mut Connection,
+        ids: &BTreeSet<String>,
+    ) -> rusqlite::Result<()> {
+        if ids.is_empty() {
+            self.counts.clear();
+            return Ok(());
+        }
+        let transaction = connection.transaction()?;
+        let rowid = transaction.query_row(
+            "SELECT COALESCE(MAX(rowid), 0) FROM thread_items",
+            [],
+            |row| row.get(0),
+        )?;
+        let mut counts = self.counts.clone();
+        counts.retain(|id, _| ids.contains(id));
+        if rowid < self.rowid {
+            counts.clear();
+        } else if rowid > self.rowid && !counts.is_empty() {
+            // Use the rowid range. DISTINCT can make SQLite scan the entire thread index.
+            let mut query = transaction.prepare_cached(
+                "SELECT thread_id FROM thread_items NOT INDEXED
+                 WHERE rowid > ?1 AND item_type = 'contextCompaction'",
+            )?;
+            let mut rows = query.query([self.rowid])?;
+            while let Some(row) = rows.next()? {
+                counts.remove(row.get_ref(0)?.as_str()?);
+            }
+        }
+        {
+            let mut query = transaction.prepare_cached(
+                "SELECT COUNT(*) FROM thread_items
+                 WHERE thread_id = ?1 AND item_type = 'contextCompaction'",
+            )?;
+            for id in ids {
+                if !counts.contains_key(id) {
+                    counts.insert(id.clone(), query.query_row([id], |row| row.get(0))?);
+                }
+            }
+        }
+        transaction.commit()?;
+        self.rowid = rowid;
+        self.counts = counts;
+        Ok(())
+    }
+}
+
 fn read_new_image_views(
     connection: &Connection,
     cursor: &mut i64,
@@ -217,7 +274,7 @@ fn read_new_image_views(
 
 fn read_local_threads(
     connection: &Connection,
-    ids: BTreeSet<String>,
+    ids: &BTreeSet<String>,
 ) -> rusqlite::Result<BTreeMap<String, LocalThread>> {
     if ids.is_empty() {
         return Ok(BTreeMap::new());
@@ -230,7 +287,7 @@ fn read_local_threads(
     let mut threads = BTreeMap::new();
     for id in ids {
         let thread = query
-            .query_row([&id], |row| {
+            .query_row([id], |row| {
                 if row.get::<_, bool>(3)? {
                     return Ok(LocalThread::Hidden);
                 }
@@ -254,7 +311,7 @@ fn read_local_threads(
             })
             .optional()?;
         if let Some(thread) = thread {
-            threads.insert(id, thread);
+            threads.insert(id.clone(), thread);
         }
     }
     Ok(threads)
@@ -472,8 +529,16 @@ pub(super) fn observe(
     stop: mpsc::Receiver<()>,
     live_failures: mpsc::Sender<(String, PublishedFailure)>,
 ) {
+    while !super::get_codex_hook_verified() {
+        if stop.recv_timeout(POLL_INTERVAL) != Err(mpsc::RecvTimeoutError::Timeout) {
+            return;
+        }
+    }
     let sqlite = sqlite_home(home);
     let sessions = home.join("sessions");
+    let history_path = sqlite.join("thread_history_1.sqlite");
+    let mut history = None;
+    let mut compactions = CompactionCounts::default();
     let mut marks = BTreeMap::new();
     let mut checked_turns = BTreeMap::new();
     let mut recovered_published_turns = false;
@@ -516,7 +581,7 @@ pub(super) fn observe(
                 .iter()
                 .filter_map(|(id, checked)| Some((id.clone(), checked.failure.clone()?)))
                 .collect();
-            let ids = super::current_codex_thread_statuses(&[], &failures)
+            let mut ids = super::current_codex_thread_statuses(&[], &failures)
                 .into_keys()
                 .chain(
                     marks
@@ -525,10 +590,23 @@ pub(super) fn observe(
                         .map(|(id, _)| id.clone()),
                 )
                 .collect();
-            let threads = read_local_threads(&connection, ids);
+            let threads = read_local_threads(&connection, &ids);
+            if let Ok(threads) = &threads {
+                ids.retain(|id| threads.get(id) != Some(&LocalThread::Hidden));
+            }
+            if !ids.is_empty() && history.is_none() {
+                history = open_read_only(&history_path).ok();
+            }
+            if let Some(connection) = &mut history {
+                if compactions.refresh(connection, &ids).is_err() {
+                    history = None;
+                    compactions = CompactionCounts::default();
+                }
+            }
             let mut state = unread().lock().unwrap();
             state.marks.clone_from(&marks);
             state.failures = failures;
+            state.compactions.clone_from(&compactions.counts);
             if let Ok(threads) = threads {
                 state.threads = threads;
             }
@@ -541,6 +619,7 @@ pub(super) fn observe(
     state.marks.clear();
     state.failures.clear();
     state.threads.clear();
+    state.compactions.clear();
 }
 
 pub(super) fn snapshot() -> LocalState {
@@ -562,6 +641,7 @@ pub(super) fn snapshot() -> LocalState {
         unread,
         failures: state.failures.clone(),
         threads: state.threads.clone(),
+        compactions: state.compactions.clone(),
     }
 }
 
@@ -587,6 +667,53 @@ mod tests {
     use super::*;
     use rusqlite::params;
     use std::io::Write;
+
+    #[test]
+    fn compaction_counts_restore_history_and_refresh_only_the_affected_chat() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE thread_items (thread_id TEXT, item_type TEXT);
+             INSERT INTO thread_items VALUES
+                ('first', 'contextCompaction'), ('first', 'contextCompaction'),
+                ('first', 'commandExecution'), ('second', 'contextCompaction'),
+                ('hidden', 'contextCompaction');",
+        )
+        .unwrap();
+        let mut counts = CompactionCounts::default();
+        let ids = BTreeSet::from(["first".into(), "second".into(), "empty".into()]);
+        counts.refresh(&mut db, &ids).unwrap();
+        assert_eq!(
+            counts.counts,
+            BTreeMap::from([
+                ("empty".into(), 0),
+                ("first".into(), 2),
+                ("second".into(), 1)
+            ])
+        );
+
+        db.execute_batch(
+            "INSERT INTO thread_items VALUES
+                ('second', 'contextCompaction'), ('second', 'contextCompaction'),
+                ('first', 'imageView'), ('hidden', 'contextCompaction');",
+        )
+        .unwrap();
+        for _ in 0..2 {
+            counts.refresh(&mut db, &ids).unwrap();
+            assert_eq!(
+                counts.counts,
+                BTreeMap::from([
+                    ("empty".into(), 0),
+                    ("first".into(), 2),
+                    ("second".into(), 3)
+                ])
+            );
+        }
+
+        counts
+            .refresh(&mut db, &BTreeSet::from(["hidden".into()]))
+            .unwrap();
+        assert_eq!(counts.counts, BTreeMap::from([("hidden".into(), 2)]));
+    }
 
     #[test]
     fn image_history_reads_new_image_metadata_once_without_reading_contents() {
@@ -626,7 +753,7 @@ mod tests {
         ).unwrap();
         let ids = ["user", "new", "review", "subagent", "archived", "missing"].map(str::to_owned);
         assert_eq!(
-            read_local_threads(&connection, BTreeSet::from(ids)).unwrap(),
+            read_local_threads(&connection, &BTreeSet::from(ids)).unwrap(),
             BTreeMap::from([
                 ("user".into(), LocalThread::User(Some("Real chat".into()))),
                 ("new".into(), LocalThread::User(None)),
@@ -639,7 +766,7 @@ mod tests {
             .execute("UPDATE threads SET name = 'New chat' WHERE id = 'new'", [])
             .unwrap();
         assert_eq!(
-            read_local_threads(&connection, BTreeSet::from(["new".into()])).unwrap()["new"],
+            read_local_threads(&connection, &BTreeSet::from(["new".into()])).unwrap()["new"],
             LocalThread::User(Some("New chat".into()))
         );
     }

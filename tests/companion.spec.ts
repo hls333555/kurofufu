@@ -12,7 +12,10 @@ test('menu copies a complete AI setup request for the selected client', async ({
   await desktop.getByRole('tab', { name: /键盘.*OBS/ }).click();
   await desktop.getByRole('button', { name: integrationModeName }).click();
   const copy = desktop.getByRole('button', { name: '发给 AI 自动配置' });
+  const hook = desktop.locator('#companion-hook-status');
+  await expect(hook).toContainText('等待 Codex Hook');
   await copy.click();
+  await expect(hook).toContainText('等待 Codex Hook');
 
   const clipboard = () => desktop.evaluate(() => window.desktopTest.clipboardText);
   const codex = await clipboard();
@@ -23,19 +26,41 @@ test('menu copies a complete AI setup request for the selected client', async ({
   expect(codex).toContain('保留已有设置、其他 hook 和现有顺序');
   expect(codex).toContain('跳过等价的 KuroFufu 命令');
   expect(codex).toContain('审核并信任');
+  expect(codex).toContain('HTTP 测试只检查本机监听');
   expect(codex).toContain('CODEX_HOME');
   expect(codex).toContain('127.0.0.1:27422/agent/event');
   const jsonBlock = codex.split('```')[1].replace(/^json\n/, '');
   expect(JSON.parse(jsonBlock).hooks.Stop[0].hooks[0].command).toContain('--hook codex Stop');
   await expect(desktop.locator('#companion-copy-status')).toHaveText('已复制，粘贴到所选 AI 的聊天');
+  await emit(desktop, 'kuro-codex-hook-verified', true);
+  await expect(hook).toHaveText('已收到 Codex Hook。');
 
   await desktop.locator('#companion-provider').selectOption('doubao');
+  await expect(hook).toBeHidden();
   await copy.click();
   const doubao = await clipboard();
   expect(doubao).toContain('请直接在这台电脑为 豆包工作版');
   expect(doubao).toContain(`KuroFufu 的「${integrationModeName}」`);
   expect(doubao).toContain('POST http://127.0.0.1:27422/agent/event');
   expect(doubao).not.toContain('~/.codex/hooks.json');
+});
+
+test.describe('Windows Codex setup', () => {
+  test.use({ quickLaunchTarget: { platform: 'Win32', path: 'C:\\Program Files\\KuroFufu\\KuroFufu.exe' } });
+
+  test('copied setup replaces older KuroFufu handlers and asks to trust the new ones', async ({ desktop }) => {
+    await desktop.goto('/menu.html');
+    await desktop.getByRole('tab', { name: /键盘.*OBS/ }).click();
+    await desktop.getByRole('button', { name: integrationModeName }).click();
+    await desktop.getByRole('button', { name: '发给 AI 自动配置' }).click();
+    const copied = await desktop.evaluate(() => window.desktopTest.clipboardText);
+    expect(copied).toContain('替换同一事件的旧 KuroFufu handler');
+    expect(copied).toContain('已经用 & 调用同一安装路径和事件的条目可以保留');
+    expect(copied).toContain('其他 Hook 原样保留');
+    expect(copied).toContain('审核并信任');
+    const setup = JSON.parse(copied.split('```')[1].replace(/^json\n/, ''));
+    expect(setup.hooks.Stop[0].hooks[0].command).toBe("&'C:\\Program Files\\KuroFufu\\KuroFufu.exe' --hook codex Stop");
+  });
 });
 
 test('companion status follows the setting and password privacy, including events received during privacy', async ({ desktop }) => {
@@ -1126,6 +1151,7 @@ test('two visible phases after sweat start a two-circle dizzy animation that tur
   const firstHeadTilt = await headTilt();
   const firstParts = await renderedParts();
   expect(first.dizzy?.strength).toBe(1);
+  expect(first.dizzy!.eyeRotation / first.dizzy!.elapsed).toBeCloseTo(0.85);
   expect(first.dizzy?.sway).toBeLessThan(-0.9);
   expect(first.writing).toBeUndefined();
   await desktop.clock.runFor(375);
@@ -1425,24 +1451,39 @@ test('AI integration options appear only while the mode is enabled', async ({ de
   const options = desktop.locator('#companion-options');
   const mode = desktop.getByRole('button', { name: betaModeName, exact: true });
   const setting = options.locator('#toggle-agent-sessions');
+  const compactions = options.locator('#toggle-codex-compactions');
+  const provider = options.getByRole('combobox');
   const scope = options.locator('#companion-support-scope');
   await expect(mode).toHaveAttribute('aria-expanded', 'false');
   await expect(scope).toBeHidden();
+  await expect(compactions).toBeHidden();
   await mode.click();
   await expect(mode).toHaveAttribute('aria-expanded', 'true');
   await expect(options.getByRole('button', { name: 'AI 状态提示音' })).toBeVisible();
   await expect(scope).toBeVisible();
-  await expect(options.getByRole('combobox')).toHaveAccessibleDescription(supportScope);
+  await expect(provider).toHaveAccessibleDescription(supportScope);
   await expect(options.getByRole('button', { name: '发给 AI 自动配置' })).toBeVisible();
   await expect(setting).toBeVisible();
   await expect(setting).toHaveAccessibleName('显示 AI 会话列表');
   await expect(setting).toHaveAttribute('aria-pressed', 'true');
+  await expect(compactions).toBeVisible();
+  await expect(compactions).toHaveAccessibleName('显示会话压缩次数');
+  await expect(compactions).toHaveAttribute('aria-pressed', 'true');
+  await compactions.click();
+  await expect(compactions).toHaveAttribute('aria-pressed', 'false');
+  await provider.selectOption('claude');
+  await expect(compactions).toBeHidden();
+  await expect(setting).toBeVisible();
+  await provider.selectOption('codex');
+  await expect(compactions).toBeVisible();
+  await expect(compactions).toHaveAttribute('aria-pressed', 'false');
   await setting.click();
   await expect(setting).toHaveAttribute('aria-pressed', 'false');
   await mode.click();
   await expect(options).toBeHidden();
   await mode.click();
   await expect(setting).toHaveAttribute('aria-pressed', 'false');
+  await expect(compactions).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('a failed companion start leaves the switch off and can be retried', async ({ desktop }) => {
@@ -1661,6 +1702,21 @@ test('the Codex stack opens the upper list and preserves order and expansion aft
   expect((await calls(desktop, 'set_codex_popup')).at(-1)?.args.content).toMatchObject({
     threads: threads.slice(1),
   });
+  await latest.hover();
+  await desktop.clock.runFor(410);
+  await expect(stack.getByRole('tooltip')).toHaveText(longTitle + '0');
+  const renamed = { ...threads[0], title: '更新后的标题 ' + longTitle };
+  await emit(desktop, 'kuro-codex-threads', [renamed, ...threads.slice(1)]);
+  await desktop.clock.runFor(410);
+  await expect(stack.getByRole('tooltip')).toHaveText(renamed.title);
+  await emit(desktop, 'kuro-codex-threads', threads);
+  await desktop.mouse.move(2, 80);
+  await expect(stack.getByRole('tooltip')).toBeHidden();
+  await emit(desktop, 'kuro-codex-popup-title', threads[1].id);
+  await expect(stack.getByRole('tooltip')).toHaveText(longTitle + '1');
+  await expect(stack.getByRole('tooltip')).toHaveCSS('background-color', 'rgb(32, 47, 57)');
+  await emit(desktop, 'kuro-codex-popup-title', null);
+  await expect(stack.getByRole('tooltip')).toBeHidden();
   await expect(latest).toHaveAttribute('data-status', 'running');
   await expect(latest.getByRole('img')).toHaveCount(0);
   const finished = { ...threads[0], status: 'completed' };
@@ -1696,6 +1752,103 @@ test('the Codex stack opens the upper list and preserves order and expansion aft
   await emit(desktop, 'kuro-codex-threads', threads.slice(0, 2));
   expect(await stack.evaluate(el => getComputedStyle(el, '::before').display)).toBe('none');
   expect(await stack.evaluate(el => getComputedStyle(el, '::after').display)).toBe('block');
+  await emit(desktop, 'kuro-codex-threads', threads.slice(2, 4));
+  await latest.hover();
+  await desktop.clock.runFor(410);
+  await expect(stack.getByRole('tooltip')).toBeHidden();
+});
+
+test('expanded session titles are single-line and only truncated rows send a tooltip', async ({ desktop }) => {
+  await desktop.goto('/codex-threads.html');
+  await desktop.setViewportSize({ width: 294, height: 90 });
+  const long = { id: 'long-chat', title: '一个会话标题需要足够长才能超出展开列表的一行显示宽度'.repeat(3), status: 'running' };
+  const short = { id: 'short-chat', title: '短会话', status: 'running' };
+  await emit(desktop, 'kuro-codex-popup', { threads: [long, short], language: 'zh-CN' });
+  await desktop.clock.runFor(230);
+  const longRow = desktop.getByRole('button', { name: long.title });
+  const shortRow = desktop.getByRole('button', { name: short.title });
+  const title = longRow.locator('.codex-stack-title');
+  await expect(title).toHaveCSS('white-space', 'nowrap');
+  await expect(title).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(title).toHaveCSS('height', '16px');
+  await expect(longRow).not.toHaveAttribute('title', /.+/);
+  await expect(shortRow).not.toHaveAttribute('title', /.+/);
+
+  const tooltipEvents = () => calls(desktop, 'plugin:event|emit_to');
+  await shortRow.hover();
+  await desktop.clock.runFor(430);
+  expect(await tooltipEvents()).toHaveLength(0);
+  await longRow.hover();
+  await desktop.clock.runFor(430);
+  expect((await tooltipEvents()).at(-1)?.args).toMatchObject({
+    target: { label: 'main' }, event: 'kuro-codex-popup-title', payload: long.id,
+  });
+  await shortRow.hover();
+  await desktop.clock.runFor(430);
+  expect((await tooltipEvents()).map(({ args }) => args.payload)).toEqual([long.id, null]);
+
+  await emit(desktop, 'kuro-codex-popup-hover', [0.25, 0.25]);
+  await desktop.clock.runFor(430);
+  expect((await tooltipEvents()).at(-1)?.args.payload).toBe(long.id);
+  await emit(desktop, 'kuro-codex-popup-hover', null);
+  await desktop.clock.runFor(40);
+  expect((await tooltipEvents()).at(-1)?.args.payload).toBeNull();
+});
+
+test('Codex session cards show and update each compaction count without changing the featured chat', async ({ desktop }) => {
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  const first = { id: 'head-chat', title: '测试中的会话', status: 'running', compactionCount: 2 };
+  const second = { id: 'other-chat', title: '另一条测试会话', status: 'unread' };
+  await emit(desktop, 'kuro-codex-threads', [first, second]);
+  const header = desktop.locator('.codex-stack-latest button');
+  await expect(header).toHaveAccessibleName('压缩 2 次 测试中的会话');
+  const counter = header.getByRole('img', { name: '压缩 2 次' });
+  await expect(counter).toHaveText('2');
+  const icon = (await header.locator('.codex-thread-icon').boundingBox())!;
+  const circle = (await counter.boundingBox())!;
+  expect(circle.width).toBe(circle.height);
+  expect(circle.x + circle.width).toBeGreaterThan(icon.x + icon.width);
+  expect(circle.y).toBeLessThan(icon.y);
+  await desktop.locator('.codex-stack-toggle').click();
+
+  const updated = { ...second, compactionCount: 12 };
+  await emit(desktop, 'kuro-codex-threads', [{ ...first, compactionCount: 3 }, updated]);
+  await expect(header).toHaveAccessibleName('压缩 3 次 测试中的会话');
+  await expect(header.getByRole('img', { name: '压缩 3 次' })).toHaveText('3');
+  const popup = (await calls(desktop, 'set_codex_popup')).at(-1)?.args.content;
+  expect(popup).toMatchObject({ threads: [updated] });
+
+  await desktop.locator('#pet-canvas').dispatchEvent('contextmenu');
+  const switcher = desktop.getByRole('button', { name: '显示会话压缩次数' });
+  await expect(switcher).toBeVisible();
+  await switcher.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(switcher).toHaveAttribute('aria-pressed', 'false');
+  await expect(header).toHaveAccessibleName('测试中的会话');
+  const hiddenPopup = (await calls(desktop, 'set_codex_popup')).at(-1)?.args.content;
+  expect(hiddenPopup).toMatchObject({
+    threads: [{ id: updated.id, title: updated.title, status: updated.status }],
+  });
+  expect(JSON.stringify(hiddenPopup)).not.toContain('compactionCount');
+
+  await switcher.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(switcher).toHaveAttribute('aria-pressed', 'true');
+  await expect(header.getByRole('img', { name: '压缩 3 次' })).toHaveText('3');
+  expect((await calls(desktop, 'set_codex_popup')).at(-1)?.args.content).toMatchObject({ threads: [updated] });
+
+  await desktop.goto('/codex-threads.html');
+  await emit(desktop, 'kuro-codex-popup', hiddenPopup as Record<string, unknown>);
+  await expect(desktop.getByRole('img', { name: '已完成' })).toBeVisible();
+  await expect(desktop.locator('.codex-compaction-count')).toBeHidden();
+  await emit(desktop, 'kuro-codex-popup', { threads: [updated, { ...first, compactionCount: 0 }], language: 'zh-CN' });
+  const popupCounter = desktop.getByRole('img', { name: '压缩 12 次' });
+  await expect(popupCounter).toHaveText('12');
+  const twoDigits = (await popupCounter.boundingBox())!;
+  const completed = (await desktop.getByRole('img', { name: '已完成' }).boundingBox())!;
+  expect(twoDigits.width).toBeGreaterThanOrEqual(circle.width);
+  expect(twoDigits.y + twoDigits.height).toBeLessThan(completed.y);
+  const uncompressed = desktop.getByRole('button', { name: '测试中的会话', exact: true });
+  await expect(uncompressed).toBeVisible();
+  await expect(uncompressed.locator('.codex-compaction-count')).toBeHidden();
 });
 
 test('the upper Codex window scrolls and launches chats without sending a close request', async ({ desktop }) => {

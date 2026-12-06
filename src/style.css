@@ -1188,6 +1188,23 @@ html.win7-ulw-mode .floating-side-menu {
   min-width: 0;
 }
 
+.codex-compaction-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 2px;
+  border: 1px solid #80bfbb;
+  border-radius: 999px;
+  background: #20343d;
+  color: #e1f6f4;
+  font: 700 9px/12px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .codex-title-text {
   display: block;
   overflow: hidden;
@@ -1200,13 +1217,6 @@ html.win7-ulw-mode .floating-side-menu {
 
 .codex-popup-list .codex-stack-thread { height: 44px; }
 .codex-popup-list .codex-stack-thread + .codex-stack-thread { border-top: 1px solid #39566080; }
-.codex-popup-list .codex-title-text {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
 
 .codex-stack-thread[data-status="completed"] .codex-stack-title {
   color: #4ddd98;

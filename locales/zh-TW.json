@@ -6,7 +6,9 @@
   },
   "companion": {
     "show_sessions": "顯示 AI 工作階段清單",
+    "show_compactions": "顯示工作階段壓縮次數",
     "threads_completed": "已完成",
+    "threads_compactions": "壓縮 {count} 次",
     "threads_expand": "展開 Codex 對話",
     "threads_collapse": "收合 Codex 對話",
     "threads_open_error": "無法開啟 Codex 對話",
@@ -14,6 +16,8 @@
     "enable": "AI 聯動模式",
     "beta": "測試版",
     "support_scope": "目前僅驗證 Codex，其他 Agent 尚未測試。",
+    "hook_pending": "正在等待 Codex Hook。點選「交給 AI 自動設定」，將內容貼到 Codex，信任 Hook 後傳送一則訊息。",
+    "hook_received": "已收到 Codex Hook。",
     "start_error": "無法開啟 {mode}，請重試。",
     "start_error_port": "無法開啟 {mode}。連接埠 {port} 已被占用。",
     "sound": "AI 狀態提示音",

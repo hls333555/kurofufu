@@ -6,7 +6,9 @@
   },
   "companion": {
     "show_sessions": "AI セッション一覧を表示",
+    "show_compactions": "セッションの圧縮回数を表示",
     "threads_completed": "完了",
+    "threads_compactions": "圧縮 {count} 回",
     "threads_expand": "Codex の会話を展開",
     "threads_collapse": "Codex の会話を折りたたむ",
     "threads_open_error": "Codex の会話を開けませんでした",
@@ -14,6 +16,8 @@
     "enable": "AI 連携モード",
     "beta": "ベータ版",
     "support_scope": "このベータ版で動作確認済みなのは Codex のみです。他のエージェントは未検証です。",
+    "hook_pending": "Codex のフックを待っています。「AI に設定を任せる」で内容をコピーして Codex に貼り付け、フックを信頼してからメッセージを送信してください。",
+    "hook_received": "Codex のフックを受信しました。",
     "start_error": "{mode}を有効にできませんでした。もう一度お試しください。",
     "start_error_port": "{mode}を有効にできませんでした。ポート {port} は使用中です。",
     "sound": "AI 状態通知音",

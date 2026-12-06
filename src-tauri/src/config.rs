@@ -19,6 +19,10 @@ fn default_show_agent_sessions() -> bool {
     true
 }
 
+fn default_show_codex_compaction_counts() -> bool {
+    true
+}
+
 fn default_mcp_port() -> u16 {
     27420
 }
@@ -172,6 +176,8 @@ pub struct AppSettings {
     pub show_key_bubbles: bool,
     #[serde(default = "default_show_agent_sessions")]
     pub show_agent_sessions: bool,
+    #[serde(default = "default_show_codex_compaction_counts")]
+    pub show_codex_compaction_counts: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_launch_app: Option<String>,
     #[serde(default)]
@@ -243,6 +249,7 @@ impl Default for AppSettings {
             click_through_locked: false,
             show_key_bubbles: true,
             show_agent_sessions: default_show_agent_sessions(),
+            show_codex_compaction_counts: default_show_codex_compaction_counts(),
             quick_launch_app: None,
             companion_enabled: false,
             companion_sound: false,
@@ -609,6 +616,7 @@ mod tests {
         }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
         assert!(parsed.show_agent_sessions);
+        assert!(parsed.show_codex_compaction_counts);
         assert!(parsed.quick_launch_app.is_none());
         assert!(parsed.mcp_enabled);
         assert_eq!(parsed.mcp_is_enabled(), crate::mcp::is_available());
@@ -623,6 +631,18 @@ mod tests {
         assert_eq!(canonical["fufuBreed"], "ragdoll");
         assert!(canonical.get("catBreed").is_none());
         assert!(canonical.get("soundEnabled").is_none());
+    }
+
+    #[test]
+    fn disabled_codex_compaction_counts_survive_a_settings_round_trip() {
+        let mut saved = serde_json::to_value(AppSettings::default()).unwrap();
+        saved["showCodexCompactionCounts"] = serde_json::json!(false);
+        let settings: AppSettings = serde_json::from_value(saved).unwrap();
+        assert!(!settings.show_codex_compaction_counts);
+        assert_eq!(
+            serde_json::to_value(settings).unwrap()["showCodexCompactionCounts"],
+            false
+        );
     }
 
     #[test]
