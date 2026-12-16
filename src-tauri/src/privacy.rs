@@ -43,7 +43,7 @@ pub fn start_password_privacy_watcher(
             #[cfg(windows)]
             let is_pwd = win_impl::is_focused_password_field(uia.as_ref());
             #[cfg(target_os = "macos")]
-            let is_pwd = mac_impl::is_focused_password_field();
+            let is_pwd = mac_impl::is_focused_password_field(&app);
             #[cfg(all(not(windows), not(target_os = "macos")))]
             let is_pwd = false;
 
@@ -209,7 +209,10 @@ mod win_impl {
 
 #[cfg(target_os = "macos")]
 mod mac_impl {
+    use objc2::MainThreadMarker;
     use std::ffi::c_void;
+    use std::sync::mpsc;
+    use tauri::AppHandle;
 
     const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 
@@ -222,6 +225,8 @@ mod mac_impl {
     extern "C" {
         fn AXIsProcessTrusted() -> bool;
         fn AXUIElementCreateSystemWide() -> *mut c_void;
+        fn AXUIElementCreateApplication(pid: i32) -> *mut c_void;
+        fn AXUIElementGetPid(element: *const c_void, pid: *mut i32) -> i32;
         fn AXUIElementCopyAttributeValue(
             element: *mut c_void,
             attribute: *const c_void,
@@ -238,13 +243,13 @@ mod mac_impl {
             num_bytes: isize,
             encoding: u32,
             is_external_rep: u8,
-        ) -> *mut c_void;
+        ) -> *const c_void;
         fn CFGetTypeID(cf: *const c_void) -> usize;
         fn CFStringGetTypeID() -> usize;
         fn CFEqual(cf1: *const c_void, cf2: *const c_void) -> u8;
     }
 
-    unsafe fn make_cf_string(s: &str) -> *mut c_void {
+    unsafe fn make_cf_string(s: &str) -> *const c_void {
         CFStringCreateWithBytes(
             std::ptr::null(),
             s.as_ptr(),
@@ -254,57 +259,111 @@ mod mac_impl {
         )
     }
 
-    unsafe fn ax_focused_is_secure_text_field() -> bool {
-        if !AXIsProcessTrusted() {
-            return false;
+    unsafe fn copy_attribute(element: *mut c_void, name: &str) -> *mut c_void {
+        let attribute = make_cf_string(name);
+        if attribute.is_null() {
+            return std::ptr::null_mut();
         }
-        let sys_wide = AXUIElementCreateSystemWide();
-        if sys_wide.is_null() {
-            return false;
+        let mut value = std::ptr::null_mut();
+        let result = AXUIElementCopyAttributeValue(element, attribute, &mut value);
+        CFRelease(attribute);
+        if result == 0 {
+            value
+        } else {
+            std::ptr::null_mut()
         }
-        let attr_focused = make_cf_string("AXFocusedUIElement");
-        let attr_subrole = make_cf_string("AXSubrole");
-        let secure_subrole = make_cf_string("AXSecureTextField");
+    }
 
-        let mut is_secure = false;
-        if !attr_focused.is_null() && !attr_subrole.is_null() && !secure_subrole.is_null() {
-            let mut focused: *mut c_void = std::ptr::null_mut();
-            let err1 = AXUIElementCopyAttributeValue(sys_wide, attr_focused, &mut focused);
-            if err1 == 0 && !focused.is_null() {
-                let mut subrole: *mut c_void = std::ptr::null_mut();
-                let err2 = AXUIElementCopyAttributeValue(focused, attr_subrole, &mut subrole);
-                if err2 == 0 && !subrole.is_null() {
-                    if CFGetTypeID(subrole) == CFStringGetTypeID()
-                        && CFEqual(subrole, secure_subrole) != 0
-                    {
-                        is_secure = true;
-                    }
-                    CFRelease(subrole);
-                }
-                CFRelease(focused);
+    fn focused_application_pid(_main_thread: MainThreadMarker) -> Option<i32> {
+        unsafe {
+            let system = AXUIElementCreateSystemWide();
+            if system.is_null() {
+                return None;
             }
+            // Even AXFocusedApplication can resolve the local focused WebKit element.
+            let application = copy_attribute(system, "AXFocusedApplication");
+            CFRelease(system);
+            if application.is_null() {
+                return None;
+            }
+            let mut pid = 0;
+            let result = AXUIElementGetPid(application, &mut pid);
+            CFRelease(application);
+            (result == 0).then_some(pid)
         }
+    }
 
+    unsafe fn external_focused_element(pid: i32) -> *mut c_void {
+        if pid <= 0 || pid as u32 == std::process::id() {
+            return std::ptr::null_mut();
+        }
+        let application = AXUIElementCreateApplication(pid);
+        if application.is_null() {
+            return std::ptr::null_mut();
+        }
+        let focused = copy_attribute(application, "AXFocusedUIElement");
+        CFRelease(application);
+        focused
+    }
+
+    unsafe fn ax_focused_is_secure_text_field(pid: i32) -> bool {
+        let focused = external_focused_element(pid);
+        if focused.is_null() {
+            return false;
+        }
+        let subrole = copy_attribute(focused, "AXSubrole");
+        CFRelease(focused);
+        if subrole.is_null() {
+            return false;
+        }
+        let secure_subrole = make_cf_string("AXSecureTextField");
+        let is_secure = !secure_subrole.is_null()
+            && CFGetTypeID(subrole) == CFStringGetTypeID()
+            && CFEqual(subrole, secure_subrole) != 0;
         if !secure_subrole.is_null() {
             CFRelease(secure_subrole);
         }
-        if !attr_subrole.is_null() {
-            CFRelease(attr_subrole);
-        }
-        if !attr_focused.is_null() {
-            CFRelease(attr_focused);
-        }
-        CFRelease(sys_wide);
+        CFRelease(subrole);
         is_secure
     }
 
-    pub fn is_focused_password_field() -> bool {
+    pub fn is_focused_password_field(app: &AppHandle) -> bool {
         unsafe {
             if IsSecureEventInputEnabled() != 0 {
                 return true;
             }
-            ax_focused_is_secure_text_field()
+            if !AXIsProcessTrusted() {
+                return false;
+            }
         }
+        // Only system-wide discovery runs on the UI thread. External AX requests
+        // can block on another application, so the watcher performs those itself.
+        let (send, receive) = mpsc::sync_channel(1);
+        if app
+            .run_on_main_thread(move || {
+                let _ = send.send(MainThreadMarker::new().and_then(focused_application_pid));
+            })
+            .is_err()
+        {
+            return false;
+        }
+        receive
+            .recv()
+            .ok()
+            .flatten()
+            .is_some_and(|pid| unsafe { ax_focused_is_secure_text_field(pid) })
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn worker_does_not_query_its_own_app_for_the_focused_element() {
+        std::thread::spawn(|| unsafe {
+            assert!(MainThreadMarker::new().is_none());
+            assert!(external_focused_element(std::process::id() as i32).is_null());
+            assert!(external_focused_element(0).is_null());
+        })
+        .join()
+        .unwrap();
     }
 }
 
