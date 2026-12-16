@@ -42,13 +42,13 @@ v1.4.1 adds a Codex hook setup status and an optional context compaction count. 
 
 ## 📥 Downloads and Platforms
 
-Find installers and release notes in [KuroFufu v1.4.1](https://github.com/hls333555/kurofufu/releases/tag/v1.4.1). The Build from Source section also covers local builds.
+Find installers and release notes in [KuroFufu v1.4.2](https://github.com/hls333555/kurofufu/releases/tag/v1.4.2). The Build from Source section also covers local builds.
 
 | Platform | Artifacts from the current release workflow |
 | --- | --- |
-| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-1.4.1-x64-setup.exe) |
-| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-v1.4.1-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-v1.4.1-macos-arm64.app.tar.gz) |
-| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-v1.4.1-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.1/KuroFufu-v1.4.1-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
+| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-1.4.2-x64-setup.exe) |
+| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-macos-arm64.app.tar.gz) |
+| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
 
 On macOS, grant Accessibility and Input Monitoring in System Settings → Privacy & Security for global keyboard and mouse reactions. macOS may ask for those permissions again after replacing an ad hoc signed build. [Desktop release workflow](.github/workflows/release.yml)
 
@@ -127,7 +127,7 @@ GitHub builds all three platforms and adds the Windows and Linux packages to a r
 
 ## 📈 Releases and Project Progress
 
-The current source version is **1.4.1**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
+The current source version is **1.4.2**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
 
 ## ☕ Feedback and Support
 
