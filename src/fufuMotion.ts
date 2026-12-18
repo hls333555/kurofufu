@@ -1,3 +1,4 @@
+import type { QuotaContext, QuotaPose } from './quotaMotion';
 import {
   AVATAR_BLINK_MS, AVATAR_EDGE_PROTECTED_KEYS, AVATAR_GAZE_HOLD_MS, AVATAR_MOUSE_HOLD_MS, AVATAR_TAIL_HOLD_MS,
   AVATAR_TAIL_RETURN_MS, AVATAR_TAIL_TRAVEL_MS, AVATAR_TYPING_HOLD_MS, avatarGazeBlend,
@@ -46,6 +47,7 @@ export interface FufuTapPose {
 }
 
 export interface FufuPose {
+  quota?: QuotaPose;
   now: number;
   left: FufuTapPose | null;
   right: FufuTapPose | null;
@@ -335,7 +337,7 @@ export class FufuMotion {
 
   public update(
     dt: number, now: number, petEnergy: number, heldMouse: ReadonlySet<FufuButton>, is108 = false, cursor?: CursorTarget,
-    sleep = 0, starEyes = 0, tailWagRateScale = 1,
+    sleep = 0, starEyes = 0, tailWagRateScale = 1, quota?: QuotaContext,
   ): FufuPose {
     const blend = (from: number, to: number, speed: number) => to + (from - to) * Math.exp(-speed * dt);
     const pet = !this.privacy && petEnergy > 0.25;
@@ -433,16 +435,23 @@ export class FufuMotion {
     // TODO: Adapt the legacy random idle gestures to Fufu's face and twin tails.
     const blink = mood === 0 && now < this.expression.blinkUntil
       ? Math.sin(Math.PI * (this.expression.blinkUntil - now) / AVATAR_BLINK_MS) : 0;
-    this.happyWag = blend(this.happyWag, Number(pet), 7);
+    const q = this.privacy ? undefined : quota?.motion.frame(now, quota, sleep,
+      pet || !!grumpy || mood > 0 || this.eyeSmile > .03 || starEyes > 0, mouse || this.hasHeldInput);
+    // A refill borrows the happy wag without changing mood, petting, or key contact.
+    const rebound = q?.rebound ?? 0;
+    const lowHair = (q?.hair ?? 0) * (1 - rebound);
+    this.happyWag = blend(this.happyWag, Math.max(Number(pet), rebound), 7);
     const awake = 1 - sleep;
     const regularMouthOpen = this.mouthOpen * awake * (fromWake ? 1 - grumpyFade : 1);
-    const wagRate = avatarWagRate(pet, this.expression.heat, typing) * (pet ? 0.78 : 1);
-    this.wagSpeed = blend(this.wagSpeed, wagRate * awake * tailWagRateScale + 0.0017 * sleep, 5);
+    const regularRate = avatarWagRate(false, this.expression.heat, typing);
+    const happyRate = avatarWagRate(true, this.expression.heat, typing) * 0.78;
+    const wagRate = pet ? happyRate : regularRate + (happyRate - regularRate) * rebound;
+    this.wagSpeed = blend(this.wagSpeed, wagRate * (1 - .55 * lowHair) * awake * tailWagRateScale + 0.0017 * sleep, 5);
     this.wagPhase = (this.wagPhase + this.wagSpeed * dt * 1000) % (Math.PI * 2);
     const leftWagAmplitude = 0.075 - this.happyWag * 0.009;
     const rightWagAmplitude = (0.095 + this.expression.heat * 0.048) * (1 - this.happyWag) + 0.075 * this.happyWag;
     const breathing = this.body.breath(now) * awake + Math.sin(now * 0.0017) * 1.8 * sleep;
-    const wagAmount = 1 - 0.79 * sleep;
+    const wagAmount = (1 - 0.79 * sleep) * (1 - .60 * lowHair);
     const wag = (amplitude: number, phase: number, tap: FufuTapPose | null) => {
       const resting = Math.sin(this.wagPhase + phase) * amplitude * wagAmount;
       if (annoyed === 0) return resting;
@@ -450,7 +459,7 @@ export class FufuMotion {
       const strength = annoyed * (1 - ease(tap?.reach ?? 0));
       return resting + (shake - resting) * strength;
     };
-    return {
+    const pose: FufuPose = {
       now, left, right, leftPonytail, rightPonytail,
       lookKey: canLook && !lookPointer ? key : null, lookPointer, mouseHeld, mouseReach,
       mouseClickWeights: this.mouseClickWeights.slice(),
@@ -466,6 +475,17 @@ export class FufuMotion {
       mouthOpen: this.privacy ? 0 : regularMouthOpen + (FUFU_STAR_MOUTH_OPEN - regularMouthOpen) * starEyes,
       blush: this.expression.blush, happy: pet, celebrating: delight && !grumpy && !this.privacy && sleep < 0.1,
     };
+    if (q) {
+      pose.quota = q;
+      pose.eyeClose = Math.max(pose.eyeClose, q.eyes);
+      pose.eyeSmile = Math.max(pose.eyeSmile, q.cheer);
+      pose.smile = Math.max(pose.smile, q.cheer);
+      pose.mouthOpen = Math.max(pose.mouthOpen, q.cheer * .95);
+      pose.tilt += q.droop * (.015 + .008 * Math.sin(now * .0022)) + .032 * q.rise;
+      pose.bob = pose.bob * (1 - .35 * q.droop) + q.droop * .027 + q.drop * .022
+        - q.surprise * .009 - q.rise * .052 + q.brace * .022 + q.sigh * .024;
+    }
+    return pose;
   }
 }
 

@@ -129,7 +129,7 @@ fn placement(
     let (width, height) = window_dimensions(
         &settings.keyboard_layout,
         settings.scale,
-        settings.agent_session_list_enabled(),
+        settings.session_card_height(),
     );
     Some(bottom_right(
         target_display(displays, preferred)?,

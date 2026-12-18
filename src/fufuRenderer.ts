@@ -1,3 +1,4 @@
+import { drawBattery, drawSigh, drawTiredBrows, drawWarningClips } from './quotaArt';
 import {
   COMPANION_WRITING, TERMINAL_OUTPUT_DELAY, TERMINAL_OUTPUT_RATE, terminalOutputLength, type WritingVariant,
 } from './companionWriting';
@@ -13,7 +14,7 @@ import {
   AVATAR_PALM_X, AVATAR_PALM_Y, AVATAR_SLEEVE_BEND, avatarCoverOffset, avatarRestHand,
   avatarSleevePaths, keyboardDepthScale,
 } from './desktopAvatar';
-import { drawFufuEye, drawFufuMouth, getFufuAtlas } from './fufuFace';
+import { drawFufuEye, drawFufuMouth, drawTiredMouth, getFufuAtlas } from './fufuFace';
 import facingUrl from './assets/fufu/facing.webp';
 import torsoUrl from './assets/fufu/torso.webp';
 import {
@@ -40,7 +41,7 @@ type FufuDesk2D = {
   height: number;
   mouseCenter: Point;
   mouse: (button: FufuButton | null) => Point;
-  sweatClearanceY?: number;
+  cardClearanceY?: number;
 };
 
 const BODY = { x: 105, y: 16, w: 622, h: 847 };
@@ -1028,10 +1029,14 @@ export class FufuRenderer2D {
     const brace = pose.dizzy?.brace ?? 0;
     const errorLean = pose.errorLean ?? 0;
     const rush = (pose.sweat?.strength ?? 0) * (1 - (pose.dizzy?.expression ?? 0));
-    const headDrop = pose.sleep * 0.044 + annoyed * 0.023 - startled * 0.016 - light * 0.035
+    const q = pose.quota;
+    const quotaDrop = q ? .076 * q.droop + .016 * q.drop + .065 * q.nod - .029 * q.rally - .018 * q.rise - .016 * q.look : 0;
+    const quotaRoll = q ? (.093 - (q.task ? .050 : 0) + .024 * q.nod) * q.droop
+      + .034 * q.rise - .03 * q.look - .035 * q.worry : 0;
+    const headDrop = quotaDrop + pose.sleep * 0.044 + annoyed * 0.023 - startled * 0.016 - light * 0.035
       + rush * 0.018 + brace * 0.055 + errorLean * 0.027;
     const neckY = headPivotY + headDrop;
-    const headRoll = pose.sleep * -0.065 - annoyed * 0.012 + startled * 0.017 - light * 0.032
+    const headRoll = quotaRoll + pose.sleep * -0.065 - annoyed * 0.012 + startled * 0.017 - light * 0.032
       + rush * (pose.sweat?.focus ?? 0) * 0.024 - errorLean * 0.052;
     const headCos = Math.cos(headRoll);
     const headSin = Math.sin(headRoll);
@@ -1211,6 +1216,10 @@ export class FufuRenderer2D {
       const shoulder = attached((shoulderPoint.x - 418) * ART_SCALE, (shoulderPoint.y - 742) * ART_SCALE);
       const rest = avatarRestHand(shoulder, side, pose.happy, pose.now, scale);
       rest.x -= side * (pose.sleep * 11 + annoyed * 4) / scale;
+      if (q && !q.task) {
+        rest.y += .048 * q.droop - q.rise * .125 - q.surprise * .007;
+        rest.x += side * (q.rise * .066 - q.droop * .045);
+      }
       rest.y += (pose.sleep * 5 - annoyed * 3 - startled * 6) / scale;
       rest.x += pose.handSway * (side < 0 ? 0.13 : 0.19);
       rest.y -= pose.handSway * 0.043;
@@ -1380,6 +1389,13 @@ export class FufuRenderer2D {
       this.prepareFace(pose, authoredArt, eyes, mouth);
       inHeadSpace(() => {
         ctx.drawImage(this.headLayer, HEAD.x, HEAD.y);
+        if (authoredArt && q?.alarm) {
+          ctx.save();
+          ctx.translate(HEAD.x, HEAD.y + HEAD.h - facingLayerHeight);
+          ctx.scale(HEAD.w / facing.head.w, HEAD.w / facing.head.w);
+          drawWarningClips(ctx, q);
+          ctx.restore();
+        }
         if (trackHead && authoredArt) {
           trackDrawnHead(this.headAlpha ??= readHeadAlpha(this.facingArt, facing.head), {
             ...HEAD, y: HEAD.y + HEAD.h - facingLayerHeight, h: facingLayerHeight,
@@ -1405,28 +1421,29 @@ export class FufuRenderer2D {
       ctx.restore();
     }
     const coverFace = pose.cover >= 0.35;
-    const raiseRightArm = !coverFace && (Boolean(readingLayout) || (starReach > 0.55 && !pose.right));
+    const raiseRightArm = !coverFace && !readingLayout && starReach > 0.55 && !pose.right;
     const drawArm = ({ shoulder, sleeveTop, hand, side, impact }: typeof arms[number], drawHeldProp?: () => void) =>
       arm(ctx, shoulder, sleeveTop, hand, side, scale, impact, drawHeldProp);
     if (coverFace) {
       drawStrands(true);
       drawHead();
     }
+    // The reading pose keeps both shoulders behind the chin. Draw the
+    // lens between the sleeve and the gripping mitten.
     for (const part of arms) {
-      if (!raiseRightArm || part.side < 0) drawArm(part);
+      if (raiseRightArm && part.side > 0) continue;
+      drawArm(part, readingLayout && part.side > 0 ? () => {
+        ctx.save();
+        ctx.setTransform(viewport);
+        drawReadingDesk(ctx, keyboard, readingLayout, world(part.hand));
+        ctx.restore();
+      } : undefined);
     }
     if (!coverFace) {
       drawStrands(true);
       drawHead();
     }
-    if (raiseRightArm) {
-      drawArm(arms[1], readingLayout ? () => {
-        ctx.save();
-        ctx.setTransform(viewport);
-        drawReadingDesk(ctx, keyboard, readingLayout, world(arms[1].hand));
-        ctx.restore();
-      } : undefined);
-    }
+    if (raiseRightArm) drawArm(arms[1]);
     ctx.restore();
     const writingLeft = drawWritingPanel(ctx, desk, pose, this.editorAgentIcons, this.editorBase, this.editorPanel, this.terminalPanel);
     const written = pose.writing;
@@ -1448,6 +1465,11 @@ export class FufuRenderer2D {
       world(headAnchor({ x: HEAD.x, y: HEAD.y + HEAD.h })).y,
       world(headAnchor({ x: HEAD.x + HEAD.w, y: HEAD.y + HEAD.h })).y,
     );
+    if (q?.sigh) drawSigh(ctx, world(headAnchor(mouth)), q.elapsed);
+    if (q?.battery) {
+      const anchor = world(headAnchor({ x: HEAD.x - 90, y: HEAD.y + 96 }));
+      drawBattery(ctx, q, Math.max(49, anchor.x), Math.max(anchor.y, (desk.cardClearanceY ?? 0) + 34));
+    }
     if (light > 0) {
       const anchor = world(headAnchor({ x: HEAD.x + 40, y: HEAD.y + 46 }));
       this.drawCompletionLight(ctx, anchor, light);
@@ -1459,7 +1481,7 @@ export class FufuRenderer2D {
     if (pose.sweat?.dropOpacity) {
       const anchor = world(headAnchor({ x: HEAD.x + HEAD.w, y: HEAD.y + 83 }));
       anchor.x = Math.min(anchor.x, desk.width - 19 - SWEAT_FLIGHT_RIGHT);
-      if (desk.sweatClearanceY !== undefined) anchor.y = Math.max(anchor.y, desk.sweatClearanceY - SWEAT_FLIGHT_TOP);
+      if (desk.cardClearanceY !== undefined) anchor.y = Math.max(anchor.y, desk.cardClearanceY - SWEAT_FLIGHT_TOP);
       this.drawSweatDrops(ctx, pose.sweat, anchor);
     }
     this.drawSleepMarks(ctx, pose, world(headAnchor({ x: HEAD.x + HEAD.w * 0.89, y: HEAD.y + 130 })));
@@ -1633,12 +1655,17 @@ export class FufuRenderer2D {
 
   private prepareFace(pose: FufuPose, authored: boolean, eyes: EyeAnchor[], mouth: Point): void {
     const gaze = this.eyeTracking.offset;
+    const q = pose.quota;
     const expression = [
       pose.eyeClose, pose.eyeSmile, pose.blush, pose.smile, pose.mouthOpen, pose.annoyed, pose.starEyes,
       pose.dizzy?.expression ?? 0, pose.dizzy?.eyeRotation ?? 0, pose.sweat?.strength ?? 0, pose.sweat?.dropOpacity ?? 0,
       pose.sweat?.focus ?? 0,
       pose.completionLight ?? 0, pose.errorFace ?? 0,
     ];
+    if (q?.loss || q?.worry || q?.look) {
+      expression.push(q.fatigue, q.loss, q.look, q.worry, q.surprise, q.sigh, q.nod, q.rally, q.breath, q.droop, Number(q.task),
+        Number(q.transition === 'low' && q.elapsed < 1.72));
+    }
     const key = [authored, Math.round(gaze.x * 512), Math.round(gaze.y * 512),
       ...expression.map((v) => Math.round(v * 120))].join('|');
     if (key === this.lastFace) return;
@@ -1652,6 +1679,13 @@ export class FufuRenderer2D {
       ctx.save();
       ctx.translate(-HEAD.x, -HEAD.y);
       drawSource(ctx, this.art, HEAD);
+      ctx.restore();
+    }
+    if (authored && q && (q.fatigue || q.worry)) {
+      ctx.save();
+      ctx.translate(0, HEAD.h - facingLayerHeight);
+      ctx.scale(HEAD.w / facing.head.w, HEAD.w / facing.head.w);
+      drawTiredBrows(ctx, q);
       ctx.restore();
     }
     this.coverBakedMouth(ctx, mouth, authored);
@@ -1691,17 +1725,23 @@ export class FufuRenderer2D {
     const tension = sweat * (1 - dizzy) * (0.72 + (pose.sweat?.dropOpacity ?? 0) * 0.28);
     const light = pose.completionLight ?? 0;
     const trouble = pose.errorFace ?? 0;
-    const gaze = mix(this.eyeTracking.offset, { x: -0.24, y: -0.11 }, light);
+    const q = pose.quota;
+    const gaze = q?.look ? mix(this.eyeTracking.offset, { x: -.20, y: -.115 }, q.look)
+      : mix(this.eyeTracking.offset, { x: -0.24, y: -0.11 }, light);
+    if (q) {
+      gaze.x += .018 * q.worry;
+      gaze.y += (q.task || pose.lookPointer || pose.lookKey ? 0 : .10 * q.droop) - .017 * q.worry;
+    }
     const starEyes = Math.max(pose.starEyes, light);
     for (const [index, eye] of eyes.entries()) {
       ctx.save();
       ctx.translate(eye.x, eye.y);
       const side = index === 0 ? -1 : 1;
-      ctx.scale(86 * eye.width, 94);
+      ctx.scale(86 * eye.width, 94 * (1 + .028 * (q?.surprise ?? 0)));
       if (squeeze < 1 && dizzy < 1 && sweat < 1 && trouble < 1) {
         ctx.save();
         ctx.globalAlpha *= (1 - squeeze) * (1 - dizzy) * (1 - sweat) * (1 - trouble);
-        drawFufuEye(ctx, this.art, side, gaze, Math.max(pose.eyeClose, squeeze * 0.72), pose.eyeSmile, starEyes);
+        drawFufuEye(ctx, this.art, side, gaze, Math.max(pose.eyeClose, squeeze * 0.72), pose.eyeSmile, starEyes, q);
         ctx.restore();
       }
       if (trouble > 0) {
@@ -1805,7 +1845,8 @@ export class FufuRenderer2D {
     if (squeeze < 1 && dizzy < 1) {
       ctx.save();
       ctx.globalAlpha *= (1 - squeeze) * (1 - dizzy) * (1 - sweat) * (1 - trouble);
-      drawFufuMouth(ctx, pose.smile, pose.mouthOpen);
+      if (q?.loss) drawTiredMouth(ctx, q, pose.smile, pose.mouthOpen);
+      else drawFufuMouth(ctx, pose.smile, pose.mouthOpen);
       ctx.restore();
     }
     if (trouble > 0) {

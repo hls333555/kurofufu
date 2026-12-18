@@ -229,3 +229,25 @@ test('an idle desktop pet falls asleep and wakes on input', async ({ desktop }) 
   await desktop.clock.runFor(600);
   expect((await pose(desktop)).sleep, 'a key press wakes the sleeping pet').toBeLessThan(0.1);
 });
+
+test('low quota yields the face and tail motion to pointer dizziness and petting', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { epoch: 1, provider: 'codex', windows: [
+      { minutes: 300, remaining: 20, resetsAt: Math.floor(Date.now() / 1000) + 3600 },
+    ] };
+    window.desktopTest.patchSettings({ companionEnabled: true });
+  });
+  await desktop.clock.runFor(200);
+  expect((await pose(desktop)).quota?.fatigue).toBe(1);
+  await sweepGaze(desktop, 6);
+  await desktop.clock.runFor(195);
+  const dizzy = await pose(desktop);
+  expect(dizzy.dizzy).toMatchObject({ expression: 1, strength: 0 });
+  expect(dizzy.quota).toMatchObject({ alarm: 1, fatigue: 0, hair: 0, droop: 0 });
+  await desktop.clock.runFor(3300);
+  for (const relX of [.4, .52, .4, .52, .4, .52]) {
+    await emit(desktop, 'kuro-cursor', { relX, relY: .37, overFufu: true });
+    await desktop.clock.runFor(45);
+  }
+  expect(await pose(desktop)).toMatchObject({ happy: true, quota: { alarm: 1, fatigue: 0, hair: 0 } });
+});

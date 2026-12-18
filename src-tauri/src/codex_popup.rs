@@ -73,7 +73,14 @@ fn upward_geometry(
     ))
 }
 
-fn geometry(app: &AppHandle, rows: usize) -> Option<(i32, i32, LogicalSize<f64>)> {
+struct Layout {
+    pet: (i32, i32, i32, i32),
+    area: (i32, i32, i32, i32),
+    bounds: [f64; 4],
+    scale: f64,
+}
+
+fn layout(app: &AppHandle) -> Option<Layout> {
     let state = app.state::<AppState>();
     let bounds = (*state.codex_stack_bounds.lock().unwrap())?;
     let (pet, fallback, scale) = crate::current_pet_rect_and_monitor(app)?;
@@ -92,10 +99,150 @@ fn geometry(app: &AppHandle, rows: usize) -> Option<(i32, i32, LogicalSize<f64>)
             )
         })
         .unwrap_or(fallback);
-    upward_geometry(pet, area, bounds, scale, rows)
+    Some(Layout {
+        pet,
+        area,
+        bounds,
+        scale,
+    })
+}
+
+impl Layout {
+    fn list(&self, rows: usize) -> Option<(i32, i32, LogicalSize<f64>)> {
+        upward_geometry(self.pet, self.area, self.bounds, self.scale, rows)
+    }
+
+    fn tip(&self, rows: usize, periods: usize) -> (i32, i32, LogicalSize<f64>) {
+        let (px, py, pw, ph) = self.pet;
+        let (ax, ay, aw, ah) = self.area;
+        let [left, top, right, bottom] = self.bounds;
+        let gap = (6.0 * self.scale).ceil() as i32;
+        let header_top = py + (top * ph as f64).round() as i32;
+        let header_bottom = py + (bottom * ph as f64).round() as i32;
+        let header_left = px + (left * pw as f64).round() as i32;
+        let header_width = ((right - left) * pw as f64).round() as i32;
+        let width = header_width
+            .max((264.0 * self.scale).round() as i32)
+            .min(aw);
+        let height = ((43.0 + 27.0 * periods as f64) * self.scale).round() as i32;
+        let x = (header_left + (header_width - width) / 2).clamp(ax, ax + aw - width);
+        let anchor = if rows > 0 {
+            self.list(rows)
+                .map_or(header_top, |(_, y, _)| y.min(header_top))
+        } else {
+            header_top
+        };
+        let above = anchor - gap - height;
+        let y = if above >= ay {
+            above
+        } else {
+            header_bottom + gap
+        };
+        (
+            x,
+            y.clamp(ay, (ay + ah - height).max(ay)),
+            LogicalSize::new(width as f64 / self.scale, height as f64 / self.scale),
+        )
+    }
+}
+
+const TIP_LABEL: &str = "agent-quota";
+static TIP: Mutex<Option<QuotaTip>> = Mutex::new(None);
+static CREATING_TIP: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct QuotaTip {
+    quota: crate::companion::agent_quota::Quota,
+    language: String,
+}
+
+#[tauri::command]
+pub(crate) fn get_agent_quota_tip() -> Option<QuotaTip> {
+    TIP.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub(crate) async fn set_agent_quota_tip(
+    app: AppHandle,
+    window: WebviewWindow,
+    content: Option<QuotaTip>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the desktop pet controls the quota tooltip".into());
+    }
+    let show = content.is_some();
+    *TIP.lock().unwrap() = content;
+    if show
+        && app.get_webview_window(TIP_LABEL).is_none()
+        && !CREATING_TIP.swap(true, Ordering::AcqRel)
+    {
+        let result =
+            WebviewWindowBuilder::new(&app, TIP_LABEL, WebviewUrl::App("agent-quota.html".into()))
+                .title("KuroFufu · AI")
+                .decorations(false)
+                .resizable(false)
+                .skip_taskbar(true)
+                .transparent(true)
+                .shadow(false)
+                .focused(false)
+                .focusable(false)
+                .visible(false)
+                .additional_browser_args(WEBVIEW_BROWSER_ARGS)
+                .build();
+        CREATING_TIP.store(false, Ordering::Release);
+        let tip = result.map_err(|err| err.to_string())?;
+        tip.set_ignore_cursor_events(true)
+            .map_err(|err| err.to_string())?;
+    }
+    let _ = app.emit_to(TIP_LABEL, "kuro-agent-quota-tip", get_agent_quota_tip());
+    position_tip(&app);
+    Ok(())
+}
+
+fn position_tip(app: &AppHandle) {
+    let Some(tip) = app.get_webview_window(TIP_LABEL) else {
+        return;
+    };
+    let content = get_agent_quota_tip();
+    let placement = content.and_then(|content| {
+        let always_on_top = {
+            let state = app.state::<AppState>();
+            let settings = state.settings.lock().unwrap();
+            if !settings.agent_session_list_enabled()
+                || !settings.show_agent_quota
+                || settings.companion_provider != content.quota.provider
+            {
+                return None;
+            }
+            settings.always_on_top
+        };
+        if crate::input_hook::password_privacy_active() || !crate::is_pet_visible(app) {
+            return None;
+        }
+        let rows = POPUP
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map_or(0, |p| p.threads.len());
+        Some((
+            layout(app)?.tip(rows, content.quota.windows.len()),
+            always_on_top,
+        ))
+    });
+    if let Some(((x, y, size), top)) = placement {
+        let _ = tip.set_size(size);
+        let _ = tip.set_position(PhysicalPosition::new(x, y));
+        let _ = tip.set_always_on_top(top);
+        if !tip.is_visible().unwrap_or(false) {
+            let _ = tip.show();
+        }
+    } else {
+        let _ = tip.hide();
+    }
 }
 
 pub(crate) fn reposition(app: &AppHandle) {
+    position_tip(app);
     let Some(popup) = app.get_webview_window(LABEL) else {
         return;
     };
@@ -115,7 +262,7 @@ pub(crate) fn reposition(app: &AppHandle) {
                 && crate::is_pet_visible(app)
                 && !crate::input_hook::password_privacy_active()
         })
-        .and_then(|rows| geometry(app, rows));
+        .and_then(|rows| layout(app)?.list(rows));
     if let Some((x, y, size)) = placement {
         let _ = popup.set_size(size);
         let _ = popup.set_position(PhysicalPosition::new(x, y));
@@ -197,6 +344,27 @@ pub(crate) fn close_codex_popup(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quota_tip_tracks_the_list_and_falls_below_the_header_near_the_edge() {
+        let mut layout = Layout {
+            pet: (200, 300, 420, 440),
+            area: (0, 24, 1200, 800),
+            bounds: [0.15, 0.0, 0.85, 57.0 / 440.0],
+            scale: 1.0,
+        };
+        let (x, y, size) = layout.tip(0, 1);
+        assert_eq!((x, y, size.height), (263, 224, 70.0));
+        let (_, y, size) = layout.tip(8, 2);
+        assert_eq!(
+            y as f64 + size.height + 6.0,
+            layout.list(8).unwrap().1 as f64
+        );
+        layout.pet.1 = 150;
+        assert_eq!(layout.tip(8, 2).1, 213);
+        layout.pet.1 = 30;
+        assert_eq!(layout.tip(0, 1).1, 93);
+    }
 
     #[test]
     fn popover_fits_above_the_pinned_header() {

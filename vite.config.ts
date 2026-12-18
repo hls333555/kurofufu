@@ -10,6 +10,7 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, 'index.html'),
         menu: path.resolve(__dirname, 'menu.html'),
+        agentQuota: path.resolve(__dirname, 'agent-quota.html'),
         codexThreads: path.resolve(__dirname, 'codex-threads.html'),
         obs: path.resolve(__dirname, 'obs.html'),
       },

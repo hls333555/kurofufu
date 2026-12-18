@@ -12,6 +12,7 @@ declare global {
     desktopTest: {
       calls: Invocation[];
       clipboardText: string;
+      quota: Payload;
       mask: FufuHeadHitRegion['mask'] | null;
       transform: FufuHeadHitRegion['transform'] | null;
       emit(event: string, payload: Payload): void;
@@ -60,7 +61,7 @@ export const test = base.extend<{
       let finishIcon!: (png: string) => void;
       const icon = new Promise<string>((resolve) => { finishIcon = resolve; });
       window.desktopTest = {
-        calls: [], clipboardText: '', mask: null, transform: null,
+        calls: [], quota: null, clipboardText: '', mask: null, transform: null,
         emit(event, payload) {
           for (const id of listeners.get(event) ?? []) callbacks[id]({ id, event, payload });
         },
@@ -98,6 +99,9 @@ export const test = base.extend<{
             case 'get_system_locale': return 'zh-CN';
             case 'get_app_version': return '1.1.0';
             case 'get_companion_state': return { privacy: false, statuses: [] };
+            case 'get_agent_quota':
+              window.desktopTest.calls.push({ command, args });
+              return window.desktopTest.quota;
             case 'get_codex_hook_verified': return false;
             case 'get_companion_start_error': return companionStartError;
             case 'get_companion_setup': {
@@ -137,6 +141,7 @@ export const test = base.extend<{
             case 'launch_app':
             case 'open_codex_thread':
             case 'set_codex_stack_bounds':
+            case 'set_agent_quota_tip':
             case 'set_codex_popup':
             case 'close_codex_popup':
             case 'plugin:event|emit_to':

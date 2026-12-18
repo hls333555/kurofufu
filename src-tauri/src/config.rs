@@ -15,8 +15,12 @@ fn default_privacy_password_guard() -> bool {
     true
 }
 
-fn default_show_agent_sessions() -> bool {
+fn default_show_agent_info() -> bool {
     true
+}
+
+fn default_companion_provider() -> String {
+    "codex".into()
 }
 
 fn default_show_codex_compaction_counts() -> bool {
@@ -174,10 +178,14 @@ pub struct AppSettings {
     pub always_on_top: bool,
     pub click_through_locked: bool,
     pub show_key_bubbles: bool,
-    #[serde(default = "default_show_agent_sessions")]
+    #[serde(default = "default_show_agent_info")]
     pub show_agent_sessions: bool,
     #[serde(default = "default_show_codex_compaction_counts")]
     pub show_codex_compaction_counts: bool,
+    #[serde(default = "default_companion_provider")]
+    pub companion_provider: String,
+    #[serde(default = "default_show_agent_info")]
+    pub show_agent_quota: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_launch_app: Option<String>,
     #[serde(default)]
@@ -224,6 +232,17 @@ impl AppSettings {
         self.companion_enabled && self.show_agent_sessions
     }
 
+    // Match the CSS panel heights. Keep the bottom of the pet anchored when toggling quota.
+    pub(crate) fn session_card_height(&self) -> u8 {
+        if !self.agent_session_list_enabled() {
+            0
+        } else if self.show_agent_quota && self.companion_provider == "codex" {
+            57
+        } else {
+            44
+        }
+    }
+
     pub(crate) fn mcp_is_enabled(&self) -> bool {
         self.mcp_enabled && crate::mcp::is_available()
     }
@@ -248,8 +267,10 @@ impl Default for AppSettings {
             always_on_top: true,
             click_through_locked: false,
             show_key_bubbles: true,
-            show_agent_sessions: default_show_agent_sessions(),
+            show_agent_sessions: default_show_agent_info(),
             show_codex_compaction_counts: default_show_codex_compaction_counts(),
+            companion_provider: default_companion_provider(),
+            show_agent_quota: true,
             quick_launch_app: None,
             companion_enabled: false,
             companion_sound: false,
@@ -617,6 +638,8 @@ mod tests {
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
         assert!(parsed.show_agent_sessions);
         assert!(parsed.show_codex_compaction_counts);
+        assert_eq!(parsed.companion_provider, "codex");
+        assert!(parsed.show_agent_quota);
         assert!(parsed.quick_launch_app.is_none());
         assert!(parsed.mcp_enabled);
         assert_eq!(parsed.mcp_is_enabled(), crate::mcp::is_available());
@@ -634,11 +657,15 @@ mod tests {
     }
 
     #[test]
-    fn disabled_codex_compaction_counts_survive_a_settings_round_trip() {
+    fn agent_display_preferences_survive_a_settings_round_trip() {
         let mut saved = serde_json::to_value(AppSettings::default()).unwrap();
         saved["showCodexCompactionCounts"] = serde_json::json!(false);
+        saved["showAgentQuota"] = serde_json::json!(false);
+        saved["companionProvider"] = serde_json::json!("claude");
         let settings: AppSettings = serde_json::from_value(saved).unwrap();
         assert!(!settings.show_codex_compaction_counts);
+        assert!(!settings.show_agent_quota);
+        assert_eq!(settings.companion_provider, "claude");
         assert_eq!(
             serde_json::to_value(settings).unwrap()["showCodexCompactionCounts"],
             false

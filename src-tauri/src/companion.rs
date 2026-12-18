@@ -11,6 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
+pub(crate) mod agent_quota;
+mod codex_quota;
 mod codex_rollouts;
 mod codex_unread;
 

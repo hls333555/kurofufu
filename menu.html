@@ -17,7 +17,7 @@
           🐱 外观与互动
         </button>
         <button class="menu-tab-btn" data-tab="system" data-i18n="menu.tab_system" type="button" role="tab" aria-selected="false">
-          ⚙️ 键盘·OBS·系统
+          ⚙️ 系统设置
         </button>
       </div>
 
@@ -75,7 +75,7 @@
           </div>
         </div>
 
-        <!-- Tab 2: Keyboard, OBS & System -->
+        <!-- Tab 2: System Settings -->
         <div class="tab-panel hidden" data-tab-panel="system">
           <div class="menu-scale-row">
             <span class="menu-scale-label" data-i18n="menu.kb_label">键盘配列与方向</span>
@@ -164,6 +164,10 @@
             <button class="menu-item hidden" id="toggle-codex-compactions" data-action="toggle-codex-compactions" type="button" aria-pressed="true">
               <span data-i18n="companion.show_compactions">显示会话压缩次数</span>
               <span class="menu-check" id="chk-codex-compactions" aria-hidden="true">✓</span>
+            </button>
+            <button class="menu-item hidden" id="toggle-agent-quota" data-action="toggle-agent-quota" type="button" aria-pressed="true">
+              <span data-i18n="companion.show_quota">显示剩余额度</span>
+              <span class="menu-check" id="chk-agent-quota" aria-hidden="true">✓</span>
             </button>
             <div class="companion-config">
               <select id="companion-provider" aria-label="AI Agent" aria-describedby="companion-support-scope">

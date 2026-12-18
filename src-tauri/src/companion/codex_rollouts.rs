@@ -130,7 +130,7 @@ fn recover_entry(entry: DirEntry, now: SystemTime) -> Option<RunningTurn> {
     })
 }
 
-fn read_session_id(file: &mut File) -> Option<String> {
+pub(super) fn read_session_id(file: &mut File) -> Option<String> {
     let mut header = Vec::new();
     BufReader::new(file.take(HEADER_BYTES))
         .read_until(b'\n', &mut header)
@@ -266,7 +266,7 @@ fn read_tail(
     })
 }
 
-fn scan_reverse_lines(
+pub(super) fn scan_reverse_lines(
     file: &mut File,
     from: u64,
     len: u64,

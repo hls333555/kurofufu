@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "codex-threads",
   "description": "Event access for the Codex conversation list",
-  "windows": ["codex-threads"],
+  "windows": ["codex-threads", "agent-quota"],
   "permissions": ["core:event:default"]
 }

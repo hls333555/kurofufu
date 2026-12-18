@@ -1,8 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
+import { AgentQuotaBar, type AgentQuota } from './agentQuota';
+import type { CompanionSettings } from './companionMenu';
 import { CODEX_TITLE_HOVER_MS, createCodexThreadRow, truncatedCodexTitle, updateCodexThreadRow, type CodexThread } from './codexThreadRow';
 import { getActiveLocale, t } from './i18n';
 
 export class CodexThreadStack {
+  private readonly quota: AgentQuotaBar;
+  private quotaProvider?: string;
   private readonly panel: HTMLElement;
   private readonly row: HTMLButtonElement;
   private readonly toggle: HTMLButtonElement;
@@ -26,8 +30,10 @@ export class CodexThreadStack {
     private readonly root: HTMLElement,
     private readonly onBoundsChanged: () => void,
     onLaunchError: () => void,
+    onQuota: (quota: AgentQuota | null) => void,
   ) {
     this.panel = root.querySelector('.codex-stack-panel')!;
+    this.quota = new AgentQuotaBar(root, () => this.syncBounds(), onQuota);
     this.row = createCodexThreadRow(onLaunchError);
     root.querySelector('.codex-stack-latest')!.append(this.row);
     this.toggle = root.querySelector('.codex-stack-toggle')!;
@@ -57,10 +63,12 @@ export class CodexThreadStack {
     window.addEventListener('resize', () => this.syncBounds());
   }
 
-  public configure(enabled: boolean, privacy: boolean, showCompactionCounts: boolean): void {
-    this.enabled = enabled;
+  public configure(settings: CompanionSettings, privacy: boolean): void {
+    this.quotaProvider = settings.companionEnabled && settings.showAgentQuota !== false && !privacy
+      ? settings.companionProvider ?? 'codex' : undefined;
+    this.enabled = Boolean(settings.companionEnabled) && settings.showAgentSessions !== false;
     this.privacy = privacy;
-    this.showCompactionCounts = showCompactionCounts;
+    this.showCompactionCounts = settings.showCodexCompactionCounts !== false;
     this.render();
   }
 
@@ -85,7 +93,10 @@ export class CodexThreadStack {
     const target = point && !this.root.hidden ? document.elementFromPoint(
       point[0] * window.innerWidth, point[1] * window.innerHeight,
     ) : null;
-    const button = this.row.contains(target) ? this.row : this.toggle.contains(target) ? this.toggle : null;
+    const overQuota = this.quota.button.contains(target);
+    this.quota.hover(overQuota);
+    const button = overQuota ? this.quota.button
+      : this.row.contains(target) ? this.row : this.toggle.contains(target) ? this.toggle : null;
     if (button === this.hoveredButton) return;
     this.panel.dataset.nativeHover = '';
     if (this.hoveredButton) {
@@ -156,6 +167,7 @@ export class CodexThreadStack {
     const active = this.enabled && !this.privacy ? this.threads : [];
     if (active.length < 2) this.expanded = false;
     this.root.hidden = !active.length;
+    this.quota.configure(this.quotaProvider, !this.root.hidden);
     if (this.root.hidden) {
       this.updateHover();
       this.hideTitle();

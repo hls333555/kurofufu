@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getActiveLocale, t } from './i18n';
+import { supportsAgentQuota } from './agentQuota';
 
 type CompanionStartError = { kind: 'addressInUse'; port: number } | { kind: 'unavailable' };
 let startError: CompanionStartError | null = null;
@@ -61,7 +62,32 @@ function setupPrompt(provider: string, client: string, config: string): string {
   ].join('\n\n');
 }
 
-export function syncCompanionMenu(enabled: boolean, sound: boolean, showSessions: boolean, showCompactions: boolean): void {
+export interface CompanionSettings {
+  companionEnabled?: boolean;
+  companionSound?: boolean;
+  companionProvider?: string;
+  showAgentSessions?: boolean;
+  showCodexCompactionCounts?: boolean;
+  showAgentQuota?: boolean;
+}
+
+export function syncCompanionMenu(settings: CompanionSettings): void {
+  const {
+    companionEnabled: enabled = false,
+    companionSound: sound = false,
+    companionProvider: selectedProvider = 'codex',
+    showAgentSessions: showSessions = true,
+    showCodexCompactionCounts: showCompactions = true,
+    showAgentQuota: showQuota = true,
+  } = settings;
+  const provider = document.querySelector<HTMLSelectElement>('#companion-provider');
+  if (provider && provider.value !== selectedProvider) {
+    provider.value = selectedProvider;
+    provider.dispatchEvent(new Event('refresh-config'));
+  }
+  const quotaCheck = document.getElementById('chk-agent-quota');
+  if (quotaCheck) quotaCheck.textContent = showQuota ? '✓' : '';
+  document.getElementById('toggle-agent-quota')?.setAttribute('aria-pressed', String(showQuota));
   const check = document.getElementById('chk-companion');
   const soundCheck = document.getElementById('chk-companion-sound');
   const sessionsCheck = document.getElementById('chk-agent-sessions');
@@ -83,6 +109,7 @@ function renderCodexOptions(): void {
   const status = document.getElementById('companion-hook-status');
   const provider = document.querySelector<HTMLSelectElement>('#companion-provider');
   const isCodex = provider?.value === 'codex';
+  document.getElementById('toggle-agent-quota')?.classList.toggle('hidden', !supportsAgentQuota(provider?.value));
   document.getElementById('toggle-codex-compactions')?.classList.toggle('hidden', !isCodex);
   if (!status) return;
   status.hidden = !isCodex || codexHookVerified === undefined;
@@ -137,7 +164,7 @@ export async function watchCompanionStartError(onChange?: (message: string) => v
   }
 }
 
-export function bindCompanionMenu(): void {
+export function bindCompanionMenu(onProviderChange: (provider: string) => void): void {
   const select = document.querySelector<HTMLSelectElement>('#companion-provider');
   const button = document.querySelector<HTMLButtonElement>('#copy-companion');
   const hint = document.querySelector<HTMLElement>('#companion-copy-status');
@@ -158,7 +185,9 @@ export function bindCompanionMenu(): void {
       if (current === request) hint.textContent = t('companion.setup_failed');
     }
   };
+  select.addEventListener('refresh-config', () => void prepare());
   select.addEventListener('change', () => {
+    onProviderChange(select.value);
     renderCodexOptions();
     void prepare();
   });

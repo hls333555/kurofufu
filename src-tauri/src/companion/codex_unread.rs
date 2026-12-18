@@ -106,7 +106,7 @@ fn unread() -> &'static Mutex<Unread> {
     })
 }
 
-fn sqlite_home(codex_home: &Path) -> PathBuf {
+pub(super) fn sqlite_home(codex_home: &Path) -> PathBuf {
     #[derive(Deserialize)]
     struct Config {
         sqlite_home: Option<PathBuf>,
@@ -125,7 +125,7 @@ fn sqlite_home(codex_home: &Path) -> PathBuf {
         .unwrap_or_else(|| codex_home.to_owned())
 }
 
-fn state_database(home: &Path) -> Option<PathBuf> {
+pub(super) fn state_database(home: &Path) -> Option<PathBuf> {
     fs::read_dir(home)
         .ok()?
         .filter_map(|entry| {
@@ -146,7 +146,7 @@ fn state_database(home: &Path) -> Option<PathBuf> {
         .map(|(_, path)| path)
 }
 
-fn open_read_only(database: &Path) -> rusqlite::Result<Connection> {
+pub(super) fn open_read_only(database: &Path) -> rusqlite::Result<Connection> {
     let connection = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     connection.busy_timeout(Duration::from_millis(25))?;
     Ok(connection)

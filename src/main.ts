@@ -2,7 +2,7 @@ import { FUFU_ID } from './fufuMotion';
 import { mcp as mcpAvailable } from './features.json';
 import './style.css';
 import { AgentCompanion, type CompanionStatus } from './agentCompanion';
-import { bindCompanionMenu, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
+import { type CompanionSettings, bindCompanionMenu, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
 import { CodexThreadStack } from './codexThreadStack';
 import { CODEX_POPUP_TITLE_EVENT, type CodexThread } from './codexThreadRow';
 import { invoke } from '@tauri-apps/api/core';
@@ -38,18 +38,14 @@ import {
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
 
-interface AppSettings {
+interface AppSettings extends CompanionSettings {
   x: number | null;
   y: number | null;
   scale: number;
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
-  showAgentSessions?: boolean;
-  showCodexCompactionCounts?: boolean;
   quickLaunchApp?: string;
-  companionEnabled?: boolean;
-  companionSound?: boolean;
   autostart: boolean;
   fufuBreed: string;
   mcpEnabled: boolean;
@@ -193,6 +189,7 @@ const codexStack = new CodexThreadStack(
   document.getElementById('codex-stack')!,
   () => syncWin7OverlayFn?.(false),
   () => showUpdateToast(t('companion.threads_open_error'), { autoHideMs: 3200 }),
+  quota => engine.setAgentQuota(quota),
 );
 engine.getSessionCardBottom = () => codexStack.bounds()?.bottom;
 engine.onDeepSleep = () => {
@@ -365,11 +362,7 @@ function updateScaleSliderVisual(scaleVal: number): void {
 }
 
 function syncAgentSessionVisibility(privacy = privacyActive): void {
-  codexStack.configure(
-    Boolean(settings.companionEnabled) && settings.showAgentSessions !== false,
-    privacy,
-    settings.showCodexCompactionCounts !== false,
-  );
+  codexStack.configure(settings, privacy);
 }
 
 function receiveCodexThreads(threads: CodexThread[]): void {
@@ -388,12 +381,7 @@ function syncMenuUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   syncQuickLaunchMenu(settings.quickLaunchApp);
-  syncCompanionMenu(
-    Boolean(settings.companionEnabled),
-    Boolean(settings.companionSound),
-    settings.showAgentSessions !== false,
-    settings.showCodexCompactionCounts !== false,
-  );
+  syncCompanionMenu(settings);
   companion.configure(Boolean(settings.companionEnabled), Boolean(settings.companionSound));
   syncAgentSessionVisibility();
   syncQuickLaunchIcon(settings.quickLaunchApp);
@@ -893,7 +881,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   bindQuickLaunchMenu();
-  bindCompanionMenu();
+  bindCompanionMenu(provider => void applySettingsPatch({ companionProvider: provider }));
   engine.setFufuAppearance(FUFU_SKIN.id, FUFU_SKIN);
   engine.start();
 
@@ -1415,6 +1403,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-agent-sessions':
         void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
+        break;
+      case 'toggle-agent-quota':
+        void applySettingsPatch({ showAgentQuota: settings.showAgentQuota === false });
         break;
       case 'toggle-codex-compactions':
         void applySettingsPatch({ showCodexCompactionCounts: settings.showCodexCompactionCounts === false });

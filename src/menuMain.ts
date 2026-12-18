@@ -1,4 +1,4 @@
-import { bindCompanionMenu, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
+import { type CompanionSettings, bindCompanionMenu, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
 import { FUFU_ID } from './fufuMotion';
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
@@ -17,18 +17,14 @@ import {
   t,
 } from './i18n';
 
-interface AppSettings {
+interface AppSettings extends CompanionSettings {
   x: number | null;
   y: number | null;
   scale: number;
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
-  showAgentSessions?: boolean;
-  showCodexCompactionCounts?: boolean;
   quickLaunchApp?: string;
-  companionEnabled?: boolean;
-  companionSound?: boolean;
   autostart: boolean;
   fufuBreed: string;
   mcpEnabled: boolean;
@@ -180,12 +176,7 @@ function syncUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   syncQuickLaunchMenu(settings.quickLaunchApp);
-  syncCompanionMenu(
-    Boolean(settings.companionEnabled),
-    Boolean(settings.companionSound),
-    settings.showAgentSessions !== false,
-    settings.showCodexCompactionCounts !== false,
-  );
+  syncCompanionMenu(settings);
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
@@ -402,7 +393,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   bindQuickLaunchMenu();
-  bindCompanionMenu();
+  bindCompanionMenu(provider => void applySettingsPatch({ companionProvider: provider }));
   if (isMacPlatform()) {
     const shortcutBtn = document.getElementById('btn-desktop-shortcut');
     if (shortcutBtn) shortcutBtn.classList.add('hidden');
@@ -569,6 +560,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-agent-sessions':
         void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
+        break;
+      case 'toggle-agent-quota':
+        void applySettingsPatch({ showAgentQuota: settings.showAgentQuota === false });
         break;
       case 'toggle-codex-compactions':
         void applySettingsPatch({ showCodexCompactionCounts: settings.showCodexCompactionCounts === false });

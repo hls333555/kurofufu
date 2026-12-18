@@ -9,7 +9,7 @@ const portInUseMessage = `无法开启 ${integrationModeName}。端口 27422 已
 
 test('menu copies a complete AI setup request for the selected client', async ({ desktop }) => {
   await desktop.goto('/menu.html');
-  await desktop.getByRole('tab', { name: /键盘.*OBS/ }).click();
+  await desktop.getByRole('tab', { name: '⚙️ 系统设置', exact: true }).click();
   await desktop.getByRole('button', { name: integrationModeName }).click();
   const copy = desktop.getByRole('button', { name: '发给 AI 自动配置' });
   const hook = desktop.locator('#companion-hook-status');
@@ -50,7 +50,7 @@ test.describe('Windows Codex setup', () => {
 
   test('copied setup replaces older KuroFufu handlers and asks to trust the new ones', async ({ desktop }) => {
     await desktop.goto('/menu.html');
-    await desktop.getByRole('tab', { name: /键盘.*OBS/ }).click();
+    await desktop.getByRole('tab', { name: '⚙️ 系统设置', exact: true }).click();
     await desktop.getByRole('button', { name: integrationModeName }).click();
     await desktop.getByRole('button', { name: '发给 AI 自动配置' }).click();
     const copied = await desktop.evaluate(() => window.desktopTest.clipboardText);
@@ -1447,11 +1447,12 @@ test('AI integration options appear only while the mode is enabled', async ({ de
   await desktop.goto('/menu.html');
   await expect(desktop.getByRole('button', { name: '悬浮按键气泡' })).toBeVisible();
   await expect(desktop.getByRole('button', { name: '显示 AI 会话列表' })).toHaveCount(0);
-  await desktop.getByRole('tab', { name: /键盘.*OBS/ }).click();
+  await desktop.getByRole('tab', { name: '⚙️ 系统设置', exact: true }).click();
   const options = desktop.locator('#companion-options');
   const mode = desktop.getByRole('button', { name: betaModeName, exact: true });
   const setting = options.locator('#toggle-agent-sessions');
   const compactions = options.locator('#toggle-codex-compactions');
+  const quota = options.locator('#toggle-agent-quota');
   const provider = options.getByRole('combobox');
   const scope = options.locator('#companion-support-scope');
   await expect(mode).toHaveAttribute('aria-expanded', 'false');
@@ -1469,12 +1470,19 @@ test('AI integration options appear only while the mode is enabled', async ({ de
   await expect(compactions).toBeVisible();
   await expect(compactions).toHaveAccessibleName('显示会话压缩次数');
   await expect(compactions).toHaveAttribute('aria-pressed', 'true');
+  await expect(quota).toHaveAccessibleName('显示剩余额度');
+  await expect(options.locator('#toggle-codex-compactions + #toggle-agent-quota')).toBeVisible();
+  await expect(quota).toHaveAttribute('aria-pressed', 'true');
+  await quota.click();
+  await expect(quota).toHaveAttribute('aria-pressed', 'false');
   await compactions.click();
   await expect(compactions).toHaveAttribute('aria-pressed', 'false');
   await provider.selectOption('claude');
+  await expect(quota).toBeHidden();
   await expect(compactions).toBeHidden();
   await expect(setting).toBeVisible();
   await provider.selectOption('codex');
+  await expect(quota).toHaveAttribute('aria-pressed', 'false');
   await expect(compactions).toBeVisible();
   await expect(compactions).toHaveAttribute('aria-pressed', 'false');
   await setting.click();
@@ -1488,7 +1496,7 @@ test('AI integration options appear only while the mode is enabled', async ({ de
 
 test('a failed companion start leaves the switch off and can be retried', async ({ desktop }) => {
   await desktop.goto('/menu.html');
-  await desktop.getByRole('tab', { name: /键盘.*OBS/ }).click();
+  await desktop.getByRole('tab', { name: '⚙️ 系统设置', exact: true }).click();
   const mode = desktop.getByRole('button', { name: integrationModeName });
   const alert = desktop.locator('#companion-start-error');
   await desktop.evaluate(() => window.desktopTest.setCompanionPortBusy(true));
@@ -1517,7 +1525,7 @@ test.describe('companion failed to start before the interface loaded', () => {
     await expect(desktop.getByRole('button', { name: integrationModeName })).toHaveAttribute('aria-expanded', 'false');
 
     await desktop.goto('/menu.html');
-    await desktop.getByRole('tab', { name: /键盘.*OBS/ }).click();
+    await desktop.getByRole('tab', { name: '⚙️ 系统设置', exact: true }).click();
     await expect(desktop.locator('#companion-start-error')).toBeVisible();
     await expect(desktop.getByRole('button', { name: integrationModeName })).toHaveAttribute('aria-expanded', 'false');
   });
@@ -1997,4 +2005,190 @@ test('OBS consumes companion state and privacy from the event stream', async ({ 
   await expect(live).toHaveText('Codex · Working');
   await page.evaluate((companion) => Reflect.get(window, 'captureObs')('companion', companion), [status('done', 2)]);
   await expect(live).toHaveText('Codex · Done');
+});
+
+test('agent quota switches windows and dismisses details on provider, visibility or privacy changes', async ({ desktop }) => {
+  const reset = await desktop.evaluate(() => Math.floor(Date.now() / 1000) + 10000);
+  const five = { minutes: 300, remaining: 76, resetsAt: reset };
+  const week = { minutes: 10080, remaining: 43, resetsAt: reset + 20000 };
+  await desktop.evaluate(windows => {
+    window.desktopTest.quota = { provider: 'codex', windows };
+    window.desktopTest.patchSettings({ companionEnabled: true });
+  }, [five, week]);
+  await emit(desktop, 'kuro-codex-threads', [
+    { id: 'active', title: '会话一', status: 'running' },
+    { id: 'other', title: '会话二', status: 'completed' },
+  ]);
+  const bar = desktop.locator('.agent-quota');
+  const tip = async () => (await calls(desktop, 'set_agent_quota_tip')).at(-1)?.args.content;
+  await expect(bar).toBeVisible();
+  await expect(bar.locator('.quota-track')).toHaveCount(2);
+  await expect(bar).toHaveCSS('cursor', 'default');
+  await expect(bar).toHaveAccessibleName(/5 小时 76%.*每周 43%/);
+  await expect(desktop.locator('.codex-stack-panel')).toHaveCSS('height', '57px');
+  await desktop.locator('.codex-stack-toggle').click();
+  await bar.hover();
+  await desktop.clock.runFor(300);
+  expect(await tip()).toMatchObject({ quota: { provider: 'codex', windows: [five, week] } });
+  await expect(desktop.locator('.codex-stack-toggle')).toHaveAttribute('aria-expanded', 'true');
+  const fills = bar.locator('.quota-track > span');
+  await desktop.evaluate(windows => { window.desktopTest.quota = { provider: 'codex', windows }; },
+    [{ ...five, remaining: 20.1 }, { ...week, remaining: 20 }]);
+  await desktop.clock.fastForward(9699);
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(1);
+  await desktop.clock.runFor(1);
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(2);
+  await expect(fills.first()).toHaveCSS('background-color', 'rgb(98, 223, 198)');
+  await expect(fills.last()).toHaveCSS('background-color', 'rgb(255, 112, 120)');
+  await desktop.evaluate(windows => { window.desktopTest.quota = { provider: 'codex', windows }; }, [week]);
+  await desktop.clock.fastForward(10_000);
+  await expect(bar.locator('.quota-track')).toHaveCount(1);
+  await expect(fills.first()).toHaveCSS('background-color', 'rgb(163, 182, 255)');
+  expect(await tip()).toMatchObject({ quota: { windows: [week] } });
+  await emit(desktop, 'kuro-privacy', true);
+  await expect(bar).toBeHidden();
+  expect(await tip()).toBeNull();
+  await emit(desktop, 'kuro-privacy', false);
+  await expect(bar).toHaveAccessibleName('Codex 剩余额度 · 每周 43%');
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionProvider: 'claude' }));
+  await expect(bar).toBeHidden();
+  const reads = await calls(desktop, 'get_agent_quota');
+  await desktop.clock.fastForward(10_000);
+  expect(await calls(desktop, 'get_agent_quota')).toEqual(reads);
+  await expect(bar).toBeHidden();
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionProvider: 'codex' }));
+  await expect(bar).toBeVisible();
+  await desktop.locator('#pet-canvas').dispatchEvent('contextmenu');
+  const toggle = desktop.locator('#toggle-codex-compactions + #toggle-agent-quota');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(bar).toBeHidden();
+  await expect(desktop.locator('.codex-stack-panel')).toHaveCSS('height', '44px');
+  expect(await calls(desktop, 'open_codex_thread')).toEqual([]);
+});
+
+test('quota tooltip localizes reset times and clears both rows on dismissal', async ({ desktop }) => {
+  await desktop.goto('/agent-quota.html');
+  await desktop.setViewportSize({ width: 264, height: 97 });
+  const now = await desktop.evaluate(() => Math.floor(Date.now() / 1000));
+  const reset = now + 62;
+  const windows = [
+    { minutes: 300, remaining: 0, resetsAt: reset },
+    { minutes: 10080, remaining: 100, resetsAt: now + 6 * 86400 + 23 * 3600 + 59 * 60 },
+  ];
+  await emit(desktop, 'kuro-agent-quota-tip', { language: 'zh-CN', quota: { provider: 'codex', windows } });
+  const tip = desktop.getByRole('tooltip');
+  await expect(tip.locator('header > *')).toHaveText(['Codex', '剩余额度', '距重置']);
+  await expect(tip.locator('time')).toHaveText(['1分钟', '6天 23小时']);
+  await expect(tip.locator('b').first()).toHaveCSS('color', 'rgb(255, 112, 120)');
+  const gaps = await tip.evaluate(panel => {
+    const { top, bottom, right } = panel.getBoundingClientRect();
+    return [
+      panel.firstElementChild!.getBoundingClientRect().top - top,
+      bottom - panel.lastElementChild!.getBoundingClientRect().bottom,
+      right - panel.querySelector('div:last-child time')!.getBoundingClientRect().right,
+    ];
+  });
+  expect(gaps).toEqual([8, 8, 13]);
+  await expect(tip.locator('b')).toHaveText(['0%', '100%']);
+  const columns = await tip.locator(':scope > *').evaluateAll(rows => rows.map(row =>
+    Array.from(row.children, el => el.getBoundingClientRect().x)));
+  expect(columns).toEqual([columns[0], columns[0], columns[0]]);
+  await desktop.clock.runFor(2100);
+  await expect(tip.locator('time').first()).toHaveText('<1分钟');
+  windows[0].resetsAt = now + 2 * 3600 + 5 * 60 + 30;
+  // The deadline has second precision, but the paused browser clock includes milliseconds.
+  windows[1].resetsAt = now + 86400 + 4;
+  await emit(desktop, 'kuro-agent-quota-tip', { language: 'zh-CN', quota: { provider: 'codex', windows } });
+  await expect(tip.locator('time')).toHaveText(['2小时 5分钟', '1天']);
+  await desktop.clock.runFor(2100);
+  await expect(tip.locator('time')).toHaveText(['2小时 5分钟', '23小时 59分钟']);
+  await emit(desktop, 'kuro-agent-quota-tip', null);
+  await expect(tip).toBeHidden();
+});
+
+test('quota recovery fills only the restored period after a reset gap and isolates accounts', async ({ desktop }) => {
+  await desktop.emulateMedia({ reducedMotion: 'no-preference' });
+  const now = await desktop.evaluate(() => Math.floor(Date.now() / 1000));
+  const update = async (remaining: number, epoch = 1, reset = now + 18000) => {
+    await desktop.evaluate(quota => { window.desktopTest.quota = quota; }, {
+      provider: 'codex', epoch, windows: [
+        { minutes: 300, remaining, resetsAt: reset },
+        { minutes: 10080, remaining: 14, resetsAt: now + 60000 },
+      ],
+    });
+  };
+  await update(12, 1, now + 5);
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  await emit(desktop, 'kuro-codex-threads', [{ id: 'one', title: '工作中', status: 'running' }]);
+  const bar = desktop.locator('.agent-quota');
+  const fills = bar.locator('.quota-track > span');
+  await expect(fills).toHaveCount(2);
+  await expect(bar.locator('.quota-refill')).toHaveCount(0);
+  await desktop.clock.fastForward(5000);
+  await expect(fills).toHaveCount(1);
+  await update(96);
+  await desktop.clock.fastForward(10000);
+  await expect(fills).toHaveCount(2);
+  await expect(bar.locator('.quota-refill')).toHaveCount(1);
+  const widths = await fills.first().evaluate(el => {
+    const animation = el.getAnimations().find(a => (a as CSSAnimation).animationName === 'quota-refill')!;
+    animation.pause();
+    return [0, 650, 1400].map(time => {
+      animation.currentTime = time;
+      return Math.round(el.getBoundingClientRect().width / el.parentElement!.getBoundingClientRect().width * 100);
+    });
+  });
+  expect(widths[0]).toBe(12);
+  expect(widths[1]).toBeGreaterThan(12);
+  expect(widths[1]).toBeLessThan(96);
+  expect(widths[2]).toBe(96);
+  await expect(fills.last()).toHaveCSS('background-color', 'rgb(255, 112, 120)');
+  await update(10);
+  await desktop.clock.fastForward(10000);
+  await expect(bar.locator('.quota-refill')).toHaveCount(0);
+  await update(98, 2);
+  await desktop.clock.fastForward(10000);
+  await expect(bar.locator('.quota-refill')).toHaveCount(0);
+  await expect(bar).toHaveAccessibleName(/98%/);
+  await desktop.emulateMedia({ reducedMotion: 'reduce' });
+  await update(100, 2);
+  await desktop.clock.fastForward(10000);
+  await expect(fills.first()).toHaveCSS('animation-name', 'none');
+  await expect(bar).toHaveAccessibleName(/100%/);
+});
+
+test('low quota leaves real task props, the sweat chain and the full dizzy orbit intact', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { epoch: 1, provider: 'codex', windows: [
+      { minutes: 10080, remaining: 16, resetsAt: Math.floor(Date.now() / 1000) + 3600 },
+    ] };
+    window.desktopTest.patchSettings({ companionEnabled: true });
+  });
+  await emit(desktop, 'kuro-companion', [status('running', 10)]);
+  await desktop.clock.runFor(1350);
+  const run = await pose(desktop);
+  expect(run.running?.opacity).toBe(1);
+  expect(run.reading).toBeUndefined();
+  expect(run.writing).toBeUndefined();
+  expect(run.quota?.fatigue).toBe(1);
+  await emit(desktop, 'kuro-companion', [status('reading', 11)]);
+  await desktop.clock.runFor(1050);
+  expect((await pose(desktop)).reading?.reach).toBe(1);
+  await emit(desktop, 'kuro-companion', [status('working', 12)]);
+  await desktop.clock.runFor(1650);
+  const busy = await pose(desktop);
+  expect(busy.writing!.count).toBeGreaterThan(1);
+  expect(busy.running).toBeUndefined();
+  expect(busy.reading).toBeUndefined();
+  expect(busy.sweat?.strength).toBe(1);
+  expect(busy.quota).toMatchObject({ alarm: 1, hair: 1, fatigue: 0, droop: 0 });
+  await emit(desktop, 'kuro-companion', [status('reading', 13)]);
+  await desktop.clock.runFor(1050);
+  await emit(desktop, 'kuro-companion', [status('working', 14)]);
+  await desktop.clock.runFor(1200);
+  const dizzy = await pose(desktop);
+  expect(dizzy.dizzy!.expression).toBeGreaterThan(.85);
+  expect(dizzy.quota).toMatchObject({ alarm: 1, hair: 0, fatigue: 0, droop: 0 });
 });

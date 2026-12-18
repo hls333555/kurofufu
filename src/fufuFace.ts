@@ -1,3 +1,4 @@
+import type { QuotaPose } from './quotaMotion';
 import type { AvatarPoint } from './desktopAvatar';
 import partsUrl from './assets/fufu/parts.webp';
 
@@ -55,7 +56,7 @@ function irisTexture(art: HTMLImageElement, index: number): HTMLCanvasElement {
 /** Paint Fufu's original eyelash and iris artwork with independently tracked gaze. */
 export function drawFufuEye(
   ctx: CanvasRenderingContext2D, art: HTMLImageElement, side: -1 | 1, gaze: AvatarPoint, close: number, eyeSmile: number,
-  starEyes = 0,
+  starEyes = 0, q?: QuotaPose,
 ): void {
   const stitched = Math.min(1, Math.max(0, (close - 0.64) / 0.26));
   if (stitched < 1) {
@@ -63,7 +64,7 @@ export function drawFufuEye(
     ctx.globalAlpha *= 1 - stitched;
     ctx.scale(1, 1 - close * 0.84);
     const gazeTravel = 1 - starEyes * 0.62;
-    drawOpenEye(ctx, art, side, { x: gaze.x * gazeTravel, y: gaze.y * gazeTravel }, starEyes);
+    drawOpenEye(ctx, art, side, { x: gaze.x * gazeTravel, y: gaze.y * gazeTravel }, starEyes, q);
     ctx.restore();
   }
   if (stitched === 0) return;
@@ -80,12 +81,26 @@ export function drawFufuEye(
   ctx.restore();
 }
 
-function drawOpenEye(ctx: CanvasRenderingContext2D, art: HTMLImageElement, side: -1 | 1, gaze: AvatarPoint, starEyes: number): void {
+function drawOpenEye(ctx: CanvasRenderingContext2D, art: HTMLImageElement, side: -1 | 1, gaze: AvatarPoint, starEyes: number, q?: QuotaPose): void {
   const index = side < 0 ? 0 : 1;
   const eye = eyes[index];
   const x = (eye.x - eye.center) * sx;
   const y = (eye.y - centerY) * sy;
   ctx.save();
+  const low = q?.fatigue ?? 0;
+  const tired = q ? low * (1 - (q.task ? .21 : 0) - .23 * q.rally) : 0;
+  const h = tired * (.43 + .11 * (q?.nod ?? 0) + (q?.breath ?? 0) + side * .026);
+  const lidY = h - .34;
+  const edge = (v: number) => lidY + v * .099 * tired;
+  if (low > 0) {
+    ctx.beginPath();
+    ctx.moveTo(-side * .7, edge(-1));
+    ctx.quadraticCurveTo(0, lidY + .115 * tired - .034, side * .7, edge(.83));
+    ctx.lineTo(.8 * side, 1);
+    ctx.lineTo(-.8 * side, 1);
+    ctx.closePath();
+    ctx.clip();
+  }
   ctx.clip(socket);
   const sclera = ctx.createLinearGradient(0, -0.37, 0, 0.40);
   sclera.addColorStop(0, '#e9dfdf');
@@ -130,10 +145,10 @@ function drawOpenEye(ctx: CanvasRenderingContext2D, art: HTMLImageElement, side:
   }
   // Keep the reflection on the moving iris, with less travel near the lid and corners.
   const highlightX = -side * 0.27 - gaze.x * 0.38;
-  const highlightY = -0.235 - gaze.y * 0.15 + Math.max(0, -gaze.y) * 0.60;
-  ctx.fillStyle = '#e1edf0';
+  const highlightY = h * .86 - 0.235 - gaze.y * 0.15 + Math.max(0, -gaze.y) * 0.60;
+  ctx.fillStyle = tired ? `rgba(225,237,240,${1 - tired * .54})` : '#e1edf0';
   ctx.beginPath();
-  ctx.ellipse(highlightX, highlightY, 0.129, 0.086, -side * 0.12, 0, Math.PI * 2);
+  ctx.ellipse(highlightX, highlightY, .129 - h * .083, .086 - h * .048, -side * 0.12, 0, Math.PI * 2);
   ctx.fill();
   ctx.lineWidth = 0.025;
   ctx.strokeStyle = 'rgba(27, 63, 71, 0.63)';
@@ -141,6 +156,35 @@ function drawOpenEye(ctx: CanvasRenderingContext2D, art: HTMLImageElement, side:
   ctx.restore();
 
   // Redraw the fixed lash over the moving iris and its catchlight.
+  if (low > 0) {
+    ctx.save();
+    ctx.globalAlpha *= low;
+    ctx.scale(side, 1);
+    ctx.fillStyle = '#3b2d34';
+    ctx.beginPath();
+    ctx.moveTo(-.615, edge(-1) + .02);
+    ctx.quadraticCurveTo(-.1, lidY + .091, .69, edge(.9) + .004);
+    ctx.quadraticCurveTo(.73, edge(.9) - .07, .59, edge(.84) - .118);
+    ctx.quadraticCurveTo(.03, lidY - .089, -.53, edge(-1) - .075);
+    ctx.quadraticCurveTo(-.65, edge(-1) - .073, -.615, edge(-1) + .02);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(.32, edge(.35) - .086);
+    ctx.lineTo(.45, edge(.35) - .192);
+    ctx.lineTo(.397, edge(.35) - .08);
+    ctx.fill();
+    ctx.globalAlpha *= .33;
+    ctx.strokeStyle = '#ad646c';
+    ctx.lineWidth = .028;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(.20, .55);
+    ctx.quadraticCurveTo(.38, .52, .48, .419);
+    ctx.stroke();
+    ctx.restore();
+    ctx.globalAlpha *= 1 - low;
+    ctx.translate(0, h);
+  }
   ctx.clip(eyelash[index]);
   ctx.drawImage(art, eye.x, eye.y, eye.width, eye.height, x, y, eye.width * sx, eye.height * sy);
 }
@@ -169,4 +213,49 @@ export function drawFufuMouth(ctx: CanvasRenderingContext2D, smile: number, open
   }
   ctx.stroke();
   ctx.restore();
+}
+
+export function drawTiredMouth(ctx: CanvasRenderingContext2D, q: QuotaPose, smile: number, open: number): void {
+  const pout = q.loss * (1 - q.cheer);
+  ctx.strokeStyle = '#512e39';
+  ctx.lineWidth = .065;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (q.transition === 'low' && q.elapsed < 1.72) {
+    const h = q.fatigue;
+    const w = .43 - .145 * pout - .08 * h;
+    const edge = .088 * pout - .043 * h;
+    const middle = .044 - .078 * pout - .009 * h;
+    const corner = .19 * (1 - pout) + middle * pout;
+    const lip = .097 + q.breath;
+    ctx.beginPath();
+    ctx.moveTo(-w, edge);
+    ctx.bezierCurveTo(-w * .70, corner, -w * .39, corner, 0, middle);
+    ctx.bezierCurveTo(w * .39, corner, w * .70, corner, w, edge);
+    if (h > 0) {
+      ctx.bezierCurveTo(w * (.70 + .21 * h), corner * (1 - h) + lip * 1.08 * h,
+        -w * (.70 + .18 * h), corner * (1 - h) + lip * 1.15 * h, -w, edge);
+      ctx.fillStyle = '#e59896';
+      ctx.fill();
+    }
+    ctx.stroke();
+    return;
+  }
+  if (pout < 1) {
+    ctx.save();
+    ctx.globalAlpha *= 1 - pout;
+    drawFufuMouth(ctx, smile, open);
+    ctx.restore();
+  }
+  ctx.globalAlpha *= pout;
+  const y = .097 - (q.task ? .071 : 0) + q.breath + .184 * q.sigh;
+  const w = .205 + (q.task ? .03 : 0) + .07 * q.sigh;
+  ctx.beginPath();
+  ctx.moveTo(-w, .045);
+  ctx.bezierCurveTo(-w * .7, -.03 - .22 * y, w * .67, -.025 - .22 * y, w, .05);
+  ctx.bezierCurveTo(w * .91, y * 1.08, -w * .88, y * 1.15, -w, .045);
+  ctx.closePath();
+  ctx.fillStyle = '#e59896';
+  ctx.fill();
+  ctx.stroke();
 }

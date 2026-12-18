@@ -54,7 +54,7 @@ pub fn base_dimensions(layout: &str) -> (f64, f64) {
     }
 }
 
-pub fn window_dimensions(layout: &str, scale: f64, session_list: bool) -> (f64, f64) {
+pub fn window_dimensions(layout: &str, scale: f64, card_height: u8) -> (f64, f64) {
     let (bw, bh) = base_dimensions(layout);
     let s = scale.clamp(0.20, 1.50);
     #[cfg(windows)]
@@ -66,8 +66,8 @@ pub fn window_dimensions(layout: &str, scale: f64, session_list: bool) -> (f64, 
     #[cfg(not(windows))]
     let (min_w, min_h) = (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT);
     // The session card stays full-height when the bottom-aligned avatar is scaled down.
-    let headroom = if session_list {
-        (58.0 - 54.0 * s).max(0.0)
+    let headroom = if card_height > 0 {
+        (f64::from(card_height) + 14.0 - 54.0 * s).max(0.0)
     } else {
         0.0
     };
@@ -78,11 +78,11 @@ pub fn window_dimensions(layout: &str, scale: f64, session_list: bool) -> (f64, 
 }
 
 fn saved_pet_y(window: &tauri::WebviewWindow, x: i32, y: i32, settings: &AppSettings) -> i32 {
-    if !settings.agent_session_list_enabled() {
+    if settings.session_card_height() == 0 {
         return y;
     }
-    let (width, height) = window_dimensions(&settings.keyboard_layout, settings.scale, true);
-    let (_, original_height) = window_dimensions(&settings.keyboard_layout, settings.scale, false);
+    let (width, height) = window_dimensions(&settings.keyboard_layout, settings.scale, settings.session_card_height());
+    let (_, original_height) = window_dimensions(&settings.keyboard_layout, settings.scale, 0);
     let scale_factor = window.scale_factor().unwrap_or(1.0);
     let extra = ((height - original_height) * scale_factor).round() as i32;
     if extra <= 0 {
@@ -138,9 +138,9 @@ fn resize_window_anchored_bottom_right(
     win: &tauri::WebviewWindow,
     layout: &str,
     scale: f64,
-    session_list: bool,
+    card_height: u8,
 ) -> Option<(i32, i32)> {
-    let (new_w, new_h) = window_dimensions(layout, scale, session_list);
+    let (new_w, new_h) = window_dimensions(layout, scale, card_height);
     #[cfg(target_os = "macos")]
     if win
         .state::<AppState>()
@@ -435,14 +435,14 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
     patch.fps_cap = config::normalize_fps_cap(patch.fps_cap);
     patch.language = config::normalize_language(&patch.language);
 
-    let (prev_autostart, prev_scale, prev_layout, prev_obs_hide, prev_session_list) = {
+    let (prev_autostart, prev_scale, prev_layout, prev_obs_hide, prev_card_height) = {
         let s = state.settings.lock().unwrap();
         (
             s.autostart,
             s.scale,
             s.keyboard_layout.clone(),
             s.obs_enabled && s.obs_hide_pet,
-            s.agent_session_list_enabled(),
+            s.session_card_height(),
         )
     };
     if patch.autostart != prev_autostart {
@@ -458,15 +458,15 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
         set_pet_visible(&app, !next_obs_hide);
     }
 
-    let next_session_list = patch.agent_session_list_enabled();
+    let next_card_height = patch.session_card_height();
     let size_changed = (patch.scale - prev_scale).abs() > 0.005
         || patch.keyboard_layout != prev_layout
-        || next_session_list != prev_session_list;
+        || next_card_height != prev_card_height;
     set_pet_always_on_top(&app, patch.always_on_top);
     if let Some(win) = app.get_webview_window("main") {
         if size_changed {
             if let Some((nx, ny)) = resize_window_anchored_bottom_right(
-                &win, &patch.keyboard_layout, patch.scale, next_session_list,
+                &win, &patch.keyboard_layout, patch.scale, next_card_height,
             ) {
                 patch.x = Some(nx);
                 patch.y = Some(ny);
@@ -1093,7 +1093,7 @@ pub fn reload_and_emit_all(app: &AppHandle) {
         let disk_settings = load_settings();
         let sc = (s.scale - disk_settings.scale).abs() > 0.01
             || s.keyboard_layout != disk_settings.keyboard_layout
-            || s.agent_session_list_enabled() != disk_settings.agent_session_list_enabled();
+            || s.session_card_height() != disk_settings.session_card_height();
         let tc = s.always_on_top != disk_settings.always_on_top;
         #[cfg(target_os = "macos")]
         let display_changed = s.display_id != disk_settings.display_id;
@@ -1131,7 +1131,7 @@ pub fn reload_and_emit_all(app: &AppHandle) {
                 &win,
                 &disk_settings.keyboard_layout,
                 disk_settings.scale,
-                disk_settings.agent_session_list_enabled(),
+                disk_settings.session_card_height(),
             );
         }
     }
@@ -1167,13 +1167,13 @@ fn start_storage_watcher(app: AppHandle) {
 pub fn apply_scale_and_save(app: &AppHandle, scale: f64) {
     let clamped = scale.clamp(0.20, 1.50);
     let state = app.state::<AppState>();
-    let (layout, session_list) = {
+    let (layout, card_height) = {
         let settings = state.settings.lock().unwrap();
-        (settings.keyboard_layout.clone(), settings.agent_session_list_enabled())
+        (settings.keyboard_layout.clone(), settings.session_card_height())
     };
     let new_pos = app
         .get_webview_window("main")
-        .and_then(|win| resize_window_anchored_bottom_right(&win, &layout, clamped, session_list));
+        .and_then(|win| resize_window_anchored_bottom_right(&win, &layout, clamped, card_height));
     let updated = {
         let mut s = state.settings.lock().unwrap();
         s.scale = clamped;
@@ -1190,13 +1190,13 @@ pub fn apply_scale_and_save(app: &AppHandle, scale: f64) {
 pub fn apply_keyboard_layout_and_save(app: &AppHandle, layout: &str) {
     let normalized = normalize_keyboard_layout(layout);
     let state = app.state::<AppState>();
-    let (cur_scale, session_list) = {
+    let (cur_scale, card_height) = {
         let settings = state.settings.lock().unwrap();
-        (settings.scale, settings.agent_session_list_enabled())
+        (settings.scale, settings.session_card_height())
     };
     let new_pos = app
         .get_webview_window("main")
-        .and_then(|win| resize_window_anchored_bottom_right(&win, &normalized, cur_scale, session_list));
+        .and_then(|win| resize_window_anchored_bottom_right(&win, &normalized, cur_scale, card_height));
     let updated = {
         let mut s = state.settings.lock().unwrap();
         s.keyboard_layout = normalized;
@@ -2454,7 +2454,7 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 macos_window::track_pet_mouse_down(&win);
                 let (win_w, win_h) = window_dimensions(
-                    &s.keyboard_layout, s.scale, s.agent_session_list_enabled(),
+                    &s.keyboard_layout, s.scale, s.session_card_height(),
                 );
                 let _ = win.set_size(Size::Logical(LogicalSize::new(win_w, win_h)));
                 #[cfg(not(target_os = "macos"))]
@@ -2628,6 +2628,9 @@ pub fn run() {
             companion::get_companion_start_error,
             companion::get_codex_hook_verified,
             companion::get_companion_state,
+            companion::agent_quota::get_agent_quota,
+            codex_popup::set_agent_quota_tip,
+            codex_popup::get_agent_quota_tip,
             companion::get_companion_setup,
             companion::open_codex_thread,
             codex_popup::set_codex_popup,
@@ -2815,15 +2818,20 @@ mod side_menu_layout_tests {
 
     #[test]
     fn smaller_avatar_reserves_room_for_a_full_height_session_card() {
-        let (width, base_height) = window_dimensions("65", 0.5, false);
-        assert_eq!(
-            window_dimensions("65", 0.5, true),
-            (width, base_height.max(251.0))
-        );
-        assert_eq!(
-            window_dimensions("108", 1.5, true),
-            window_dimensions("108", 1.5, false)
-        );
+        let mut settings = super::AppSettings::default();
+        assert_eq!(settings.session_card_height(), 0);
+        settings.companion_enabled = true;
+        let (width, base_height) = window_dimensions("65", 0.5, 0);
+        let small = |s: &super::AppSettings| window_dimensions("65", 0.5, s.session_card_height());
+        assert_eq!(small(&settings), (width, base_height.max(264.0)));
+        settings.show_agent_quota = false;
+        assert_eq!(small(&settings), (width, base_height.max(251.0)));
+        settings.show_agent_quota = true;
+        settings.companion_provider = "claude".into();
+        assert_eq!(small(&settings), (width, base_height.max(251.0)));
+        settings.show_agent_sessions = false;
+        assert_eq!(small(&settings), (width, base_height));
+        assert_eq!(window_dimensions("108", 1.5, 57), window_dimensions("108", 1.5, 0));
     }
 
     #[test]
