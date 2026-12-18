@@ -1,9 +1,10 @@
 //! Account-level usage is separate from session status and animation scheduling.
-use super::codex_quota::CodexQuota;
+use super::codex_quota::{CodexQuota, Failure};
 use super::{get_codex_hook_verified, timestamp};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use tauri::{Manager, WebviewWindow};
+use tauri::{Emitter, Manager, WebviewWindow};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,28 +27,63 @@ pub(super) trait QuotaProvider {
     fn read(&mut self, now_ms: u64) -> Option<Quota>;
 }
 
+// Invalidate without blocking the settings/UI thread on an in-flight request.
+static GENERATION: AtomicUsize = AtomicUsize::new(0);
+static LAST_ERROR: Mutex<Option<Failure>> = Mutex::new(None);
+
+pub(crate) fn invalidate() {
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut error) = LAST_ERROR.lock() {
+        *error = None;
+    }
+}
+
+#[tauri::command]
+pub(crate) fn get_agent_quota_error() -> Option<Failure> {
+    *LAST_ERROR.lock().ok()?
+}
+
+fn allowed(window: &WebviewWindow, generation: usize) -> bool {
+    if window.label() != "main" || crate::input_hook::password_privacy_active() {
+        return false;
+    }
+    let state = window.state::<crate::AppState>();
+    state.settings.lock().is_ok_and(|s| s.codex_quota_enabled())
+        && get_codex_hook_verified()
+        && generation == GENERATION.load(Ordering::SeqCst)
+}
+
 #[tauri::command]
 pub(crate) async fn get_agent_quota(window: WebviewWindow) -> Option<Quota> {
-    if window.label() != "main" || crate::input_hook::password_privacy_active() {
+    let generation = GENERATION.load(Ordering::SeqCst);
+    if !allowed(&window, generation) {
         return None;
     }
-    let provider = {
-        let state = window.state::<crate::AppState>();
-        let settings = state.settings.lock().ok()?;
-        if !settings.companion_enabled || !settings.show_agent_quota {
+    tauri::async_runtime::spawn_blocking(move || {
+        static READER: Mutex<Option<(usize, CodexQuota)>> = Mutex::new(None);
+        let mut reader = READER.lock().ok()?;
+        if !allowed(&window, generation) {
             return None;
         }
-        settings.companion_provider.clone()
-    };
-    tauri::async_runtime::spawn_blocking(move || match provider.as_str() {
-        "codex" if get_codex_hook_verified() => {
-            static READER: Mutex<Option<CodexQuota>> = Mutex::new(None);
-            let mut reader = READER.lock().ok()?;
-            reader
-                .get_or_insert_with(CodexQuota::default)
-                .read(timestamp())
+        if reader.as_ref().is_none_or(|(id, _)| *id != generation) {
+            *reader = Some((generation, CodexQuota::default()));
         }
-        _ => None,
+        let (_, provider) = reader.as_mut()?;
+        let quota = provider.read(timestamp());
+        if !allowed(&window, generation) {
+            *reader = None;
+            return None;
+        }
+        let mut error = LAST_ERROR.lock().ok()?;
+        if generation != GENERATION.load(Ordering::SeqCst) {
+            return None;
+        }
+        if *error != provider.failure {
+            *error = provider.failure;
+            drop(error);
+            let _ = window.emit("kuro-quota-error", provider.failure);
+        }
+        quota
     })
     .await
     .ok()

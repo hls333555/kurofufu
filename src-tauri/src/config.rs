@@ -186,6 +186,18 @@ pub struct AppSettings {
     pub companion_provider: String,
     #[serde(default = "default_show_agent_info")]
     pub show_agent_quota: bool,
+    // The original display setting only authorized local data. Upgrades
+    // must not opt users into an authenticated network request.
+    #[serde(default)]
+    pub allow_codex_quota_http: bool,
+    #[serde(default)]
+    pub codex_quota_prompt_dismissed: bool,
+    // Only the live main window can report a rendered quota bar.
+    #[serde(skip)]
+    pub quota_bar_visible: bool,
+    // Height above the pet needed by the localized first-use dialog.
+    #[serde(skip)]
+    pub quota_prompt_height: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_launch_app: Option<String>,
     #[serde(default)]
@@ -232,11 +244,18 @@ impl AppSettings {
         self.companion_enabled && self.show_agent_sessions
     }
 
+    pub(crate) fn codex_quota_enabled(&self) -> bool {
+        self.companion_enabled && self.show_agent_quota
+            && self.companion_provider == "codex" && self.allow_codex_quota_http
+    }
+
     // Match the CSS panel heights. Keep the bottom of the pet anchored when toggling quota.
     pub(crate) fn session_card_height(&self) -> u8 {
-        if !self.agent_session_list_enabled() {
+        if self.quota_prompt_height > 0 {
+            self.quota_prompt_height
+        } else if !self.agent_session_list_enabled() {
             0
-        } else if self.show_agent_quota && self.companion_provider == "codex" {
+        } else if self.quota_bar_visible && self.codex_quota_enabled() {
             57
         } else {
             44
@@ -271,6 +290,10 @@ impl Default for AppSettings {
             show_codex_compaction_counts: default_show_codex_compaction_counts(),
             companion_provider: default_companion_provider(),
             show_agent_quota: true,
+            allow_codex_quota_http: false,
+            codex_quota_prompt_dismissed: false,
+            quota_bar_visible: false,
+            quota_prompt_height: 0,
             quick_launch_app: None,
             companion_enabled: false,
             companion_sound: false,
@@ -640,6 +663,9 @@ mod tests {
         assert!(parsed.show_codex_compaction_counts);
         assert_eq!(parsed.companion_provider, "codex");
         assert!(parsed.show_agent_quota);
+        assert!(!parsed.allow_codex_quota_http);
+        assert!(!parsed.codex_quota_prompt_dismissed);
+        assert!(!parsed.quota_bar_visible);
         assert!(parsed.quick_launch_app.is_none());
         assert!(parsed.mcp_enabled);
         assert_eq!(parsed.mcp_is_enabled(), crate::mcp::is_available());
@@ -654,6 +680,30 @@ mod tests {
         assert_eq!(canonical["fufuBreed"], "ragdoll");
         assert!(canonical.get("catBreed").is_none());
         assert!(canonical.get("soundEnabled").is_none());
+    }
+
+    #[test]
+    fn quota_http_requires_separate_consent_even_for_an_existing_enabled_profile() {
+        let mut s = AppSettings::default();
+        s.companion_enabled = true;
+        assert!(!s.codex_quota_enabled());
+        s.allow_codex_quota_http = true;
+        s.codex_quota_prompt_dismissed = true;
+        s.quota_bar_visible = true;
+        let mut saved: AppSettings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert!(saved.codex_quota_enabled());
+        assert!(saved.codex_quota_prompt_dismissed);
+        assert!(!saved.quota_bar_visible);
+        saved.show_agent_sessions = false;
+        assert!(saved.codex_quota_enabled());
+        saved.show_agent_quota = false;
+        assert!(!saved.codex_quota_enabled());
+        saved.show_agent_quota = true;
+        saved.companion_provider = "claude".into();
+        assert!(!saved.codex_quota_enabled());
+        saved.companion_provider = "codex".into();
+        saved.companion_enabled = false;
+        assert!(!saved.codex_quota_enabled());
     }
 
     #[test]

@@ -95,6 +95,14 @@ export class AgentQuotaBar {
   }
 
   private async refresh(generation: number): Promise<void> {
+    // The HTTP request can span the reset time. Hide expired values while it runs.
+    if (this.sample) {
+      const valid = this.sample.windows.filter(w => w.resetsAt * 1000 > Date.now());
+      if (valid.length !== this.sample.windows.length) {
+        this.sample = valid.length ? { ...this.sample, windows: valid } : null;
+        this.render(this.visible ? this.sample : null);
+      }
+    }
     const data = await invoke<AgentQuota | null>('get_agent_quota').catch(() => null);
     if (generation !== this.generation) return;
     const windows = data && data.provider === this.provider
@@ -106,6 +114,10 @@ export class AgentQuotaBar {
         this.lastRemaining.clear();
       }
       this.onSample({ ...data, windows });
+    } else {
+      // No trustworthy response. Forget warning and animation state as well as the bar.
+      this.lastRemaining.clear();
+      this.onSample(null);
     }
     this.render(this.visible ? this.sample : null);
     const delay = Math.min(QUOTA_POLL_MS, ...windows.map(w => w.resetsAt * 1000 - Date.now()));

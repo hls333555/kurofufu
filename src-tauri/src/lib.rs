@@ -437,6 +437,9 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
 
     let (prev_autostart, prev_scale, prev_layout, prev_obs_hide, prev_card_height) = {
         let s = state.settings.lock().unwrap();
+        patch.quota_bar_visible = s.quota_bar_visible;
+        patch.quota_prompt_height = s.quota_prompt_height;
+        patch.codex_quota_prompt_dismissed |= s.codex_quota_prompt_dismissed || patch.allow_codex_quota_http;
         (
             s.autostart,
             s.scale,
@@ -458,6 +461,9 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
         set_pet_visible(&app, !next_obs_hide);
     }
 
+    if !patch.show_agent_quota {
+        patch.allow_codex_quota_http = false;
+    }
     let next_card_height = patch.session_card_height();
     let size_changed = (patch.scale - prev_scale).abs() > 0.005
         || patch.keyboard_layout != prev_layout
@@ -493,6 +499,9 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
                 patch.x = s.x;
                 patch.y = s.y;
             }
+        }
+        if s.codex_quota_enabled() != patch.codex_quota_enabled() {
+            companion::agent_quota::invalidate();
         }
         *s = patch.clone();
         save_settings(&s);
@@ -790,8 +799,32 @@ fn set_twin_tail_picker_bounds(state: State<'_, AppState>, bounds: Option<TwinTa
 }
 
 #[tauri::command]
-fn set_codex_stack_bounds(app: AppHandle, state: State<'_, AppState>, bounds: Option<[f64; 4]>) {
+fn set_codex_stack_bounds(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    bounds: Option<[f64; 4]>,
+    quota_visible: Option<bool>,
+    prompt_height: Option<u8>,
+) {
+    if window.label() != "main" {
+        return;
+    }
     *state.codex_stack_bounds.lock().unwrap() = bounds;
+    // A resize triggers another bounds report. Resize only on actual height changes,
+    // and release the settings lock before calling the native window APIs.
+    let resize = {
+        let mut s = state.settings.lock().unwrap();
+        let before = s.session_card_height();
+        s.quota_bar_visible = bounds.is_some() && quota_visible == Some(true);
+        s.quota_prompt_height = prompt_height.filter(|_| bounds.is_some()).unwrap_or(0);
+        let after = s.session_card_height();
+        (before != after).then(|| (s.keyboard_layout.clone(), s.scale, after))
+    };
+    if let Some((layout, scale, height)) = resize {
+        resize_window_anchored_bottom_right(&window, &layout, scale, height);
+        reposition_context_menu_if_open(&app);
+    }
     codex_popup::reposition(&app);
 }
 
@@ -1090,7 +1123,12 @@ pub fn reload_and_emit_all(app: &AppHandle) {
 
     let (disk_settings, size_changed, top_changed, display_changed) = {
         let mut s = state.settings.lock().unwrap();
-        let disk_settings = load_settings();
+        let mut disk_settings = load_settings();
+        disk_settings.quota_bar_visible = s.quota_bar_visible;
+        disk_settings.quota_prompt_height = s.quota_prompt_height;
+        if disk_settings.codex_quota_enabled() != s.codex_quota_enabled() {
+            companion::agent_quota::invalidate();
+        }
         let sc = (s.scale - disk_settings.scale).abs() > 0.01
             || s.keyboard_layout != disk_settings.keyboard_layout
             || s.session_card_height() != disk_settings.session_card_height();
@@ -2629,6 +2667,7 @@ pub fn run() {
             companion::get_codex_hook_verified,
             companion::get_companion_state,
             companion::agent_quota::get_agent_quota,
+            companion::agent_quota::get_agent_quota_error,
             codex_popup::set_agent_quota_tip,
             codex_popup::get_agent_quota_tip,
             companion::get_companion_setup,
@@ -2823,7 +2862,14 @@ mod side_menu_layout_tests {
         settings.companion_enabled = true;
         let (width, base_height) = window_dimensions("65", 0.5, 0);
         let small = |s: &super::AppSettings| window_dimensions("65", 0.5, s.session_card_height());
+        assert_eq!(small(&settings), (width, base_height.max(251.0)));
+        settings.allow_codex_quota_http = true;
+        assert_eq!(small(&settings), (width, base_height.max(251.0)));
+        settings.quota_bar_visible = true;
         assert_eq!(small(&settings), (width, base_height.max(264.0)));
+        settings.quota_bar_visible = false;
+        assert_eq!(small(&settings), (width, base_height.max(251.0)));
+        settings.quota_bar_visible = true;
         settings.show_agent_quota = false;
         assert_eq!(small(&settings), (width, base_height.max(251.0)));
         settings.show_agent_quota = true;
@@ -2832,6 +2878,25 @@ mod side_menu_layout_tests {
         settings.show_agent_sessions = false;
         assert_eq!(small(&settings), (width, base_height));
         assert_eq!(window_dimensions("108", 1.5, 57), window_dimensions("108", 1.5, 0));
+    }
+
+    #[test]
+    fn first_quota_question_keeps_the_pet_below_its_measured_bottom_edge() {
+        let mut s = super::AppSettings::default();
+        s.companion_enabled = true;
+        for layout in ["65", "108"] {
+            for scale in [0.2, 0.66, 1.0, 1.5] {
+                let (_, base) = super::base_dimensions(layout);
+                for bottom in [112, 155, 234] {
+                    s.quota_prompt_height = bottom;
+                    let (_, height) = window_dimensions(layout, scale, s.session_card_height());
+                    let head = height - (base - 54.0) * scale;
+                    assert!(head >= f64::from(bottom) + 13.0);
+                }
+            }
+        }
+        s.quota_prompt_height = 0;
+        assert_eq!(s.session_card_height(), 44);
     }
 
     #[test]

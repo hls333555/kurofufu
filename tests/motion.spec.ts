@@ -235,7 +235,7 @@ test('low quota yields the face and tail motion to pointer dizziness and petting
     window.desktopTest.quota = { epoch: 1, provider: 'codex', windows: [
       { minutes: 300, remaining: 20, resetsAt: Math.floor(Date.now() / 1000) + 3600 },
     ] };
-    window.desktopTest.patchSettings({ companionEnabled: true });
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
   });
   await desktop.clock.runFor(200);
   expect((await pose(desktop)).quota?.fatigue).toBe(1);

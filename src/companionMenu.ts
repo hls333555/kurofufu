@@ -6,6 +6,10 @@ import { supportsAgentQuota } from './agentQuota';
 type CompanionStartError = { kind: 'addressInUse'; port: number } | { kind: 'unavailable' };
 let startError: CompanionStartError | null = null;
 let codexHookVerified: boolean | undefined;
+type QuotaError = 'apiKey' | 'login' | 'unavailable' | 'rateLimited';
+let quotaError: QuotaError | null = null;
+let quotaShown = false;
+let quotaAllowed = false;
 
 const paths: Record<string, string> = {
   codex: '~/.codex/hooks.json',
@@ -69,6 +73,8 @@ export interface CompanionSettings {
   showAgentSessions?: boolean;
   showCodexCompactionCounts?: boolean;
   showAgentQuota?: boolean;
+  allowCodexQuotaHttp?: boolean;
+  codexQuotaPromptDismissed?: boolean;
 }
 
 export function syncCompanionMenu(settings: CompanionSettings): void {
@@ -85,6 +91,9 @@ export function syncCompanionMenu(settings: CompanionSettings): void {
     provider.value = selectedProvider;
     provider.dispatchEvent(new Event('refresh-config'));
   }
+  quotaShown = enabled && showQuota;
+  quotaAllowed = settings.allowCodexQuotaHttp === true;
+  if (!quotaAllowed || !quotaShown || selectedProvider !== 'codex') quotaError = null;
   const quotaCheck = document.getElementById('chk-agent-quota');
   if (quotaCheck) quotaCheck.textContent = showQuota ? '✓' : '';
   document.getElementById('toggle-agent-quota')?.setAttribute('aria-pressed', String(showQuota));
@@ -111,6 +120,15 @@ function renderCodexOptions(): void {
   const isCodex = provider?.value === 'codex';
   document.getElementById('toggle-agent-quota')?.classList.toggle('hidden', !supportsAgentQuota(provider?.value));
   document.getElementById('toggle-codex-compactions')?.classList.toggle('hidden', !isCodex);
+  const access = document.getElementById('quota-access');
+  const note = document.getElementById('quota-access-note');
+  const allow = document.getElementById('allow-quota-http');
+  if (access && note && allow) {
+    access.hidden = !isCodex || !quotaShown;
+    allow.hidden = quotaAllowed;
+    const message = !quotaAllowed ? 'consent' : quotaError ?? 'allowed';
+    note.textContent = t('companion.quota_' + message) + (quotaAllowed ? '' : ' ' + t('companion.quota_scope'));
+  }
   if (!status) return;
   status.hidden = !isCodex || codexHookVerified === undefined;
   if (status.hidden) return;
@@ -118,14 +136,32 @@ function renderCodexOptions(): void {
   if (status.textContent !== message) status.textContent = message;
 }
 
-async function watchCodexHookVerification(): Promise<void> {
+async function watchQuotaError(): Promise<void> {
+  let receivedEvent = false;
+  try {
+    await listen<QuotaError | null>('kuro-quota-error', ({ payload }) => {
+      receivedEvent = true;
+      quotaError = payload;
+      renderCodexOptions();
+    });
+    const initial = await invoke<QuotaError | null>('get_agent_quota_error');
+    if (!receivedEvent) quotaError = initial;
+    renderCodexOptions();
+  } catch {
+    // The settings preview can run without Tauri.
+  }
+}
+
+async function watchCodexHookVerification(onVerified?: () => void): Promise<void> {
   try {
     await listen<boolean>('kuro-codex-hook-verified', ({ payload }) => {
       codexHookVerified ||= payload;
+      if (payload) onVerified?.();
       renderCodexOptions();
     });
     const verified = await invoke<boolean>('get_codex_hook_verified');
     codexHookVerified ||= verified === true;
+    if (verified) onVerified?.();
     renderCodexOptions();
   } catch {
     // The settings preview can run without Tauri.
@@ -164,7 +200,7 @@ export async function watchCompanionStartError(onChange?: (message: string) => v
   }
 }
 
-export function bindCompanionMenu(onProviderChange: (provider: string) => void): void {
+export function bindCompanionMenu(onProviderChange: (provider: string) => void, onVerified?: () => void): void {
   const select = document.querySelector<HTMLSelectElement>('#companion-provider');
   const button = document.querySelector<HTMLButtonElement>('#copy-companion');
   const hint = document.querySelector<HTMLElement>('#companion-copy-status');
@@ -213,5 +249,6 @@ export function bindCompanionMenu(onProviderChange: (provider: string) => void):
     }
   });
   void prepare();
-  void watchCodexHookVerification();
+  void watchCodexHookVerification(onVerified);
+  void watchQuotaError();
 }

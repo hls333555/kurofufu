@@ -205,6 +205,8 @@ let webgl3dUnavailable = false;
 let isWin7Ulw = false;
 let active3d = false;
 let privacyActive = false;
+let codexHookReady = false;
+let quotaPromptReady = false;
 let gameActive = false;
 
 window.addEventListener('resize', () => engine3d?.resize());
@@ -362,7 +364,9 @@ function updateScaleSliderVisual(scaleVal: number): void {
 }
 
 function syncAgentSessionVisibility(privacy = privacyActive): void {
-  codexStack.configure(settings, privacy);
+  const canPrompt = quotaPromptReady && codexHookReady && !settings.clickThroughLocked
+    && !twinTailPickerOpen && updateToastEl.classList.contains('hidden');
+  codexStack.configure(settings, privacy, canPrompt);
 }
 
 function receiveCodexThreads(threads: CodexThread[]): void {
@@ -558,6 +562,7 @@ async function openTwinTailPicker(): Promise<void> {
     twinTailPickerSelection = new Set(settings.twinTailKeyIds ?? DEFAULT_TWIN_TAIL_KEY_IDS);
     twinTailPickerStatusOverride = null;
     twinTailPickerOpen = true;
+    syncAgentSessionVisibility();
     closeContextMenu();
     twinTailPickerBarEl.classList.remove('hidden');
     syncMenuUI();
@@ -572,6 +577,7 @@ async function openTwinTailPicker(): Promise<void> {
 function closeTwinTailPicker(): void {
   if (!twinTailPickerOpen || twinTailPickerSaving) return;
   twinTailPickerOpen = false;
+  syncAgentSessionVisibility();
   twinTailPickerStatusOverride = null;
   twinTailPickerSelection.clear();
   twinTailPickerBarEl.classList.add('hidden');
@@ -653,7 +659,7 @@ async function confirmTwinTailPicker(): Promise<void> {
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
   const next = { ...settings, ...patch };
-  if (patch.companionEnabled === undefined) {
+  if (patch.companionEnabled === undefined && patch.allowCodexQuotaHttp !== true) {
     settings = next;
     syncMenuUI();
   }
@@ -726,6 +732,7 @@ function hideUpdateToast(restorePendingUpdate = false): void {
   }
   if (!updateToastEl.classList.contains('hidden')) {
     updateToastEl.classList.add('hidden');
+    syncAgentSessionVisibility();
     void invoke('set_update_banner_open', { open: false });
     syncWin7OverlayFn?.(false);
   }
@@ -754,6 +761,7 @@ function showUpdateToast(
   btnToastUnlockEl.classList.toggle('hidden', !options.showUnlock);
   btnToastOpenEl.classList.toggle('hidden', !options.showOpen);
   updateToastEl.classList.remove('hidden');
+  syncAgentSessionVisibility();
   void invoke('set_update_banner_open', { open: true });
   requestAnimationFrame(() => syncWin7OverlayFn?.(false));
 
@@ -881,7 +889,22 @@ async function triggerManualUpdateCheck(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   bindQuickLaunchMenu();
-  bindCompanionMenu(provider => void applySettingsPatch({ companionProvider: provider }));
+  bindCompanionMenu(provider => void applySettingsPatch({ companionProvider: provider }), () => {
+    codexHookReady = true;
+    syncAgentSessionVisibility();
+  });
+  const decideQuotaAccess = async (allow: boolean) => {
+    const prompt = document.getElementById('quota-prompt')!;
+    if (prompt.hidden || prompt.hasAttribute('aria-busy')) return;
+    prompt.setAttribute('aria-busy', 'true');
+    try {
+      await applySettingsPatch({ allowCodexQuotaHttp: allow, codexQuotaPromptDismissed: true });
+    } finally {
+      prompt.removeAttribute('aria-busy');
+    }
+  };
+  document.getElementById('quota-accept')!.addEventListener('click', () => void decideQuotaAccess(true));
+  document.getElementById('quota-later')!.addEventListener('click', () => void decideQuotaAccess(false));
   engine.setFufuAppearance(FUFU_SKIN.id, FUFU_SKIN);
   engine.start();
 
@@ -1124,6 +1147,8 @@ async function bootstrap(): Promise<void> {
     syncAgentSessionVisibility();
     if (privacyActive) engine.setPrivacyMode(true);
   }
+  quotaPromptReady = true;
+  syncAgentSessionVisibility();
   if (companionSnapshot && !companionReceived) companion.receive(companionSnapshot.statuses, true);
   if (!codexThreadsReceived) receiveCodexThreads(companionSnapshot?.threads ?? []);
 
@@ -1405,7 +1430,10 @@ async function bootstrap(): Promise<void> {
         void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
         break;
       case 'toggle-agent-quota':
-        void applySettingsPatch({ showAgentQuota: settings.showAgentQuota === false });
+        void applySettingsPatch({ showAgentQuota: settings.showAgentQuota === false, allowCodexQuotaHttp: false, codexQuotaPromptDismissed: true });
+        break;
+      case 'allow-quota-http':
+        void applySettingsPatch({ allowCodexQuotaHttp: true, codexQuotaPromptDismissed: true });
         break;
       case 'toggle-codex-compactions':
         void applySettingsPatch({ showCodexCompactionCounts: settings.showCodexCompactionCounts === false });

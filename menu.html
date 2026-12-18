@@ -166,9 +166,13 @@
               <span class="menu-check" id="chk-codex-compactions" aria-hidden="true">✓</span>
             </button>
             <button class="menu-item hidden" id="toggle-agent-quota" data-action="toggle-agent-quota" type="button" aria-pressed="true">
-              <span data-i18n="companion.show_quota">显示剩余额度</span>
+              <span data-i18n="companion.show_quota">显示剩余额度</span><small aria-hidden="true">HTTPS Q3</small>
               <span class="menu-check" id="chk-agent-quota" aria-hidden="true">✓</span>
             </button>
+            <div class="companion-support-scope" id="quota-access" hidden>
+              <div id="quota-access-note" role="status"></div>
+              <button class="kb-pill" type="button" id="allow-quota-http" data-action="allow-quota-http" data-i18n="companion.allow_quota" aria-describedby="quota-access-note">允许查询</button>
+            </div>
             <div class="companion-config">
               <select id="companion-provider" aria-label="AI Agent" aria-describedby="companion-support-scope">
                 <option value="codex">Codex</option>

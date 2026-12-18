@@ -62,7 +62,7 @@ test('quota gestures wait for higher priorities, discard stale edges and never r
 async function enable(page: Page, initial: ReturnType<typeof sample>, visible = true) {
   await page.evaluate(({ initial, visible }) => {
     window.desktopTest.quota = initial;
-    window.desktopTest.patchSettings({ companionEnabled: true, showAgentSessions: visible });
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true, showAgentSessions: visible });
   }, { initial, visible });
 }
 

@@ -209,7 +209,7 @@ fn position_tip(app: &AppHandle) {
             let state = app.state::<AppState>();
             let settings = state.settings.lock().unwrap();
             if !settings.agent_session_list_enabled()
-                || !settings.show_agent_quota
+                || !settings.codex_quota_enabled()
                 || settings.companion_provider != content.quota.provider
             {
                 return None;

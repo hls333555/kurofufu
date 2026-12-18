@@ -1026,8 +1026,63 @@ html.win7-ulw-mode .floating-side-menu {
   overflow-wrap: anywhere;
 }
 
+#quota-access {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #bdcbd5;
+}
+
+#allow-quota-http {
+  margin-top: 5px;
+  padding-inline: 10px;
+  color: var(--fufu-accent-text);
+  border-color: rgba(var(--fufu-accent-rgb), .5);
+}
+
 .companion-start-error {
   color: #ff9a9a;
+}
+
+#quota-prompt:not([hidden]) {
+  position: fixed;
+  inset: 2px auto auto 50%;
+  transform: translateX(-50%);
+  z-index: 9997;
+  width: min(294px, calc(100% - 8px));
+  max-height: min(232px, calc(100% - 4px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border: 1px solid #497880;
+  border-radius: 13px;
+  background: #18262f;
+  color: #c5d8dc;
+  font: 12px/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  color-scheme: dark;
+}
+
+#quota-prompt-detail { overflow: auto; }
+#quota-prompt-title { color: #edf9f9; font-size: 14px; }
+#quota-prompt-detail p { margin-top: 4px; }
+#quota-prompt-detail p:last-child { color: #9fc4c8; font-size: 11px; }
+.quota-prompt-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.quota-prompt-actions button {
+  border: 0;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: #30464f;
+  color: #eaf7f6;
+  cursor: pointer;
+  font: 600 12px system-ui, sans-serif;
+}
+#quota-accept { color: #102a30; background: var(--fufu-accent); }
+.quota-prompt-actions button:hover { filter: brightness(1.12); }
+@media (max-width: 192px) {
+  #quota-prompt:not([hidden]) { padding: 5px; gap: 4px; }
+  .quota-prompt-actions { flex-wrap: wrap; gap: 3px; }
+  .quota-prompt-actions button { flex: 1 1 auto; padding: 3px; font-size: 10px; }
 }
 
 .codex-stack {

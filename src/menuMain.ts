@@ -274,7 +274,7 @@ function syncUI(): void {
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
   const next = { ...settings, ...patch };
-  if (patch.companionEnabled === undefined) {
+  if (patch.companionEnabled === undefined && patch.allowCodexQuotaHttp !== true) {
     settings = next;
     syncUI();
   }
@@ -562,7 +562,10 @@ async function bootstrap(): Promise<void> {
         void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
         break;
       case 'toggle-agent-quota':
-        void applySettingsPatch({ showAgentQuota: settings.showAgentQuota === false });
+        void applySettingsPatch({ showAgentQuota: settings.showAgentQuota === false, allowCodexQuotaHttp: false, codexQuotaPromptDismissed: true });
+        break;
+      case 'allow-quota-http':
+        void applySettingsPatch({ allowCodexQuotaHttp: true, codexQuotaPromptDismissed: true });
         break;
       case 'toggle-codex-compactions':
         void applySettingsPatch({ showCodexCompactionCounts: settings.showCodexCompactionCounts === false });
