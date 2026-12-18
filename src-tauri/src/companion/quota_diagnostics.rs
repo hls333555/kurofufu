@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 const LIMIT: u64 = 128 * 1024;
 const DURATION: Duration = Duration::from_secs(600);
-const FILE: &str = "quota-diagnostic.log";
+const FILE: &str = "quota-diagnostic-Q2.log";
 static LOG: OnceLock<Mutex<Log>> = OnceLock::new();
 
 struct Log {
@@ -51,7 +51,7 @@ pub(crate) fn start(s: &crate::config::AppSettings) {
         bytes: 0,
     }));
     event(format!(
-        "KuroFufu 1.5.0 Windows quota diagnostic Q1 limit=600s ai={} codex={} quota={} list={} hook={} customHome={} customSqlite={}",
+        "KuroFufu 1.5.0 Windows quota diagnostic Q2 limit=600s ai={} codex={} quota={} list={} hook={} customHome={} customSqlite={}",
         s.companion_enabled, s.companion_provider == "codex", s.show_agent_quota, s.show_agent_sessions,
         super::get_codex_hook_verified(), std::env::var_os("CODEX_HOME").is_some(), std::env::var_os("CODEX_SQLITE_HOME").is_some()
     ));

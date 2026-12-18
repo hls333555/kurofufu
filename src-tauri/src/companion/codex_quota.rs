@@ -45,6 +45,18 @@ struct Sample {
     windows: Vec<Window>,
 }
 
+impl Sample {
+    // An envelope with no supported periods is not a zero balance. Continue
+    // looking in this rollout and in other rollouts owned by the same user.
+    fn preferred_to(&self, known: &Self) -> bool {
+        let different_plans = matches!((&self.plan, &known.plan), (Some(a), Some(b)) if a != b);
+        if !different_plans && self.windows.is_empty() != known.windows.is_empty() {
+            return !self.windows.is_empty();
+        }
+        self.at > known.at
+    }
+}
+
 fn parse_sample(line: &[u8]) -> Option<Sample> {
     // Skip tool output and other non-usage records without assuming JSON field order.
     if !std::str::from_utf8(line).ok()?.contains(r#""rate_limits""#) {
@@ -263,7 +275,7 @@ impl CodexQuota {
                 && self
                     .samples
                     .get(&entry.owner)
-                    .is_none_or(|known| known.at < sample.at)
+                    .is_none_or(|known| sample.preferred_to(known))
             {
                 self.samples.insert(entry.owner.clone(), sample);
             }
@@ -366,15 +378,30 @@ impl CodexQuota {
         } else {
             "initial"
         });
-        let mut latest = None;
+        let mut latest: Option<Sample> = None;
         let complete = codex_rollouts::scan_reverse_lines(&mut file, start, stamp.1, |line| {
-            latest = parse_sample(line);
-            if latest.is_some() {
-                self.trace.count("parsed_sample");
-            } else {
+            let Some(candidate) = parse_sample(line) else {
                 diagnose_rejection(line, &mut self.trace);
+                return false;
+            };
+            if candidate.windows.is_empty() {
+                self.trace.count("empty_snapshot");
+                diagnose_rejection(line, &mut self.trace);
+            } else {
+                self.trace.count("parsed_sample");
             }
-            latest.is_some()
+            if latest
+                .as_ref()
+                .is_none_or(|known| candidate.preferred_to(known))
+            {
+                if latest.is_some() && !candidate.windows.is_empty() {
+                    self.trace.count("usable_behind_empty");
+                }
+                latest = Some(candidate);
+            }
+            latest
+                .as_ref()
+                .is_some_and(|sample| !sample.windows.is_empty())
         })
         .inspect_err(|e| self.trace.io("scan_failed", e))
         .ok()?;
@@ -384,7 +411,17 @@ impl CodexQuota {
         if latest.is_none() {
             self.trace.count("no_new_sample");
         }
-        let latest = latest.or_else(|| previous.and_then(|c| c.latest.clone()));
+        if let Some(cached) = previous.and_then(|c| c.latest.as_ref()) {
+            if latest
+                .as_ref()
+                .is_none_or(|candidate| cached.preferred_to(candidate))
+            {
+                if latest.is_some() && !cached.windows.is_empty() {
+                    self.trace.count("preserved_cached_quota");
+                }
+                latest = Some(cached.clone());
+            }
+        }
         self.files.insert(
             entry.path.clone(),
             Cursor {
@@ -410,18 +447,65 @@ fn diagnose_rejection(line: &[u8], trace: &mut Trace) {
         return;
     }
     let limits = &row["payload"]["rate_limits"];
-    trace.count(if limits.is_null() {
-        "missing_rate_limits"
-    } else if limits["limit_id"].as_str().is_some_and(|id| id != "codex") {
-        "other_bucket"
-    } else if row["timestamp"]
+    if limits.is_null() {
+        trace.count("missing_rate_limits");
+        return;
+    }
+    let other = limits["limit_id"].as_str().is_some_and(|id| id != "codex");
+    if other {
+        trace.count("other_bucket");
+    }
+    if row["timestamp"]
         .as_str()
         .is_none_or(|ts| chrono::DateTime::parse_from_rfc3339(ts).is_err())
     {
-        "invalid_timestamp"
-    } else {
-        "limit_schema_mismatch"
-    });
+        trace.count("invalid_timestamp");
+    }
+    if !limits.is_object() {
+        trace.count("limit_schema_mismatch");
+        return;
+    }
+    if limits.get("primary").is_none() && limits.get("secondary").is_none() {
+        trace.count("both_fields_absent");
+    } else if limits["primary"].is_null() && limits["secondary"].is_null() {
+        trace.count(if other {
+            "other_bucket_empty"
+        } else {
+            "both_periods_null"
+        });
+    }
+    for name in ["primary", "secondary"] {
+        let window = &limits[name];
+        if window.is_null() {
+            continue;
+        }
+        let minutes = window["window_minutes"].as_u64();
+        if other {
+            if matches!(minutes, Some(300 | 10080)) {
+                trace.count("other_bucket_standard_period");
+            }
+            continue;
+        }
+        if let Some(n) = minutes {
+            if !matches!(n, 300 | 10080) {
+                trace.count("unsupported_minutes");
+                trace
+                    .0
+                    .insert("duration_minutes_capped", n.min(525600) as i64);
+            }
+        } else {
+            trace.count("minutes_missing_or_invalid");
+        }
+        if window["used_percent"].as_f64().is_none_or(|v| v < 0.0) {
+            trace.count("usage_missing_or_invalid");
+        }
+        match window["resets_at"].as_u64() {
+            None => trace.count("reset_missing_or_invalid"),
+            Some(1_000_000_000_000..=9_999_999_999_999) => trace.count("reset_looks_like_ms"),
+            Some(n) if n > 253402300799 => trace.count("reset_out_of_range"),
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]
@@ -477,6 +561,69 @@ mod tests {
         assert_eq!(both.windows[1].minutes, 10080);
         data["payload"]["rate_limits"]["limit_id"] = json!("other");
         assert!(parse(&data).is_none());
+    }
+
+    #[test]
+    fn diagnostic_distinguishes_absent_periods_from_an_unrecognized_window() {
+        let mut trace = Trace::default();
+        let mut data = event(1, 83);
+        data["payload"]["rate_limits"]["primary"] = json!(null);
+        diagnose_rejection(data.to_string().as_bytes(), &mut trace);
+        assert_eq!(trace.0["both_periods_null"], 1);
+        let mut data = event(1, 83);
+        data["payload"]["rate_limits"]["primary"]["window_minutes"] = json!(1440);
+        diagnose_rejection(data.to_string().as_bytes(), &mut trace);
+        assert_eq!(trace.0["unsupported_minutes"], 1);
+        assert!(!trace.report().contains("83"));
+    }
+
+    #[test]
+    fn empty_snapshots_do_not_shadow_live_quota_at_start_or_during_polling() {
+        let dir =
+            std::env::temp_dir().join(format!("fufu-q2-{}-{}", std::process::id(), timestamp()));
+        fs::create_dir(&dir).unwrap();
+        let root = dir.canonicalize().unwrap();
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE threads(id TEXT,creator_account_id TEXT,creator_user_id TEXT,
+            rollout_path TEXT,recency_at_ms INTEGER,thread_source TEXT);",
+        )
+        .unwrap();
+        let mut files = Vec::new();
+        let epoch = 1767225600000u64;
+        for id in ["first", "second"] {
+            let path = root.join(format!("{id}.jsonl"));
+            let mut f = File::create(&path).unwrap();
+            writeln!(f, "{}", json!({"type":"session_meta","payload":{"id":id}})).unwrap();
+            db.execute(
+                "INSERT INTO threads VALUES (?1,'same','user',?2,?3,'user')",
+                rusqlite::params![id, path.to_str().unwrap(), epoch as i64],
+            )
+            .unwrap();
+            files.push(f);
+        }
+        let empty = |s| {
+            let mut e = event(s, 0);
+            e["payload"]["rate_limits"]["primary"] = json!(null);
+            e
+        };
+        writeln!(files[0], "{}", event(1, 61)).unwrap();
+        writeln!(files[0], "{}", empty(2)).unwrap();
+        writeln!(files[1], "{}", empty(3)).unwrap();
+        let mut reader = CodexQuota::default();
+        let mut read = |sec: u64| {
+            reader
+                .refresh(&db, &root, None, epoch + sec * 1000)
+                .and_then(|v| v.first().map(|w| w.remaining))
+        };
+        assert_eq!(read(4), Some(39.0));
+        writeln!(files[0], "{}", empty(5)).unwrap();
+        assert_eq!(read(6), Some(39.0));
+        writeln!(files[1], "{}", event(7, 100)).unwrap();
+        assert_eq!(read(8), Some(0.0));
+        assert_eq!(read(101), None);
+        drop(files);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
