@@ -62,7 +62,7 @@ test('quota gestures wait for higher priorities, discard stale edges and never r
 async function enable(page: Page, initial: ReturnType<typeof sample>, visible = true) {
   await page.evaluate(({ initial, visible }) => {
     window.desktopTest.quota = initial;
-    window.desktopTest.patchSettings({ companionEnabled: true, showAgentSessions: visible });
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true, showAgentSessions: visible });
   }, { initial, visible });
 }
 
@@ -71,7 +71,66 @@ async function update(page: Page, next: ReturnType<typeof sample>, untilPoll = 1
   await page.clock.fastForward(untilPoll);
 }
 
-test('quota works without a visible card, keeps image reading live and clears on privacy or disable', async ({ desktop }) => {
+test('quota cache without a deadline fails closed and the 20 percent edge is unambiguous', async ({ desktop }) => {
+  await enable(desktop, sample(20.04, 20));
+  const bar = desktop.locator('.agent-quota');
+  await expect(bar).toHaveAccessibleName(/5 小时 >20%.*每周 20%/);
+  await expect(bar.locator('[data-low]')).toHaveCount(1);
+  await expect(bar.locator('[data-low]')).toHaveAttribute('data-minutes', '10080');
+  await desktop.evaluate(data => { window.desktopTest.quota = { ...data, cached: true }; }, sample(5, 10));
+  await desktop.clock.fastForward(10000);
+  await desktop.clock.runFor(100);
+  await expect(bar).toBeHidden();
+  expect((await pose(desktop)).quota).toBeUndefined();
+});
+
+test('quota invalidation hides the previous account before a slow response arrives', async ({ desktop }) => {
+  await enable(desktop, sample(null, 9));
+  const bar = desktop.locator('.agent-quota');
+  await expect(bar).toBeVisible();
+  await desktop.evaluate(data => {
+    window.desktopTest.quota = new Promise(resolve => setTimeout(() => resolve(data), 17000));
+  }, sample(null, 97, 2));
+  await desktop.clock.fastForward(10000);
+  await emit(desktop, 'kuro-quota-invalidated', 1);
+  await desktop.clock.runFor(100);
+  await expect(bar).toBeHidden();
+  expect((await pose(desktop)).quota).toBeUndefined();
+  await desktop.clock.fastForward(7000);
+  await emit(desktop, 'kuro-quota-invalidated', 1);
+  await expect(bar).toHaveAccessibleName(/97%/);
+  await expect(bar.locator('.quota-refill')).toHaveCount(0);
+});
+
+test('quota reset keeps only a brief comparison baseline for a single period', async ({ desktop }) => {
+  const initial = sample(null, 9);
+  initial.windows[0].resetsAt = await desktop.evaluate(() => Date.now() / 1000 + 5);
+  await enable(desktop, initial);
+  const bar = desktop.locator('.agent-quota');
+  await expect(bar).toBeVisible();
+  await update(desktop, sample(null, null), 5000);
+  await expect(bar).toBeHidden();
+  await update(desktop, sample(null, 100));
+  await desktop.clock.runFor(200);
+  await expect(bar.locator('.quota-refill')).toHaveCount(1);
+  expect((await pose(desktop)).quota?.transition).toBe('refill');
+});
+
+test('a missing quota period expires independently without a false refill', async ({ desktop }) => {
+  await enable(desktop, sample(9, 80));
+  await update(desktop, sample(null, 80));
+  await desktop.clock.runFor(100);
+  expect((await pose(desktop)).quota?.alarm).toBe(1);
+  for (let i = 0; i < 11; ++i) await update(desktop, sample(null, 80));
+  await desktop.clock.runFor(100);
+  expect((await pose(desktop)).quota).toBeUndefined();
+  await update(desktop, sample(100, 80));
+  await desktop.clock.runFor(100);
+  await expect(desktop.locator('.agent-quota .quota-refill')).toHaveCount(0);
+  expect((await pose(desktop)).quota).toBeUndefined();
+});
+
+test('standalone quota works with the session list disabled, keeps image reading live and clears on privacy or disable', async ({ desktop }) => {
   await enable(desktop, sample(41, 63), false);
   await emit(desktop, 'kuro-companion', [{
     status: 'reading', revision: 1, source: 'Codex', ttlMs: 180000, readingKind: 'image',
@@ -82,20 +141,25 @@ test('quota works without a visible card, keeps image reading live and clears on
   expect(reading.reading).toMatchObject({ kind: 'image', reach: 1 });
   expect(reading.quota).toMatchObject({ transition: 'low', battery: 1, look: 1 });
   expect(await calls(desktop, 'get_agent_quota')).toHaveLength(2);
-  await expect(desktop.locator('.agent-quota')).toBeHidden();
+  await expect(desktop.locator('.agent-quota')).toBeVisible();
+  await expect(desktop.locator('.codex-stack-header')).toBeHidden();
+  await expect(desktop.locator('.codex-stack-panel')).toHaveCSS('height', '28px');
   await desktop.clock.runFor(1900);
   const tired = await pose(desktop);
   expect(tired.quota).toMatchObject({ fatigue: 1, task: true, sigh: 0, nod: 0 });
   expect(tired.reading?.scan).not.toBe(reading.reading?.scan);
   await emit(desktop, 'kuro-privacy', true);
+  await expect(desktop.locator('#codex-stack')).toBeHidden();
   await desktop.clock.runFor(200);
   expect((await pose(desktop)).quota).toBeUndefined();
   await desktop.clock.fastForward(10_000);
   expect(await calls(desktop, 'get_agent_quota')).toHaveLength(2);
   await emit(desktop, 'kuro-privacy', false);
   await desktop.clock.runFor(250);
+  await expect(desktop.locator('.agent-quota')).toBeVisible();
   expect((await pose(desktop)).quota).toMatchObject({ fatigue: 1, battery: 0 });
   await desktop.evaluate(() => window.desktopTest.patchSettings({ showAgentQuota: false }));
+  await expect(desktop.locator('#codex-stack')).toBeHidden();
   await desktop.clock.runFor(200);
   expect((await pose(desktop)).quota).toBeUndefined();
 });

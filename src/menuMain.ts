@@ -1,4 +1,4 @@
-import { type CompanionSettings, bindCompanionMenu, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
+import { type CompanionSettings, bindCompanionMenu, ordinarySettings, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
 import { FUFU_ID } from './fufuMotion';
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
@@ -65,6 +65,7 @@ interface UpdateProgressEvent {
 
 type MenuTabId = 'appearance' | 'system';
 
+let settingsRevision = 0;
 let settings: AppSettings = {
   x: null,
   y: null,
@@ -273,13 +274,16 @@ function syncUI(): void {
 }
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
+  const revision = ++settingsRevision;
   const next = { ...settings, ...patch };
   if (patch.companionEnabled === undefined) {
     settings = next;
     syncUI();
   }
   try {
-    settings = await invoke<AppSettings>('update_settings', { patch: next });
+    const updated = await invoke<AppSettings>('update_settings', { patch: ordinarySettings(next) });
+    if (revision !== settingsRevision) return;
+    settings = updated;
     syncUI();
   } catch (err) {
     console.error('Failed to update settings:', err);
@@ -401,13 +405,19 @@ async function bootstrap(): Promise<void> {
 
   let inTauri = true;
   try {
+    await listen<AppSettings>('kuro-settings', (ev) => {
+      settingsRevision++;
+      settings = ev.payload;
+      syncUI();
+    });
+    const revision = ++settingsRevision;
     const [loadedSettings, ver, cachedUpd, resolvedLoc] = await Promise.all([
       invoke<AppSettings>('get_settings'),
       invoke<string>('get_app_version'),
       invoke<UpdateInfo | null>('get_cached_update_info').catch(() => null),
       invoke<string>('get_system_locale').catch(() => ''),
     ]);
-    settings = loadedSettings;
+    if (revision === settingsRevision) settings = loadedSettings;
     if (ver) {
       currentAppVersion = ver;
     }
@@ -561,9 +571,6 @@ async function bootstrap(): Promise<void> {
       case 'toggle-agent-sessions':
         void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
         break;
-      case 'toggle-agent-quota':
-        void applySettingsPatch({ showAgentQuota: settings.showAgentQuota === false });
-        break;
       case 'toggle-codex-compactions':
         void applySettingsPatch({ showCodexCompactionCounts: settings.showCodexCompactionCounts === false });
         break;
@@ -615,11 +622,6 @@ async function bootstrap(): Promise<void> {
 
   if (!inTauri) return;
 
-  await listen<AppSettings>('kuro-settings', (ev) => {
-    settings = ev.payload;
-    syncUI();
-  });
-
   await listen<UpdateProgressEvent>('kuro-update-status', (ev) => {
     if (ev.payload.info) {
       cachedUpdateInfo = ev.payload.info;
@@ -642,12 +644,13 @@ async function bootstrap(): Promise<void> {
 
   await listen('kuro-menu-opened', async () => {
     try {
+      const revision = ++settingsRevision;
       const [latestSettings, cachedUpd, resolvedLoc] = await Promise.all([
         invoke<AppSettings>('get_settings'),
         invoke<UpdateInfo | null>('get_cached_update_info').catch(() => null),
         invoke<string>('get_system_locale').catch(() => ''),
       ]);
-      settings = latestSettings;
+      if (revision === settingsRevision) settings = latestSettings;
       if (cachedUpd) {
         cachedUpdateInfo = cachedUpd;
       }

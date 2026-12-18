@@ -2,7 +2,7 @@ import { FUFU_ID } from './fufuMotion';
 import { mcp as mcpAvailable } from './features.json';
 import './style.css';
 import { AgentCompanion, type CompanionStatus } from './agentCompanion';
-import { type CompanionSettings, bindCompanionMenu, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
+import { type CompanionSettings, bindCompanionMenu, ordinarySettings, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
 import { CodexThreadStack } from './codexThreadStack';
 import { CODEX_POPUP_TITLE_EVENT, type CodexThread } from './codexThreadRow';
 import { invoke } from '@tauri-apps/api/core';
@@ -141,6 +141,7 @@ let twinTailPickerStatusOverride: string | null = null;
 let systemLocale: string | null = null;
 const ARROW_KEY_IDS = new Set(['up', 'down', 'left', 'right']);
 
+let settingsRevision = 0;
 let settings: AppSettings = {
   x: null,
   y: null,
@@ -205,6 +206,8 @@ let webgl3dUnavailable = false;
 let isWin7Ulw = false;
 let active3d = false;
 let privacyActive = false;
+let codexHookReady = false;
+let quotaPromptReady = false;
 let gameActive = false;
 
 window.addEventListener('resize', () => engine3d?.resize());
@@ -362,7 +365,9 @@ function updateScaleSliderVisual(scaleVal: number): void {
 }
 
 function syncAgentSessionVisibility(privacy = privacyActive): void {
-  codexStack.configure(settings, privacy);
+  const canPrompt = quotaPromptReady && codexHookReady && !settings.clickThroughLocked
+    && !twinTailPickerOpen && updateToastEl.classList.contains('hidden');
+  codexStack.configure(settings, privacy, canPrompt);
 }
 
 function receiveCodexThreads(threads: CodexThread[]): void {
@@ -554,10 +559,13 @@ async function openTwinTailPicker(): Promise<void> {
   if (twinTailPickerOpen || twinTailPickerLoading) return;
   twinTailPickerLoading = true;
   try {
-    settings = await invoke<AppSettings>('get_settings');
+    const revision = ++settingsRevision;
+    const loaded = await invoke<AppSettings>('get_settings');
+    if (revision === settingsRevision) settings = loaded;
     twinTailPickerSelection = new Set(settings.twinTailKeyIds ?? DEFAULT_TWIN_TAIL_KEY_IDS);
     twinTailPickerStatusOverride = null;
     twinTailPickerOpen = true;
+    syncAgentSessionVisibility();
     closeContextMenu();
     twinTailPickerBarEl.classList.remove('hidden');
     syncMenuUI();
@@ -572,6 +580,7 @@ async function openTwinTailPicker(): Promise<void> {
 function closeTwinTailPicker(): void {
   if (!twinTailPickerOpen || twinTailPickerSaving) return;
   twinTailPickerOpen = false;
+  syncAgentSessionVisibility();
   twinTailPickerStatusOverride = null;
   twinTailPickerSelection.clear();
   twinTailPickerBarEl.classList.add('hidden');
@@ -634,9 +643,11 @@ async function confirmTwinTailPicker(): Promise<void> {
   btnTwinTailDoneEl.disabled = true;
   btnTwinTailCancelEl.disabled = true;
   try {
-    settings = await invoke<AppSettings>('save_twin_tail_picker_selection', {
+    const revision = ++settingsRevision;
+    const saved = await invoke<AppSettings>('save_twin_tail_picker_selection', {
       keyIds: [...twinTailPickerSelection],
     });
+    if (revision === settingsRevision) settings = saved;
   } catch (error) {
     console.error('保存自定义尾巴按键失败', error);
     twinTailPickerStatusOverride = '保存失败，请重试';
@@ -652,12 +663,15 @@ async function confirmTwinTailPicker(): Promise<void> {
 }
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
+  const revision = ++settingsRevision;
   const next = { ...settings, ...patch };
   if (patch.companionEnabled === undefined) {
     settings = next;
     syncMenuUI();
   }
-  settings = await invoke<AppSettings>('update_settings', { patch: next });
+  const updated = await invoke<AppSettings>('update_settings', { patch: ordinarySettings(next) });
+  if (revision !== settingsRevision) return;
+  settings = updated;
   syncMenuUI();
 }
 
@@ -726,6 +740,7 @@ function hideUpdateToast(restorePendingUpdate = false): void {
   }
   if (!updateToastEl.classList.contains('hidden')) {
     updateToastEl.classList.add('hidden');
+    syncAgentSessionVisibility();
     void invoke('set_update_banner_open', { open: false });
     syncWin7OverlayFn?.(false);
   }
@@ -754,6 +769,7 @@ function showUpdateToast(
   btnToastUnlockEl.classList.toggle('hidden', !options.showUnlock);
   btnToastOpenEl.classList.toggle('hidden', !options.showOpen);
   updateToastEl.classList.remove('hidden');
+  syncAgentSessionVisibility();
   void invoke('set_update_banner_open', { open: true });
   requestAnimationFrame(() => syncWin7OverlayFn?.(false));
 
@@ -881,7 +897,10 @@ async function triggerManualUpdateCheck(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   bindQuickLaunchMenu();
-  bindCompanionMenu(provider => void applySettingsPatch({ companionProvider: provider }));
+  bindCompanionMenu(provider => void applySettingsPatch({ companionProvider: provider }), () => {
+    codexHookReady = true;
+    syncAgentSessionVisibility();
+  });
   engine.setFufuAppearance(FUFU_SKIN.id, FUFU_SKIN);
   engine.start();
 
@@ -891,13 +910,36 @@ async function bootstrap(): Promise<void> {
     if (shortcutBtn) shortcutBtn.style.display = 'none';
   }
 
+  await listen<AppSettings>('kuro-settings', (ev) => {
+    const prevLock = lastKnownLockState;
+    settingsRevision++;
+    settings = ev.payload;
+    lastKnownLockState = settings.clickThroughLocked;
+    syncMenuUI();
+    if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
+      if (settings.clickThroughLocked) {
+        showUpdateToast(formatLockedToastText(false), {
+          showUnlock: true,
+          autoHideMs: 4200,
+          kind: 'transient',
+        });
+      } else {
+        showUpdateToast(
+          window.innerWidth < 260 ? '🔓' : `🔓 ${t('toast.unlocked')}`,
+          { autoHideMs: 2200, kind: 'transient' },
+        );
+      }
+    }
+  });
+
   try {
+    const revision = ++settingsRevision;
     const [loadedSettings, loadedVer, resolvedLoc] = await Promise.all([
       invoke<AppSettings>('get_settings'),
       invoke<string>('get_app_version'),
       invoke<string>('get_system_locale').catch(() => ''),
     ]);
-    settings = loadedSettings;
+    if (revision === settingsRevision) settings = loadedSettings;
     lastKnownLockState = settings.clickThroughLocked;
     if (loadedVer) {
       appVersion = loadedVer;
@@ -983,27 +1025,6 @@ async function bootstrap(): Promise<void> {
       void applySettingsPatch({ scale: 1.0 });
     });
   }
-
-  await listen<AppSettings>('kuro-settings', (ev) => {
-    const prevLock = lastKnownLockState;
-    settings = ev.payload;
-    lastKnownLockState = settings.clickThroughLocked;
-    syncMenuUI();
-    if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
-      if (settings.clickThroughLocked) {
-        showUpdateToast(formatLockedToastText(false), {
-          showUnlock: true,
-          autoHideMs: 4200,
-          kind: 'transient',
-        });
-      } else {
-        showUpdateToast(
-          window.innerWidth < 260 ? '🔓' : `🔓 ${t('toast.unlocked')}`,
-          { autoHideMs: 2200, kind: 'transient' },
-        );
-      }
-    }
-  });
 
   await listen('kuro-open-twin-tail-picker', () => {
     void openTwinTailPicker();
@@ -1124,6 +1145,8 @@ async function bootstrap(): Promise<void> {
     syncAgentSessionVisibility();
     if (privacyActive) engine.setPrivacyMode(true);
   }
+  quotaPromptReady = true;
+  syncAgentSessionVisibility();
   if (companionSnapshot && !companionReceived) companion.receive(companionSnapshot.statuses, true);
   if (!codexThreadsReceived) receiveCodexThreads(companionSnapshot?.threads ?? []);
 
@@ -1403,9 +1426,6 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-agent-sessions':
         void applySettingsPatch({ showAgentSessions: settings.showAgentSessions === false });
-        break;
-      case 'toggle-agent-quota':
-        void applySettingsPatch({ showAgentQuota: settings.showAgentQuota === false });
         break;
       case 'toggle-codex-compactions':
         void applySettingsPatch({ showCodexCompactionCounts: settings.showCodexCompactionCounts === false });

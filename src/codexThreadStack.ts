@@ -6,7 +6,8 @@ import { getActiveLocale, t } from './i18n';
 
 export class CodexThreadStack {
   private readonly quota: AgentQuotaBar;
-  private quotaProvider?: string;
+  private readonly header: HTMLElement;
+  private readonly prompt = document.getElementById('quota-prompt')!;
   private readonly panel: HTMLElement;
   private readonly row: HTMLButtonElement;
   private readonly toggle: HTMLButtonElement;
@@ -33,6 +34,7 @@ export class CodexThreadStack {
     onQuota: (quota: AgentQuota | null) => void,
   ) {
     this.panel = root.querySelector('.codex-stack-panel')!;
+    this.header = root.querySelector('.codex-stack-header')!;
     this.quota = new AgentQuotaBar(root, () => this.syncBounds(), onQuota);
     this.row = createCodexThreadRow(onLaunchError);
     root.querySelector('.codex-stack-latest')!.append(this.row);
@@ -56,19 +58,26 @@ export class CodexThreadStack {
         this.toggle.focus();
       }
     });
-    new ResizeObserver(() => {
+    const observer = new ResizeObserver(() => {
       this.syncBounds();
       this.renderTitle();
-    }).observe(this.panel);
+    });
+    observer.observe(this.panel);
+    observer.observe(this.prompt);
     window.addEventListener('resize', () => this.syncBounds());
   }
 
-  public configure(settings: CompanionSettings, privacy: boolean): void {
-    this.quotaProvider = settings.companionEnabled && settings.showAgentQuota !== false && !privacy
+  public configure(settings: CompanionSettings, privacy: boolean, canPrompt: boolean): void {
+    this.prompt.hidden = !(canPrompt && !privacy && settings.companionEnabled
+      && (settings.companionProvider ?? 'codex') === 'codex' && settings.showAgentQuota !== false
+      && !settings.allowCodexQuotaHttp && !settings.codexQuotaPromptDismissed);
+    const quotaProvider = settings.companionEnabled && settings.showAgentQuota !== false
+      && settings.allowCodexQuotaHttp === true && !privacy
       ? settings.companionProvider ?? 'codex' : undefined;
     this.enabled = Boolean(settings.companionEnabled) && settings.showAgentSessions !== false;
     this.privacy = privacy;
     this.showCompactionCounts = settings.showCodexCompactionCounts !== false;
+    this.quota.configure(quotaProvider);
     this.render();
   }
 
@@ -85,6 +94,7 @@ export class CodexThreadStack {
   }
 
   public bounds(): DOMRect | null {
+    if (!this.prompt.hidden) return this.prompt.getBoundingClientRect();
     return this.root.hidden ? null : this.panel.getBoundingClientRect();
   }
 
@@ -110,15 +120,22 @@ export class CodexThreadStack {
   }
 
   private syncBounds(): void {
+    // A quota response can change the panel without a session event, and vice versa.
+    const sessionVisible = !this.header.hidden;
+    const quotaVisible = !this.quota.button.hidden;
+    const hidden = !sessionVisible && !quotaVisible;
+    if (this.root.hidden !== hidden) this.root.hidden = hidden;
     const rect = this.bounds();
     const bounds = rect ? [
       rect.left / window.innerWidth, rect.top / window.innerHeight,
       rect.right / window.innerWidth, rect.bottom / window.innerHeight,
     ] : null;
-    const key = JSON.stringify(bounds);
+    // The native window grows upward. Measure the real text wrap at this scale.
+    const promptHeight = !this.prompt.hidden && rect ? Math.min(255, Math.ceil(rect.bottom)) : 0;
+    const key = JSON.stringify([bounds, sessionVisible, quotaVisible, promptHeight]);
     if (key === this.boundsKey) return;
     this.boundsKey = key;
-    void invoke('set_codex_stack_bounds', { bounds }).catch(() => {});
+    void invoke('set_codex_stack_bounds', { bounds, sessionVisible, quotaVisible, promptHeight }).catch(() => {});
     this.onBoundsChanged();
   }
 
@@ -157,19 +174,18 @@ export class CodexThreadStack {
     const popupId = this.popupTooltipId;
     const popupTitle = this.expanded && popupId && this.displayed.indexOf(popupId) > 0
       ? this.threads.find(({ id }) => id === popupId)?.title : null;
-    const title = this.root.hidden ? null
+    const title = this.header.hidden ? null
       : (this.headerTitle && truncatedCodexTitle(this.row)) || popupTitle;
     if (this.tooltip.textContent !== (title ?? '')) this.tooltip.textContent = title ?? '';
     this.tooltip.hidden = !title;
   }
 
   private render(): void {
-    const active = this.enabled && !this.privacy ? this.threads : [];
+    const active = this.enabled && !this.privacy && this.prompt.hidden ? this.threads : [];
     if (active.length < 2) this.expanded = false;
-    this.root.hidden = !active.length;
-    this.quota.configure(this.quotaProvider, !this.root.hidden);
-    if (this.root.hidden) {
-      this.updateHover();
+    this.header.hidden = !active.length;
+    if (this.header.hidden) {
+      if (this.hoveredButton !== this.quota.button) this.updateHover();
       this.hideTitle();
     }
     this.root.dataset.expanded = String(this.expanded);

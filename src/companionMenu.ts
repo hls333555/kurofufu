@@ -6,6 +6,12 @@ import { supportsAgentQuota } from './agentQuota';
 type CompanionStartError = { kind: 'addressInUse'; port: number } | { kind: 'unavailable' };
 let startError: CompanionStartError | null = null;
 let codexHookVerified: boolean | undefined;
+type QuotaError = 'apiKey' | 'login' | 'unavailable' | 'temporary' | 'rateLimited';
+let quotaError: QuotaError | null = null;
+let quotaShown = false;
+let quotaAllowed = false;
+type QuotaAction = 'enable' | 'disable' | 'grant' | 'decline';
+let quotaSaveError: QuotaAction | undefined;
 
 const paths: Record<string, string> = {
   codex: '~/.codex/hooks.json',
@@ -69,6 +75,15 @@ export interface CompanionSettings {
   showAgentSessions?: boolean;
   showCodexCompactionCounts?: boolean;
   showAgentQuota?: boolean;
+  allowCodexQuotaHttp?: boolean;
+  codexQuotaPromptDismissed?: boolean;
+  quotaSaveError?: QuotaAction;
+}
+
+// Only an explicit quota action may write consent, even from a stale menu.
+export function ordinarySettings<T extends CompanionSettings>(settings: T) {
+  const { showAgentQuota, allowCodexQuotaHttp, codexQuotaPromptDismissed, quotaSaveError, ...rest } = settings;
+  return rest;
 }
 
 export function syncCompanionMenu(settings: CompanionSettings): void {
@@ -85,6 +100,10 @@ export function syncCompanionMenu(settings: CompanionSettings): void {
     provider.value = selectedProvider;
     provider.dispatchEvent(new Event('refresh-config'));
   }
+  quotaShown = enabled && showQuota;
+  quotaAllowed = settings.allowCodexQuotaHttp === true;
+  quotaSaveError = settings.quotaSaveError;
+  if (!quotaAllowed || !quotaShown || selectedProvider !== 'codex') quotaError = null;
   const quotaCheck = document.getElementById('chk-agent-quota');
   if (quotaCheck) quotaCheck.textContent = showQuota ? '✓' : '';
   document.getElementById('toggle-agent-quota')?.setAttribute('aria-pressed', String(showQuota));
@@ -111,6 +130,29 @@ function renderCodexOptions(): void {
   const isCodex = provider?.value === 'codex';
   document.getElementById('toggle-agent-quota')?.classList.toggle('hidden', !supportsAgentQuota(provider?.value));
   document.getElementById('toggle-codex-compactions')?.classList.toggle('hidden', !isCodex);
+  const warning = document.getElementById('quota-save-warning');
+  const promptError = document.getElementById('quota-prompt-error');
+  const failure = t(quotaSaveError === 'disable' && !quotaAllowed
+    ? 'companion.quota_revoke_failed' : 'companion.quota_save_failed');
+  if (warning) {
+    warning.hidden = !isCodex || !quotaSaveError;
+    document.getElementById('quota-save-message')!.textContent = failure;
+    // Retrying a grant must always use the explicit Allow button.
+    document.getElementById('quota-retry')!.hidden = quotaSaveError === 'grant';
+  }
+  if (promptError) {
+    promptError.hidden = !quotaSaveError;
+    promptError.textContent = failure;
+  }
+  const access = document.getElementById('quota-access');
+  const note = document.getElementById('quota-access-note');
+  const allow = document.getElementById('allow-quota-http');
+  if (access && note && allow) {
+    access.hidden = !isCodex || !quotaShown;
+    allow.hidden = quotaAllowed;
+    const message = !quotaAllowed ? 'consent' : quotaError ?? 'allowed';
+    note.textContent = t('companion.quota_' + message) + (quotaAllowed ? '' : ' ' + t('companion.quota_scope'));
+  }
   if (!status) return;
   status.hidden = !isCodex || codexHookVerified === undefined;
   if (status.hidden) return;
@@ -118,14 +160,32 @@ function renderCodexOptions(): void {
   if (status.textContent !== message) status.textContent = message;
 }
 
-async function watchCodexHookVerification(): Promise<void> {
+async function watchQuotaError(): Promise<void> {
+  let receivedEvent = false;
+  try {
+    await listen<QuotaError | null>('kuro-quota-error', ({ payload }) => {
+      receivedEvent = true;
+      quotaError = payload;
+      renderCodexOptions();
+    });
+    const initial = await invoke<QuotaError | null>('get_agent_quota_error');
+    if (!receivedEvent) quotaError = initial;
+    renderCodexOptions();
+  } catch {
+    // The settings preview can run without Tauri.
+  }
+}
+
+async function watchCodexHookVerification(onVerified?: () => void): Promise<void> {
   try {
     await listen<boolean>('kuro-codex-hook-verified', ({ payload }) => {
       codexHookVerified ||= payload;
+      if (payload) onVerified?.();
       renderCodexOptions();
     });
     const verified = await invoke<boolean>('get_codex_hook_verified');
     codexHookVerified ||= verified === true;
+    if (verified) onVerified?.();
     renderCodexOptions();
   } catch {
     // The settings preview can run without Tauri.
@@ -164,7 +224,32 @@ export async function watchCompanionStartError(onChange?: (message: string) => v
   }
 }
 
-export function bindCompanionMenu(onProviderChange: (provider: string) => void): void {
+function bindQuotaActions(): void {
+  let saving = false;
+  const prompt = document.getElementById('quota-prompt');
+  const toggle = document.getElementById('toggle-agent-quota')!;
+  const change = async (action?: QuotaAction) => {
+    if (!action || saving) return;
+    saving = true;
+    try {
+      await invoke('set_quota_access', { action });
+    } catch {
+      quotaSaveError = action;
+      renderCodexOptions();
+    } finally {
+      saving = false;
+    }
+  };
+  toggle.addEventListener('click', () => void change(toggle.getAttribute('aria-pressed') === 'true' ? 'disable' : 'enable'));
+  document.getElementById('allow-quota-http')!.addEventListener('click', () => void change('grant'));
+  document.getElementById('quota-retry')!.addEventListener('click', () => {
+    if (quotaSaveError !== 'grant') void change(quotaSaveError);
+  });
+  prompt?.querySelector('#quota-accept')?.addEventListener('click', () => { if (!prompt.hidden) void change('grant'); });
+  prompt?.querySelector('#quota-later')?.addEventListener('click', () => { if (!prompt.hidden) void change('decline'); });
+}
+
+export function bindCompanionMenu(onProviderChange: (provider: string) => void, onVerified?: () => void): void {
   const select = document.querySelector<HTMLSelectElement>('#companion-provider');
   const button = document.querySelector<HTMLButtonElement>('#copy-companion');
   const hint = document.querySelector<HTMLElement>('#companion-copy-status');
@@ -213,5 +298,7 @@ export function bindCompanionMenu(onProviderChange: (provider: string) => void):
     }
   });
   void prepare();
-  void watchCodexHookVerification();
+  void watchCodexHookVerification(onVerified);
+  bindQuotaActions();
+  void watchQuotaError();
 }

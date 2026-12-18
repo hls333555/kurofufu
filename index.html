@@ -9,9 +9,21 @@
     <div id="companion-live" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);pointer-events:none"></div>
     <canvas id="pet-canvas"></canvas>
     <canvas id="pet-canvas-3d" class="hidden"></canvas>
+    <section id="quota-prompt" role="dialog" aria-labelledby="quota-prompt-title" aria-describedby="quota-prompt-detail" hidden>
+      <div id="quota-prompt-detail">
+        <strong id="quota-prompt-title" data-i18n="companion.quota_title">显示 Codex 剩余额度？</strong>
+        <div id="quota-prompt-error" class="companion-start-error" role="alert" hidden></div>
+        <p data-i18n="companion.quota_consent"></p>
+        <p data-i18n="companion.quota_scope"></p>
+      </div>
+      <div class="quota-prompt-actions">
+        <button type="button" id="quota-later" data-i18n="companion.quota_later">暂不</button>
+        <button type="button" id="quota-accept" data-i18n="companion.allow_quota">允许查询</button>
+      </div>
+    </section>
     <section id="codex-stack" class="codex-stack" aria-label="Codex" hidden>
       <div class="codex-stack-panel">
-        <div class="codex-stack-header">
+        <div class="codex-stack-header" hidden>
           <div class="codex-stack-latest"></div>
           <button class="codex-stack-toggle" type="button" aria-haspopup="dialog" aria-expanded="false">
             <span aria-hidden="true"></span><span aria-hidden="true" class="codex-stack-chevron"></span>
@@ -91,10 +103,18 @@
           <span data-i18n="companion.show_compactions">显示会话压缩次数</span>
           <span class="menu-check" id="chk-codex-compactions" aria-hidden="true">✓</span>
         </button>
-        <button class="menu-item hidden" id="toggle-agent-quota" data-action="toggle-agent-quota" type="button" aria-pressed="true">
+        <button class="menu-item hidden" id="toggle-agent-quota" type="button" aria-pressed="true">
           <span data-i18n="companion.show_quota">显示剩余额度</span>
           <span class="menu-check" id="chk-agent-quota" aria-hidden="true">✓</span>
         </button>
+        <div class="companion-start-error" id="quota-save-warning" role="alert" hidden>
+          <div id="quota-save-message"></div>
+          <button type="button" class="kb-pill" id="quota-retry" data-i18n="companion.quota_retry">重试保存</button>
+        </div>
+        <div class="companion-support-scope" id="quota-access" hidden>
+          <div id="quota-access-note" role="status"></div>
+          <button class="kb-pill" type="button" id="allow-quota-http" data-i18n="companion.allow_quota" aria-describedby="quota-access-note">允许查询</button>
+        </div>
         <div class="companion-config">
           <select id="companion-provider" aria-label="AI Agent" aria-describedby="companion-support-scope">
             <option value="codex">Codex</option>

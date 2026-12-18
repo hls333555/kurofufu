@@ -163,6 +163,15 @@ pub fn normalize_twin_tail_key_ids(raw: &[String]) -> Vec<String> {
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum QuotaAction {
+    Enable,
+    Disable,
+    Grant,
+    Decline,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -186,6 +195,23 @@ pub struct AppSettings {
     pub companion_provider: String,
     #[serde(default = "default_show_agent_info")]
     pub show_agent_quota: bool,
+    // The original display setting only authorized local data. Upgrades
+    // must not opt users into an authenticated network request.
+    #[serde(default)]
+    pub allow_codex_quota_http: bool,
+    #[serde(default)]
+    pub codex_quota_prompt_dismissed: bool,
+    // Published to the UI only, never restored from a settings snapshot.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub(crate) quota_save_error: Option<QuotaAction>,
+    // The main window reports the two rows independently. Neither is persisted.
+    #[serde(skip)]
+    pub session_header_visible: bool,
+    #[serde(skip)]
+    pub quota_bar_visible: bool,
+    // Height above the pet needed by the localized first-use dialog.
+    #[serde(skip)]
+    pub quota_prompt_height: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_launch_app: Option<String>,
     #[serde(default)]
@@ -228,18 +254,78 @@ pub struct AppSettings {
 }
 
 impl AppSettings {
+    // A full settings snapshot may be older than the user's latest consent decision.
+    pub(crate) fn preserve_quota(&mut self, current: &Self) {
+        self.show_agent_quota = current.show_agent_quota;
+        self.allow_codex_quota_http = current.allow_codex_quota_http;
+        self.codex_quota_prompt_dismissed = current.codex_quota_prompt_dismissed;
+        self.quota_save_error = current.quota_save_error;
+    }
+
+    pub(crate) fn change_quota(
+        &mut self,
+        action: QuotaAction,
+        persist: impl FnOnce(&Self) -> std::io::Result<()>,
+    ) {
+        use QuotaAction::*;
+        if action == Grant && (!self.companion_enabled || self.companion_provider != "codex"
+            || !self.show_agent_quota || self.allow_codex_quota_http)
+        {
+            return;
+        }
+        if action == Enable && self.show_agent_quota {
+            return;
+        }
+        let mut next = self.clone();
+        next.quota_save_error = None;
+        next.codex_quota_prompt_dismissed = true;
+        match action {
+            Enable => next.show_agent_quota = true,
+            Disable => next.show_agent_quota = false,
+            Grant | Decline => {}
+        }
+        next.allow_codex_quota_http = action == Grant;
+        if persist(&next).is_err() {
+            // Never activate a grant we could not save. A revocation always
+            // takes effect in memory, even if the previous file is read-only.
+            if matches!(action, Grant | Enable) {
+                if self.quota_save_error != Some(Disable) {
+                    self.quota_save_error = Some(action);
+                }
+                return;
+            }
+            next.quota_save_error = Some(action);
+        }
+        *self = next;
+    }
+
     pub(crate) fn agent_session_list_enabled(&self) -> bool {
         self.companion_enabled && self.show_agent_sessions
     }
 
-    // Match the CSS panel heights. Keep the bottom of the pet anchored when toggling quota.
+    pub(crate) fn codex_quota_enabled(&self) -> bool {
+        self.companion_enabled && self.show_agent_quota
+            && self.companion_provider == "codex" && self.allow_codex_quota_http
+    }
+
+    pub(crate) fn session_row_visible(&self) -> bool {
+        self.session_header_visible && self.agent_session_list_enabled()
+    }
+
+    pub(crate) fn quota_row_visible(&self) -> bool {
+        self.quota_bar_visible && self.codex_quota_enabled()
+    }
+
+    // Match the CSS panel heights. Keep the bottom of the pet anchored when rows change.
     pub(crate) fn session_card_height(&self) -> u8 {
-        if !self.agent_session_list_enabled() {
-            0
-        } else if self.show_agent_quota && self.companion_provider == "codex" {
-            57
-        } else {
-            44
+        if self.quota_prompt_height > 0 {
+            return self.quota_prompt_height;
+        }
+        match (self.session_row_visible(), self.quota_row_visible()) {
+            (true, true) => 57,
+            (true, false) => 44,
+            (false, true) => 28,
+            (false, false) => 0,
         }
     }
 
@@ -271,6 +357,12 @@ impl Default for AppSettings {
             show_codex_compaction_counts: default_show_codex_compaction_counts(),
             companion_provider: default_companion_provider(),
             show_agent_quota: true,
+            allow_codex_quota_http: false,
+            codex_quota_prompt_dismissed: false,
+            quota_save_error: None,
+            session_header_visible: false,
+            quota_bar_visible: false,
+            quota_prompt_height: 0,
             quick_launch_app: None,
             companion_enabled: false,
             companion_sound: false,
@@ -366,6 +458,11 @@ pub fn save_settings(settings: &AppSettings) {
 }
 
 pub fn try_save_settings(settings: &AppSettings) -> std::io::Result<()> {
+    if settings.quota_save_error.is_some() {
+        let mut disk = settings.clone();
+        disk.quota_save_error = None;
+        return write_local_json(&config_path(), &disk);
+    }
     write_local_json(&config_path(), settings)
 }
 
@@ -640,6 +737,9 @@ mod tests {
         assert!(parsed.show_codex_compaction_counts);
         assert_eq!(parsed.companion_provider, "codex");
         assert!(parsed.show_agent_quota);
+        assert!(!parsed.allow_codex_quota_http);
+        assert!(!parsed.codex_quota_prompt_dismissed);
+        assert!(!parsed.quota_bar_visible);
         assert!(parsed.quick_launch_app.is_none());
         assert!(parsed.mcp_enabled);
         assert_eq!(parsed.mcp_is_enabled(), crate::mcp::is_available());
@@ -654,6 +754,61 @@ mod tests {
         assert_eq!(canonical["fufuBreed"], "ragdoll");
         assert!(canonical.get("catBreed").is_none());
         assert!(canonical.get("soundEnabled").is_none());
+    }
+
+    #[test]
+    fn quota_http_requires_separate_consent_even_for_an_existing_enabled_profile() {
+        let mut s = AppSettings::default();
+        s.companion_enabled = true;
+        assert!(!s.codex_quota_enabled());
+        s.allow_codex_quota_http = true;
+        s.codex_quota_prompt_dismissed = true;
+        s.session_header_visible = true;
+        s.quota_bar_visible = true;
+        let mut saved: AppSettings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert!(saved.codex_quota_enabled());
+        assert!(saved.codex_quota_prompt_dismissed);
+        assert!(!saved.session_header_visible);
+        assert!(!saved.quota_bar_visible);
+        saved.show_agent_sessions = false;
+        assert!(saved.codex_quota_enabled());
+        saved.show_agent_quota = false;
+        assert!(!saved.codex_quota_enabled());
+        saved.show_agent_quota = true;
+        saved.companion_provider = "claude".into();
+        assert!(!saved.codex_quota_enabled());
+        saved.companion_provider = "codex".into();
+        saved.companion_enabled = false;
+        assert!(!saved.codex_quota_enabled());
+    }
+
+    #[test]
+    fn quota_consent_fails_closed_and_old_settings_cannot_restore_it() {
+        let mut s = AppSettings::default();
+        s.companion_enabled = true;
+        let fail = |_: &AppSettings| Err(std::io::ErrorKind::PermissionDenied.into());
+        s.change_quota(QuotaAction::Grant, fail);
+        assert!(!s.codex_quota_enabled());
+        assert_eq!(s.quota_save_error, Some(QuotaAction::Grant));
+        s.change_quota(QuotaAction::Grant, |_| Ok(()));
+        assert!(s.codex_quota_enabled());
+        let mut old = s.clone();
+        s.change_quota(QuotaAction::Disable, fail);
+        s.change_quota(QuotaAction::Enable, fail);
+        assert_eq!(s.quota_save_error, Some(QuotaAction::Disable));
+        assert!(!s.codex_quota_enabled());
+        old.preserve_quota(&s);
+        assert!(!old.allow_codex_quota_http && !old.show_agent_quota);
+        s.change_quota(QuotaAction::Disable, |saved| {
+            assert!(!saved.allow_codex_quota_http && !saved.show_agent_quota);
+            Ok(())
+        });
+        assert_eq!(s.quota_save_error, None);
+        s.change_quota(QuotaAction::Grant, |_| panic!("disabled"));
+        s.change_quota(QuotaAction::Enable, |_| Ok(()));
+        assert!(!s.codex_quota_enabled());
+        s.companion_provider = "claude".into();
+        s.change_quota(QuotaAction::Grant, |_| panic!("wrong provider"));
     }
 
     #[test]

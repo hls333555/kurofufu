@@ -81,6 +81,14 @@ export class QuotaMotion {
       this.started = undefined;
       this.deferred = false;
     }
+    // Forget expired history silently. Only a new reading can trigger a refill.
+    for (const minutes of sample?.forgottenPeriods ?? []) {
+      if (this.depleted.delete(minutes) && !this.depleted.size) {
+        this.transition = undefined;
+        this.started = undefined;
+        this.deferred = false;
+      }
+    }
     if (!sample?.windows.length) return;
     const previous = this.depleted.size > 0;
     // Missing/expired windows provide no evidence of a reset. Only a fresh

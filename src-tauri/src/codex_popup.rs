@@ -205,16 +205,13 @@ fn position_tip(app: &AppHandle) {
     };
     let content = get_agent_quota_tip();
     let placement = content.and_then(|content| {
-        let always_on_top = {
+        let (session_visible, always_on_top) = {
             let state = app.state::<AppState>();
             let settings = state.settings.lock().unwrap();
-            if !settings.agent_session_list_enabled()
-                || !settings.show_agent_quota
-                || settings.companion_provider != content.quota.provider
-            {
+            if !settings.quota_row_visible() || settings.companion_provider != content.quota.provider {
                 return None;
             }
-            settings.always_on_top
+            (settings.session_row_visible(), settings.always_on_top)
         };
         if crate::input_hook::password_privacy_active() || !crate::is_pet_visible(app) {
             return None;
@@ -223,6 +220,7 @@ fn position_tip(app: &AppHandle) {
             .lock()
             .unwrap()
             .as_ref()
+            .filter(|_| session_visible)
             .map_or(0, |p| p.threads.len());
         Some((
             layout(app)?.tip(rows, content.quota.windows.len()),
@@ -254,7 +252,7 @@ pub(crate) fn reposition(app: &AppHandle) {
     let (show_agent_sessions, always_on_top) = {
         let state = app.state::<AppState>();
         let settings = state.settings.lock().unwrap();
-        (settings.show_agent_sessions, settings.always_on_top)
+        (settings.session_row_visible(), settings.always_on_top)
     };
     let placement = rows
         .filter(|_| {
@@ -364,6 +362,19 @@ mod tests {
         assert_eq!(layout.tip(8, 2).1, 213);
         layout.pet.1 = 30;
         assert_eq!(layout.tip(0, 1).1, 93);
+    }
+
+    #[test]
+    fn quota_only_tip_anchors_to_the_compact_bar() {
+        let mut layout = Layout {
+            pet: (200, 300, 420, 440),
+            area: (0, 24, 1200, 800),
+            bounds: [0.15, 1.0 / 440.0, 0.85, 29.0 / 440.0],
+            scale: 1.0,
+        };
+        assert_eq!(layout.tip(0, 2).1, 301 - 6 - 97);
+        layout.pet.1 = 30;
+        assert_eq!(layout.tip(0, 1).1, 30 + 29 + 6);
     }
 
     #[test]

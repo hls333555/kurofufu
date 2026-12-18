@@ -5,14 +5,15 @@ import type {} from './observePose';
 export const selectedApp = '/Applications/Example.app';
 
 type Invocation = { command: string; args: Record<string, unknown> };
-type Payload = Record<string, unknown> | Record<string, unknown>[] | boolean | string | null;
+type Payload = Record<string, unknown> | Record<string, unknown>[] | boolean | string | number | null;
 
 declare global {
   interface Window {
     desktopTest: {
       calls: Invocation[];
       clipboardText: string;
-      quota: Payload;
+      quota: Payload | Promise<Payload>;
+      failQuotaSave?: boolean;
       mask: FufuHeadHitRegion['mask'] | null;
       transform: FufuHeadHitRegion['transform'] | null;
       emit(event: string, payload: Payload): void;
@@ -99,9 +100,14 @@ export const test = base.extend<{
             case 'get_system_locale': return 'zh-CN';
             case 'get_app_version': return '1.1.0';
             case 'get_companion_state': return { privacy: false, statuses: [] };
-            case 'get_agent_quota':
+            case 'get_agent_quota': {
               window.desktopTest.calls.push({ command, args });
-              return window.desktopTest.quota;
+              const result = await window.desktopTest.quota;
+              if (result && typeof result === 'object' && 'windows' in result && !result.cached) {
+                return { validUntilMs: Date.now() + 120_000, ...result };
+              }
+              return result;
+            }
             case 'get_codex_hook_verified': return false;
             case 'get_companion_start_error': return companionStartError;
             case 'get_companion_setup': {
@@ -114,7 +120,20 @@ export const test = base.extend<{
                       : `/Applications/KuroFufu.app/Contents/MacOS/KuroFufu --hook ${provider} Stop`,
                   }] }] } });
             }
+            case 'set_quota_access': {
+              const action = args.action;
+              window.desktopTest.calls.push({ command, args });
+              const failed = window.desktopTest.failQuotaSave;
+              const apply = !failed || action === 'disable' || action === 'decline';
+              window.desktopTest.patchSettings({
+                quotaSaveError: failed ? action : undefined,
+                ...(apply && { showAgentQuota: action !== 'disable', allowCodexQuotaHttp: action === 'grant',
+                  codexQuotaPromptDismissed: true }),
+              });
+              return;
+            }
             case 'update_settings': {
+              window.desktopTest.calls.push({ command, args });
               const patch = { ...(args.patch as Record<string, unknown>) };
               if (patch.companionEnabled && (companionPortBusy || companionStartError)) {
                 patch.companionEnabled = !companionPortBusy;

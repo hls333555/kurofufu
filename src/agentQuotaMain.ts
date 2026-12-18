@@ -35,7 +35,7 @@ function render(content: QuotaTip | null): void {
   const heading = document.createElement('strong');
   heading.textContent = quotaAgentName(content.quota.provider);
   const remaining = document.createElement('span');
-  remaining.textContent = t('companion.quota_left');
+  remaining.textContent = t(content.quota.cached ? 'companion.quota_cached' : 'companion.quota_left');
   const resetLabel = document.createElement('span');
   resetLabel.textContent = t('companion.quota_resets');
   summary.append(heading, remaining, resetLabel);

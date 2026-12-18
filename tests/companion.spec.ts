@@ -1421,7 +1421,7 @@ test('the session visibility setting closes the upper list and preserves activit
   await desktop.evaluate(() => window.desktopTest.patchSettings({ showAgentSessions: false }));
   await expect(stack).toBeHidden();
   expect((await calls(desktop, 'set_codex_popup')).at(-1)?.args).toEqual({ content: null });
-  expect((await calls(desktop, 'set_codex_stack_bounds')).at(-1)?.args).toEqual({ bounds: null });
+  expect((await calls(desktop, 'set_codex_stack_bounds')).at(-1)?.args).toEqual({ bounds: null, sessionVisible: false, quotaVisible: false, promptHeight: 0 });
   await emit(desktop, 'kuro-privacy', true);
   await emit(desktop, 'kuro-privacy', false);
   await emit(desktop, 'kuro-codex-threads', [{ ...threads[0], status: 'completed' }, threads[1]]);
@@ -1473,7 +1473,16 @@ test('AI integration options appear only while the mode is enabled', async ({ de
   await expect(quota).toHaveAccessibleName('显示剩余额度');
   await expect(options.locator('#toggle-codex-compactions + #toggle-agent-quota')).toBeVisible();
   await expect(quota).toHaveAttribute('aria-pressed', 'true');
+  const allow = options.locator('#allow-quota-http');
+  await expect(allow).toBeVisible();
+  await provider.selectOption('claude');
+  await expect(options.locator('#quota-access')).toBeHidden();
+  await provider.selectOption('codex');
+  await allow.click();
+  await expect(allow).toBeHidden();
+  await expect(options.locator('#quota-access-note')).toContainText('撤销授权');
   await quota.click();
+  await expect(options.locator('#quota-access')).toBeHidden();
   await expect(quota).toHaveAttribute('aria-pressed', 'false');
   await compactions.click();
   await expect(compactions).toHaveAttribute('aria-pressed', 'false');
@@ -1754,7 +1763,7 @@ test('the Codex stack opens the upper list and preserves order and expansion aft
   await emit(desktop, 'kuro-privacy', true);
   await expect(stack).toBeHidden();
   expect((await calls(desktop, 'set_codex_popup')).at(-1)?.args).toEqual({ content: null });
-  expect((await calls(desktop, 'set_codex_stack_bounds')).at(-1)?.args).toEqual({ bounds: null });
+  expect((await calls(desktop, 'set_codex_stack_bounds')).at(-1)?.args).toEqual({ bounds: null, sessionVisible: false, quotaVisible: false, promptHeight: 0 });
   await emit(desktop, 'kuro-privacy', false);
   await expect(latest).toBeVisible();
   await emit(desktop, 'kuro-codex-threads', threads.slice(0, 2));
@@ -2007,13 +2016,320 @@ test('OBS consumes companion state and privacy from the event stream', async ({ 
   await expect(live).toHaveText('Codex · Done');
 });
 
+test('quota grant and revocation failures require explicit retries', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.failQuotaSave = true;
+    window.desktopTest.patchSettings({ companionEnabled: true });
+  });
+  await emit(desktop, 'kuro-codex-hook-verified', true);
+  await desktop.locator('#quota-accept').click();
+  await expect(desktop.locator('#quota-prompt-error')).toBeVisible();
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(0);
+  await desktop.evaluate(() => { window.desktopTest.failQuotaSave = false; });
+  await desktop.locator('#quota-accept').click();
+  await expect(desktop.locator('#quota-prompt')).toBeHidden();
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(1);
+  await desktop.evaluate(() => {
+    window.desktopTest.failQuotaSave = true;
+    document.getElementById('toggle-agent-quota')!.click();
+  });
+  const warning = desktop.locator('#quota-save-warning');
+  await expect(warning).toHaveJSProperty('hidden', false);
+  await expect(warning).toContainText('重启后可能恢复查询');
+  await desktop.clock.fastForward(20000);
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(1);
+  await desktop.evaluate(() => {
+    window.desktopTest.failQuotaSave = false;
+    document.getElementById('quota-retry')!.click();
+  });
+  await expect(warning).toHaveJSProperty('hidden', true);
+  expect((await calls(desktop, 'set_quota_access')).map(call => call.args.action))
+    .toEqual(['grant', 'grant', 'disable', 'disable']);
+});
+
+test('a late menu snapshot and unrelated settings cannot re-grant quota', async ({ desktop }) => {
+  await desktop.goto('/menu.html');
+  await desktop.getByRole('tab', { name: '⚙️ 系统设置', exact: true }).click();
+  await desktop.evaluate(async () => {
+    window.desktopTest.patchSettings({ companionEnabled: true, showAgentQuota: true, allowCodexQuotaHttp: true });
+    const bridge = Reflect.get(window, '__TAURI_INTERNALS__');
+    const original = bridge.invoke;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    bridge.invoke = async (name: string, args: unknown) => {
+      const response = await original(name, args);
+      if (name === 'get_settings') await pending;
+      return response;
+    };
+    window.desktopTest.emit('kuro-menu-opened', null);
+    window.desktopTest.patchSettings({ showAgentQuota: false, allowCodexQuotaHttp: false });
+    release();
+  });
+  await expect(desktop.locator('#toggle-agent-quota')).toHaveAttribute('aria-pressed', 'false');
+  await desktop.locator('#toggle-codex-compactions').click();
+  const patch = (await calls(desktop, 'update_settings')).at(-1)!.args.patch;
+  for (const field of ['showAgentQuota', 'allowCodexQuotaHttp', 'codexQuotaPromptDismissed', 'quotaSaveError']) {
+    expect(patch).not.toHaveProperty(field);
+  }
+  await expect(desktop.locator('#toggle-agent-quota')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('first quota prompt waits for the hook and privacy, then remembers Not now', async ({ desktop }) => {
+  const prompt = desktop.locator('#quota-prompt');
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  await expect(prompt).toBeHidden();
+  await emit(desktop, 'kuro-privacy', true);
+  await emit(desktop, 'kuro-codex-hook-verified', true);
+  await expect(prompt).toBeHidden();
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionProvider: 'claude' }));
+  await emit(desktop, 'kuro-privacy', false);
+  await expect(prompt).toBeHidden();
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionProvider: 'codex' }));
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toContainText('chatgpt.com');
+  await expect(prompt).toContainText('切换账号后授权仍有效');
+  await desktop.setViewportSize({ width: 100, height: 100 });
+  await expect(desktop.locator('#quota-later')).toBeInViewport();
+  await desktop.locator('#quota-later').click();
+  await expect(prompt).toBeHidden();
+  await desktop.evaluate(() => {
+    window.desktopTest.patchSettings({ companionEnabled: false });
+    window.desktopTest.patchSettings({ companionEnabled: true });
+  });
+  await expect(prompt).toBeHidden();
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(0);
+});
+
+test('quota prompt grants access and the native layout tracks actual data with the list expanded', async ({ desktop }) => {
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  await emit(desktop, 'kuro-codex-hook-verified', true);
+  await emit(desktop, 'kuro-codex-threads', [
+    { id: 'a', title: '会话一', status: 'running' }, { id: 'b', title: '会话二', status: 'running' },
+  ]);
+  const prompt = desktop.locator('#quota-prompt');
+  const panel = desktop.locator('.codex-stack-panel');
+  const native = async () => (await calls(desktop, 'set_codex_stack_bounds')).at(-1)?.args;
+  await expect(prompt).toBeVisible();
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(0);
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ scale: 0.66 }));
+  await desktop.setViewportSize({ width: 277, height: 313 });
+  await desktop.clock.runFor(100);
+  const bottom = await prompt.evaluate(el => Math.ceil(el.getBoundingClientRect().bottom));
+  expect((await native())?.promptHeight).toBe(bottom);
+  // Mirror the native resize, then check the rendered head pixels for overlap.
+  await desktop.setViewportSize({ width: 277, height: Math.round((440 - 54) * .66 + bottom + 14) });
+  await expect.poll(() => desktop.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#pet-canvas')!;
+    return canvas.height === Math.round(innerHeight * devicePixelRatio);
+  })).toBe(true);
+  await desktop.clock.runFor(200);
+  const gap = await desktop.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#pet-canvas')!;
+    const ctx = canvas.getContext('2d')!;
+    const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const first = rgba.findIndex((value, i) => i % 4 === 3 && value > 64);
+    return Math.floor(first / (4 * canvas.width)) * innerHeight / canvas.height
+      - document.getElementById('quota-prompt')!.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeGreaterThan(6);
+  await desktop.locator('#quota-accept').click();
+  expect((await native())?.promptHeight).toBe(0);
+  await expect(prompt).toBeHidden();
+  await expect(panel).toHaveCSS('height', '44px');
+  expect(await native()).toMatchObject({ quotaVisible: false });
+  await desktop.locator('.codex-stack-toggle').click();
+  for (const visible of [true, false, true]) {
+    await desktop.evaluate(show => {
+      window.desktopTest.quota = show ? { provider: 'codex', epoch: 1, windows: [
+        { minutes: 10080, remaining: 50, resetsAt: Date.now() / 1000 + 8000 },
+      ] } : null;
+    }, visible);
+    await desktop.clock.fastForward(10_000);
+    await expect(panel).toHaveCSS('height', visible ? '57px' : '44px');
+    expect(await native()).toMatchObject({ quotaVisible: visible });
+    await expect(desktop.locator('.codex-stack-toggle')).toHaveAttribute('aria-expanded', 'true');
+  }
+});
+
+test('quota requires consent on upgrade and again after revocation, even with a verified hook', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { epoch: 5, provider: 'codex', windows: [
+      { minutes: 10080, remaining: 19, resetsAt: Math.floor(Date.now() / 1000) + 3600 },
+    ] };
+    window.desktopTest.patchSettings({ companionEnabled: true, showAgentQuota: true });
+  });
+  await emit(desktop, 'kuro-codex-hook-verified', true);
+  await emit(desktop, 'kuro-codex-threads', [{ id: 'one', title: '工作中', status: 'running' }]);
+  await desktop.clock.fastForward(20_000);
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(0);
+  const bar = desktop.locator('.agent-quota');
+  await expect(bar).toBeHidden();
+  await desktop.locator('#pet-canvas').dispatchEvent('contextmenu');
+  const allow = desktop.locator('#allow-quota-http');
+  const note = desktop.locator('#quota-access-note');
+  await expect(allow).toHaveAccessibleDescription(/访问令牌和账号 ID.*chatgpt\.com/);
+  const click = (button: HTMLButtonElement) => button.click();
+  await allow.evaluate(click);
+  await expect(bar).toBeVisible();
+  await expect(allow).toBeHidden();
+  await expect(note).toContainText('撤销授权');
+  await desktop.clock.runFor(200);
+  expect((await pose(desktop)).quota?.fatigue).toBe(1);
+  await desktop.evaluate(() => { window.desktopTest.quota = null; });
+  await desktop.clock.fastForward(10_000);
+  await expect(bar).toBeHidden();
+  await desktop.clock.runFor(200);
+  expect((await pose(desktop)).quota).toBeUndefined();
+  for (const [reason, expected] of [['apiKey', '当前使用 API 模式，暂不支持额度查询'], ['login', '登录'], ['temporary', '暂时中断'], ['rateLimited', '受限'], ['unavailable', '无法获取']]) {
+    await emit(desktop, 'kuro-quota-error', reason);
+    await expect(note).toContainText(expected);
+  }
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { epoch: 7, provider: 'codex', windows: [
+      { minutes: 10080, remaining: 97, resetsAt: Math.floor(Date.now() / 1000) + 3600 },
+    ] };
+  });
+  await emit(desktop, 'kuro-quota-error', null);
+  await desktop.clock.fastForward(10_000);
+  await expect(bar).toHaveAccessibleName('Codex 剩余额度 · 每周 97%');
+  await expect(bar.locator('.quota-refill')).toHaveCount(0);
+  await expect(note).toContainText('撤销授权');
+  const toggle = desktop.locator('#toggle-agent-quota');
+  await toggle.evaluate(click);
+  await expect(desktop.locator('#quota-access')).toBeHidden();
+  await toggle.evaluate(click);
+  await expect(allow).toHaveJSProperty('hidden', false);
+  const count = (await calls(desktop, 'get_agent_quota')).length;
+  await desktop.clock.fastForward(20_000);
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(count);
+});
+
+test('standalone quota survives the last session leaving and responds to hover without a title', async ({ desktop }) => {
+  const stack = desktop.locator('#codex-stack');
+  const panel = stack.locator('.codex-stack-panel');
+  const bar = stack.locator('.agent-quota');
+  const header = stack.locator('.codex-stack-header');
+  const bounds = async () => (await calls(desktop, 'set_codex_stack_bounds')).at(-1)?.args;
+  const threads = [{ id: 'a', title: '长期工作中的会话'.repeat(8), status: 'running' }];
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { provider: 'codex', epoch: 1, windows: [
+      { minutes: 300, remaining: 20, resetsAt: Date.now() / 1000 + 500 },
+      { minutes: 10080, remaining: 76, resetsAt: Date.now() / 1000 + 8000 },
+    ] };
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
+  });
+  await expect(bar).toBeVisible();
+  await expect(header).toBeHidden();
+  await expect(panel).toHaveCSS('height', '28px');
+  await expect(bar).toHaveAccessibleName(/5 小时 20%.*每周 76%/);
+  await expect(bar.locator('[data-low]')).toHaveCount(1);
+  expect(await bounds()).toMatchObject({ sessionVisible: false, quotaVisible: true });
+  expect(await stack.evaluate(el => getComputedStyle(el, '::after').display)).toBe('none');
+  await emit(desktop, 'kuro-codex-threads', threads);
+  await expect(header).toBeVisible();
+  await expect(panel).toHaveCSS('height', '57px');
+  expect(await bounds()).toMatchObject({ sessionVisible: true, quotaVisible: true });
+  await stack.locator('.codex-stack-thread').hover();
+  await desktop.clock.runFor(800);
+  await expect(stack.locator('.codex-stack-tooltip')).toBeVisible();
+  await emit(desktop, 'kuro-codex-threads', []);
+  await expect(stack.locator('.codex-stack-tooltip')).toBeHidden();
+  await expect(header).toBeHidden();
+  await expect(panel).toHaveCSS('height', '28px');
+  await bar.hover();
+  await desktop.clock.runFor(300);
+  expect((await calls(desktop, 'set_agent_quota_tip')).at(-1)?.args.content).toMatchObject({
+    quota: { windows: [{ minutes: 300 }, { minutes: 10080 }] },
+  });
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(1);
+  await desktop.evaluate(() => { window.desktopTest.quota = null; });
+  await desktop.clock.fastForward(10_000);
+  await expect(stack).toBeHidden();
+  expect((await calls(desktop, 'set_agent_quota_tip')).at(-1)?.args.content).toBeNull();
+  expect(await bounds()).toMatchObject({ bounds: null, sessionVisible: false, quotaVisible: false });
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { provider: 'codex', epoch: 1, windows: [
+      { minutes: 10080, remaining: 74, resetsAt: Date.now() / 1000 + 8000 },
+    ] };
+  });
+  await desktop.clock.fastForward(10_000);
+  await expect(panel).toHaveCSS('height', '28px');
+  await expect(bar).toHaveAccessibleName('Codex 剩余额度 · 每周 74%');
+});
+
+test('a standalone quota bar expires while a refresh is pending after wake', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { provider: 'codex', epoch: 1, cached: true, validUntilMs: Date.now() + 120000,
+      windows: [{ minutes: 10080, remaining: 15, resetsAt: Date.now() / 1000 + 6000 }] };
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true, showAgentSessions: false });
+  });
+  const bar = desktop.locator('.agent-quota');
+  await expect(bar).toHaveAccessibleName(/上次剩余.*每周 15%/);
+  await bar.hover();
+  await desktop.clock.runFor(300);
+  expect((await calls(desktop, 'set_agent_quota_tip')).at(-1)?.args.content).toBeTruthy();
+  // Simulate a wall-clock jump without firing the scheduled expiry callback.
+  await desktop.clock.setSystemTime(await desktop.evaluate(() => Date.now() + 3600000));
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = new Promise<null>(resolve => window.setTimeout(() => resolve(null), 17000));
+  });
+  await desktop.clock.fastForward(10000);
+  await expect(desktop.locator('#codex-stack')).toBeHidden();
+  expect((await calls(desktop, 'set_agent_quota_tip')).at(-1)?.args.content).toBeNull();
+  expect((await calls(desktop, 'set_codex_stack_bounds')).at(-1)?.args.bounds).toBeNull();
+});
+
+test('turning off the session list closes the popup but leaves quota data and controls independent', async ({ desktop }) => {
+  const panel = desktop.locator('.codex-stack-panel');
+  const header = panel.locator('.codex-stack-header');
+  const bar = panel.locator('.agent-quota');
+  const threads = [
+    { id: 'a', title: '会话一', status: 'running' }, { id: 'b', title: '会话二', status: 'running' },
+  ];
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { provider: 'codex', epoch: 1, windows: [
+      { minutes: 10080, remaining: 40, resetsAt: Date.now() / 1000 + 8000 },
+    ] };
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
+  });
+  await emit(desktop, 'kuro-codex-threads', threads);
+  await panel.locator('.codex-stack-toggle').click();
+  await desktop.locator('#pet-canvas').dispatchEvent('contextmenu');
+  const toggle = desktop.locator('#toggle-agent-sessions');
+  const click = (el: HTMLButtonElement) => el.click();
+  await toggle.evaluate(click);
+  await expect(header).toBeHidden();
+  await expect(bar).toBeVisible();
+  await expect(panel).toHaveCSS('height', '28px');
+  expect((await calls(desktop, 'set_codex_popup')).at(-1)?.args.content).toBeNull();
+  await expect(desktop.locator('#toggle-agent-quota')).toHaveAttribute('aria-pressed', 'true');
+  await bar.dispatchEvent('pointerenter');
+  await desktop.clock.runFor(300);
+  await emit(desktop, 'kuro-codex-threads', [{...threads[1], title: '最新会话'}]);
+  await expect(header).toBeHidden();
+  expect((await calls(desktop, 'set_agent_quota_tip')).at(-1)?.args.content).toMatchObject({ quota: { provider: 'codex' } });
+  await toggle.evaluate(click);
+  await expect(header).toContainText('最新会话');
+  await expect(panel).toHaveCSS('height', '57px');
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(1);
+  await toggle.evaluate(click);
+  await desktop.locator('#toggle-agent-quota').evaluate(click);
+  await expect(panel).toBeHidden();
+  await desktop.clock.fastForward(20_000);
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(1);
+  await toggle.evaluate(click);
+  await expect(header).toBeVisible();
+  await expect(panel).toHaveCSS('height', '44px');
+  await expect(bar).toBeHidden();
+});
+
 test('agent quota switches windows and dismisses details on provider, visibility or privacy changes', async ({ desktop }) => {
   const reset = await desktop.evaluate(() => Math.floor(Date.now() / 1000) + 10000);
   const five = { minutes: 300, remaining: 76, resetsAt: reset };
   const week = { minutes: 10080, remaining: 43, resetsAt: reset + 20000 };
   await desktop.evaluate(windows => {
     window.desktopTest.quota = { provider: 'codex', windows };
-    window.desktopTest.patchSettings({ companionEnabled: true });
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
   }, [five, week]);
   await emit(desktop, 'kuro-codex-threads', [
     { id: 'active', title: '会话一', status: 'running' },
@@ -2068,6 +2384,29 @@ test('agent quota switches windows and dismisses details on provider, visibility
   expect(await calls(desktop, 'open_codex_thread')).toEqual([]);
 });
 
+test('a temporary quota failure keeps the row stable only up to the original deadline', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { provider: 'codex', epoch: 4, validUntilMs: Date.now() + 15000,
+      windows: [{ minutes: 10080, remaining: 18, resetsAt: Math.floor(Date.now() / 1000) + 600 }] };
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
+  });
+  await emit(desktop, 'kuro-codex-threads', [{ id: 'one', title: '工作中', status: 'running' }]);
+  const bar = desktop.locator('.agent-quota');
+  const panel = desktop.locator('.codex-stack-panel');
+  await expect(panel).toHaveCSS('height', '57px');
+  await desktop.evaluate(() => { window.desktopTest.quota = { ...window.desktopTest.quota as object, cached: true }; });
+  await desktop.clock.fastForward(10000);
+  await expect(bar).toHaveAccessibleName('Codex 剩余额度 · 上次剩余 · 每周 18%');
+  await expect(panel).toHaveCSS('height', '57px');
+  await expect(bar.locator('.quota-refill')).toHaveCount(0);
+  await desktop.clock.fastForward(5001);
+  await expect(bar).toBeHidden();
+  await expect(panel).toHaveCSS('height', '44px');
+  await desktop.clock.fastForward(5000);
+  await expect(bar).toBeHidden();
+  expect(await calls(desktop, 'get_agent_quota')).toHaveLength(3);
+});
+
 test('quota tooltip localizes reset times and clears both rows on dismissal', async ({ desktop }) => {
   await desktop.goto('/agent-quota.html');
   await desktop.setViewportSize({ width: 264, height: 97 });
@@ -2104,6 +2443,8 @@ test('quota tooltip localizes reset times and clears both rows on dismissal', as
   await expect(tip.locator('time')).toHaveText(['2小时 5分钟', '1天']);
   await desktop.clock.runFor(2100);
   await expect(tip.locator('time')).toHaveText(['2小时 5分钟', '23小时 59分钟']);
+  await emit(desktop, 'kuro-agent-quota-tip', { language: 'zh-CN', quota: { provider: 'codex', windows, cached: true } });
+  await expect(tip.locator('header > *')).toHaveText(['Codex', '上次剩余', '距重置']);
   await emit(desktop, 'kuro-agent-quota-tip', null);
   await expect(tip).toBeHidden();
 });
@@ -2120,7 +2461,7 @@ test('quota recovery fills only the restored period after a reset gap and isolat
     });
   };
   await update(12, 1, now + 5);
-  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true }));
   await emit(desktop, 'kuro-codex-threads', [{ id: 'one', title: '工作中', status: 'running' }]);
   const bar = desktop.locator('.agent-quota');
   const fills = bar.locator('.quota-track > span');
@@ -2164,7 +2505,7 @@ test('low quota leaves real task props, the sweat chain and the full dizzy orbit
     window.desktopTest.quota = { epoch: 1, provider: 'codex', windows: [
       { minutes: 10080, remaining: 16, resetsAt: Math.floor(Date.now() / 1000) + 3600 },
     ] };
-    window.desktopTest.patchSettings({ companionEnabled: true });
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
   });
   await emit(desktop, 'kuro-companion', [status('running', 10)]);
   await desktop.clock.runFor(1350);
