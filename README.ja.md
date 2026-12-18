@@ -18,15 +18,15 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 [ダウンロード](https://github.com/hls333555/kurofufu/releases/latest) · [ブラウザ体験版をローカルで起動](#playground)
 
-## v1.5.0 の主な変更
+## v1.6.0 の主な変更
 
 **AI 連携モード（ベータ版）**。デスクトップ設定で有効にし、「AI に設定を任せる」で Codex に接続したら、Codex でフックを信頼してください。実行中・完了・エラーのセッションを一覧で確認し、クリックで該当のセッションを開けます。Fufu はタスクの進捗に合わせて反応し、アニメーションを OBS に表示できます。通知音も設定できます。今回の動作確認は Codex のみです。
 
-**Codex の残りの利用枠**。セッションカードの下部に、ローカル記録に応じて 5 時間枠や週間枠の残量を表示します。カーソルを合わせると残量の割合とリセットまでの時間を確認できます。いずれかの残量が 20% 以下になると、Fufu の髪飾りが赤くゆっくり明滅します。残量が回復すると対応するバーが滑らかに伸び、すべての利用枠が 20% を超えると Fufu がうれしそうにツインテールを揺らします。
+**Codex の利用枠**。Codex と接続したら、Fufu の頭上または「システム設定 → AI 連携モード → 残りの利用枠を表示」で「許可する」を選びます。契約に応じて 5 時間枠や週間枠の残量を表示します。カーソルを合わせるとリセットまでの時間を確認できます。セッション一覧が空のときや非表示のときも残量バーが表示され、残量の低下や回復に合わせて Fufu が反応します。
 
-「システム設定 → AI 連携モード → 残りの利用枠を表示」をオフにすると、バーと Fufu の残量に応じた反応を無効にできます。アカウント切り替え後は、Codex が新しい利用記録を保存するまで表示されない場合があります。
+**照会の許可**。許可すると、通常は毎分、この端末の Codex アクセストークンとアカウント ID を HTTPS で `chatgpt.com` に送信します。再起動やアカウントの切り替え後も許可は有効です。「残りの利用枠を表示」をオフにすると許可を取り消せます。取り消しを保存できなかった場合は、再起動前に「再保存」を選んでください。一時的な通信障害時は、最長 2 分間、前回取得した残量を表示します。API キーの使用中は照会を停止し、許可が有効な場合は ChatGPT で再ログインすると自動で再開します。
 
-[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.5.0 リリースノート](.github/release-notes/v1.5.0.md)
+[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.6.0 リリースノート](.github/release-notes/v1.6.0.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Codex のサンプルセッションに合わせて Fufu が読み取り、入力、コマンド実行、完了の動きを見せる AI 連携デモ" /></a>
@@ -44,13 +44,13 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 ## 📥 ダウンロードと対応環境
 
-インストーラーとリリースノートは [KuroFufu v1.5.0](https://github.com/hls333555/kurofufu/releases/tag/v1.5.0) に掲載されます。下記の手順でソースからビルドすることもできます。
+インストーラーとリリースノートは [KuroFufu v1.6.0](https://github.com/hls333555/kurofufu/releases/tag/v1.6.0) に掲載されます。下記の手順でソースからビルドすることもできます。
 
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
-| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-1.5.0-x64-setup.exe) |
-| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.app.tar.gz) |
-| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
+| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-1.6.0-x64-setup.exe) |
+| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-macos-arm64.app.tar.gz) |
+| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
 
@@ -129,7 +129,7 @@ GitHub が 3 プラットフォームをビルドし、Windows と Linux のパ�
 
 ## 📈 リリースと開発状況
 
-現在のソースバージョンは **1.5.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
+現在のソースバージョンは **1.6.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
 
 ## ☕ フィードバックと応援
 

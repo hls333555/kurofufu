@@ -18,15 +18,15 @@ KuroFufu is an independently maintained fork of KuroCat. [Original KuroCat repos
 
 [Download](https://github.com/hls333555/kurofufu/releases/latest) · [Run the web playground locally](#playground)
 
-## What's New in v1.5.0
+## What's New in v1.6.0
 
 **AI Integration Mode (beta).** Enable it in desktop settings, use **Set up with AI** to connect Codex, then trust the hooks in Codex. Fufu shows running, completed, and failed sessions. Click a session to open it in Codex. Fufu reacts to task progress, with OBS animation mirroring and optional status sounds. Codex is the only client tested for this release.
 
-**Codex usage limits.** The session card shows remaining usage for the five-hour or weekly periods reported by Codex on this device. Hover for percentages and reset countdowns. Fufu’s hair clips pulse red when any period has 20% or less remaining. Each bar fills smoothly as its quota recovers. Once all periods are above 20%, Fufu gives her twin tails a happy wag.
+**Codex subscription usage.** After connecting Codex, select **Allow requests** above Fufu or under **System Settings → AI Integration Mode → Show remaining usage**. The bars show the five-hour or weekly limits available on your plan. Hover for reset countdowns. The bars stay visible when the session list is empty or hidden. Fufu reacts when usage runs low or recovers.
 
-To turn off both the bars and Fufu’s quota reactions, disable **Show remaining usage** under **System Settings → AI Integration Mode**. After switching accounts, you may need to wait for Codex to save a new usage record.
+**Permission and privacy.** With permission, Fufu sends your local Codex access token and account ID to `chatgpt.com` over HTTPS, typically once a minute. Permission persists across restarts and account changes. Turn off **Show remaining usage** to revoke it. If saving fails, select **Retry saving** before restarting Fufu. During a brief outage, the tooltip identifies the last known values, kept for up to two minutes. Checks pause in API key mode and resume when you sign back in with ChatGPT if access is still allowed.
 
-[AI Integration setup](docs/ai-integration.md) · [v1.5.0 release notes](.github/release-notes/v1.5.0.md)
+[AI Integration setup](docs/ai-integration.md) · [v1.6.0 release notes](.github/release-notes/v1.6.0.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Sample Codex sessions show Fufu reading, typing, running a command, and reacting to completion" /></a>
@@ -44,13 +44,13 @@ To turn off both the bars and Fufu’s quota reactions, disable **Show remaining
 
 ## 📥 Downloads and Platforms
 
-Find installers and release notes in [KuroFufu v1.5.0](https://github.com/hls333555/kurofufu/releases/tag/v1.5.0). The Build from Source section also covers local builds.
+Find installers and release notes in [KuroFufu v1.6.0](https://github.com/hls333555/kurofufu/releases/tag/v1.6.0). The Build from Source section also covers local builds.
 
 | Platform | Artifacts from the current release workflow |
 | --- | --- |
-| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-1.5.0-x64-setup.exe) |
-| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.app.tar.gz) |
-| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
+| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-1.6.0-x64-setup.exe) |
+| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-macos-arm64.app.tar.gz) |
+| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
 
 On macOS, grant Accessibility and Input Monitoring in System Settings → Privacy & Security for global keyboard and mouse reactions. macOS may ask for those permissions again after replacing an ad hoc signed build. [Desktop release workflow](.github/workflows/release.yml)
 
@@ -129,7 +129,7 @@ GitHub builds all three platforms and adds the Windows and Linux packages to a r
 
 ## 📈 Releases and Project Progress
 
-The current source version is **1.5.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
+The current source version is **1.6.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
 
 ## ☕ Feedback and Support
 
