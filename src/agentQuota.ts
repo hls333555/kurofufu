@@ -59,6 +59,33 @@ export class AgentQuotaBar {
   private hovering = false;
   private tipVisible = false;
   private key = '';
+  private flags = { enabled: false, codex: false, quota: false, list: false };
+  private diagnosticKey = '';
+  private requestFailed = false;
+  private received = 0;
+
+  setDiagnosticFlags(enabled: boolean, codex: boolean, quota: boolean, list: boolean): void {
+    this.flags = { enabled, codex, quota, list };
+  }
+
+  private report(force = false): void {
+    const state = JSON.stringify([this.flags, this.visible, this.provider, this.button.hidden]);
+    if (!force && this.diagnosticKey === state) return;
+    this.diagnosticKey = state;
+    const box = this.button.getBoundingClientRect();
+    const drawn = Array.from(this.button.querySelectorAll('.quota-track')).filter(track => {
+      const rect = track.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    }).length;
+    const panel = this.button.parentElement!.getBoundingClientRect();
+    const clipped = box.height > 0 && (box.bottom > Math.min(innerHeight, panel.bottom) + 1
+      || box.top < Math.max(0, panel.top) - 1 || box.left < 0 || box.right > innerWidth + 1);
+    void invoke('quota_display_diagnostic', { view: {
+      ...this.flags, visible: this.visible, requestFailed: this.requestFailed,
+      received: this.received, usable: this.sample?.windows.length ?? 0, drawn,
+      height: Math.round(box.height), clipped,
+    } }).catch(() => {});
+  }
 
   constructor(
     private readonly root: HTMLElement,
@@ -86,17 +113,26 @@ export class AgentQuotaBar {
       this.generation++;
       this.provider = next;
       this.sample = null;
+      this.requestFailed = false;
+      this.received = 0;
       this.lastRemaining.clear();
       this.onSample(null);
       if (next) void this.refresh(this.generation);
     }
     // The card may disappear while the same account continues working.
     this.render(visible ? this.sample : null);
+    this.report();
   }
 
   private async refresh(generation: number): Promise<void> {
-    const data = await invoke<AgentQuota | null>('get_agent_quota').catch(() => null);
+    let failed = false;
+    const data = await invoke<AgentQuota | null>('get_agent_quota').catch(() => {
+      failed = true;
+      return null;
+    });
     if (generation !== this.generation) return;
+    this.requestFailed = failed;
+    this.received = data?.windows?.length ?? 0;
     const windows = data && data.provider === this.provider
       ? data.windows.filter(w => w.resetsAt * 1000 > Date.now()) : [];
     this.sample = data && windows.length ? { ...data, windows } : null;
@@ -108,6 +144,7 @@ export class AgentQuotaBar {
       this.onSample({ ...data, windows });
     }
     this.render(this.visible ? this.sample : null);
+    this.report(true);
     const delay = Math.min(QUOTA_POLL_MS, ...windows.map(w => w.resetsAt * 1000 - Date.now()));
     this.refreshTimer = window.setTimeout(() => void this.refresh(generation), Math.max(100, delay));
   }

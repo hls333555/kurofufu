@@ -64,6 +64,8 @@ export class CodexThreadStack {
   }
 
   public configure(settings: CompanionSettings, privacy: boolean): void {
+    this.quota.setDiagnosticFlags(Boolean(settings.companionEnabled), (settings.companionProvider ?? 'codex') === 'codex',
+      settings.showAgentQuota !== false, settings.showAgentSessions !== false);
     this.quotaProvider = settings.companionEnabled && settings.showAgentQuota !== false && !privacy
       ? settings.companionProvider ?? 'codex' : undefined;
     this.enabled = Boolean(settings.companionEnabled) && settings.showAgentSessions !== false;

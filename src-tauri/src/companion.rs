@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 pub(crate) mod agent_quota;
+pub(crate) mod quota_diagnostics;
 mod codex_quota;
 mod codex_rollouts;
 mod codex_unread;

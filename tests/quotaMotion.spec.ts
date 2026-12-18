@@ -196,3 +196,15 @@ test('quota breathing reuses the face and glow caches at rest', async ({ desktop
   expect(stats.faces).toBeGreaterThan(0);
   expect(stats.faces).toBeLessThan(stats.rendered / 2);
 });
+
+test('quota diagnostic distinguishes no card from a drawn bar without sending raw records', async ({ desktop }) => {
+  await enable(desktop, sample(45, 70));
+  const report = async () => (await calls(desktop, 'quota_display_diagnostic')).at(-1)?.args.view;
+  expect(await report()).toMatchObject({ received: 2, usable: 2, visible: false, drawn: 0 });
+  await emit(desktop, 'kuro-codex-threads', [{ id: 'secret', title: 'private chat', status: 'running' }]);
+  expect(await report()).toMatchObject({ received: 2, usable: 2, visible: true, drawn: 2, clipped: false });
+  expect(Object.values(await report() as Record<string, unknown>).every(
+    value => typeof value === 'boolean' || typeof value === 'number')).toBe(true);
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ showAgentQuota: false }));
+  expect(await report()).toMatchObject({ quota: false, drawn: 0, usable: 0 });
+});

@@ -141,6 +141,7 @@ export const test = base.extend<{
             case 'launch_app':
             case 'open_codex_thread':
             case 'set_codex_stack_bounds':
+            case 'quota_display_diagnostic':
             case 'set_agent_quota_tip':
             case 'set_codex_popup':
             case 'close_codex_popup':

@@ -1,5 +1,6 @@
 //! Account-level usage is separate from session status and animation scheduling.
 use super::codex_quota::CodexQuota;
+use super::quota_diagnostics::event;
 use super::{get_codex_hook_verified, timestamp};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -34,6 +35,14 @@ pub(crate) async fn get_agent_quota(window: WebviewWindow) -> Option<Quota> {
     let provider = {
         let state = window.state::<crate::AppState>();
         let settings = state.settings.lock().ok()?;
+        event(format!(
+            "poll ai={} codex={} quota={} list={} hook={}",
+            settings.companion_enabled,
+            settings.companion_provider == "codex",
+            settings.show_agent_quota,
+            settings.show_agent_sessions,
+            get_codex_hook_verified()
+        ));
         if !settings.companion_enabled || !settings.show_agent_quota {
             return None;
         }
@@ -43,9 +52,14 @@ pub(crate) async fn get_agent_quota(window: WebviewWindow) -> Option<Quota> {
         "codex" if get_codex_hook_verified() => {
             static READER: Mutex<Option<CodexQuota>> = Mutex::new(None);
             let mut reader = READER.lock().ok()?;
-            reader
-                .get_or_insert_with(CodexQuota::default)
-                .read(timestamp())
+            let reader = reader.get_or_insert_with(CodexQuota::default);
+            let quota = reader.read(timestamp());
+            event(format!(
+                "read windows={} {}",
+                quota.as_ref().map_or(0, |q| q.windows.len()),
+                reader.trace.report()
+            ));
+            quota
         }
         _ => None,
     })

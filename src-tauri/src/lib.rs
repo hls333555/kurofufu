@@ -2428,6 +2428,7 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             let mut s = settings_for_setup.lock().unwrap().clone();
+            companion::quota_diagnostics::start(&s);
 
             #[cfg(target_os = "macos")]
             {
@@ -2629,6 +2630,7 @@ pub fn run() {
             companion::get_codex_hook_verified,
             companion::get_companion_state,
             companion::agent_quota::get_agent_quota,
+            companion::quota_diagnostics::quota_display_diagnostic,
             codex_popup::set_agent_quota_tip,
             codex_popup::get_agent_quota_tip,
             companion::get_companion_setup,
