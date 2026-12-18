@@ -1104,8 +1104,31 @@ html.win7-ulw-mode .floating-side-menu {
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #689598 #17262c;
+  color-scheme: dark;
+}
+
+/* Paint the track in WKWebView instead of relying on the system scrollbar appearance. */
+.codex-popup-list::-webkit-scrollbar {
+  width: 13px;
+  background: #17262c;
+}
+
+.codex-popup-list::-webkit-scrollbar-track {
+  margin-block: 3px;
+}
+
+.codex-popup-list::-webkit-scrollbar-thumb {
+  border-inline: 3px solid transparent;
+  /* The side borders inset the fill, so use separate radii for the rounded ends. */
+  border-radius: 6.25px / 4.25px;
+  background: #689598 padding-box;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .codex-popup-list {
+    scrollbar-width: thin;
+    scrollbar-color: #689598 #17262c;
+  }
 }
 
 .codex-popup-error {
