@@ -18,13 +18,15 @@ KuroFufu is an independently maintained fork of KuroCat. [Original KuroCat repos
 
 [Download](https://github.com/hls333555/kurofufu/releases/latest) · [Run the web playground locally](#playground)
 
-## What's New in v1.4.1
+## What's New in v1.5.0
 
 **AI Integration Mode (beta).** Enable it in desktop settings, use **Set up with AI** to connect Codex, then trust the hooks in Codex. Fufu shows running, completed, and failed sessions. Click a session to open it in Codex. Fufu reacts to task progress, with OBS animation mirroring and optional status sounds. Codex is the only client tested for this release.
 
-v1.4.1 adds a Codex hook setup status and an optional context compaction count. Session titles fit on one line. Hover over a truncated title to read it in full.
+**Codex usage limits.** The session card shows remaining usage for the five-hour or weekly periods reported by Codex on this device. Hover for percentages and reset countdowns. Fufu’s hair clips pulse red when any period has 20% or less remaining. Each bar fills smoothly as its quota recovers. Once all periods are above 20%, Fufu gives her twin tails a happy wag.
 
-[AI Integration setup](docs/ai-integration.md) · [v1.4.1 release notes](.github/release-notes/v1.4.1.md)
+To turn off both the bars and Fufu’s quota reactions, disable **Show remaining usage** under **System Settings → AI Integration Mode**. After switching accounts, you may need to wait for Codex to save a new usage record.
+
+[AI Integration setup](docs/ai-integration.md) · [v1.5.0 release notes](.github/release-notes/v1.5.0.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Sample Codex sessions show Fufu reading, typing, running a command, and reacting to completion" /></a>
@@ -42,13 +44,13 @@ v1.4.1 adds a Codex hook setup status and an optional context compaction count. 
 
 ## 📥 Downloads and Platforms
 
-Find installers and release notes in [KuroFufu v1.4.2](https://github.com/hls333555/kurofufu/releases/tag/v1.4.2). The Build from Source section also covers local builds.
+Find installers and release notes in [KuroFufu v1.5.0](https://github.com/hls333555/kurofufu/releases/tag/v1.5.0). The Build from Source section also covers local builds.
 
 | Platform | Artifacts from the current release workflow |
 | --- | --- |
-| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-1.4.2-x64-setup.exe) |
-| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-macos-arm64.app.tar.gz) |
-| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
+| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-1.5.0-x64-setup.exe) |
+| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.app.tar.gz) |
+| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
 
 On macOS, grant Accessibility and Input Monitoring in System Settings → Privacy & Security for global keyboard and mouse reactions. macOS may ask for those permissions again after replacing an ad hoc signed build. [Desktop release workflow](.github/workflows/release.yml)
 
@@ -68,7 +70,7 @@ On macOS, grant Accessibility and Input Monitoring in System Settings → Privac
 </table>
 
 - **Keyboard and mouse**. Fufu reaches for each key and highlights it on contact. She can type while holding the mouse. Left, right, and middle buttons and the scroll wheel have separate feedback. The floating key labels can be turned off.
-- **Twin ponytail key taps**. Each ponytail handles one half of the board. Smart, edge, custom, and off modes are available under Keyboard · OBS · System. Click keycaps to select custom targets. Ponytail taps produce drops and ripples. Where the hair passes over a hand or the mouse, the overlap fades briefly and returns to full opacity on contact.
+- **Twin ponytail key taps**. Each ponytail handles one half of the board. Smart, edge, custom, and off modes are available under System Settings. Click keycaps to select custom targets. Ponytail taps produce drops and ripples. Where the hair passes over a hand or the mouse, the overlap fades briefly and returns to full opacity on contact.
 - **Expression and idle movement**. Fufu follows the cursor or the latest keyboard or mouse action. She breathes, blinks, and sways her hair at rest. Sustained typing takes her from shy to happy. Repeatedly moving the cursor back and forth over her head makes her lift her hands, smile with closed eyes, and emit floating particles. On desktop, tracking the cursor back and forth rapidly for a while gives Fufu a dizzy expression. Active frame-rate caps are 60 or 30 FPS. Awake 2D idle targets 20 FPS.
 - **Starry eyes and sleep reactions**. Fufu lights a bulb and shows starry eyes when a connected AI session completes. Fufu dozes off after about 28 seconds of inactivity (18 seconds in the web playground). Deep sleep in 2D targets 15 FPS. Waking her by typing, clicking, or scrolling, or typing a rapid burst while she is awake, makes her puff her cheeks and flick her twin tails.
 - **Keyboard orientation**. The default is a Fufu-facing compact 65% board. Viewer-facing orientation is also available. The renderer still reads existing 108-key settings, and the 108-key button is temporarily disabled.
@@ -127,7 +129,7 @@ GitHub builds all three platforms and adds the Windows and Linux packages to a r
 
 ## 📈 Releases and Project Progress
 
-The current source version is **1.4.2**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
+The current source version is **1.5.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
 
 ## ☕ Feedback and Support
 

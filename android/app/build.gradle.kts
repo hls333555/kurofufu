@@ -13,8 +13,8 @@ android {
         applicationId = "com.kurofufu.pet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50109
-        versionName = "1.4.2"
+        versionCode = 50110
+        versionName = "1.5.0"
     }
 
     val signingHome = File(System.getProperty("user.home"))

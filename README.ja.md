@@ -18,13 +18,15 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 [ダウンロード](https://github.com/hls333555/kurofufu/releases/latest) · [ブラウザ体験版をローカルで起動](#playground)
 
-## v1.4.1 の主な変更
+## v1.5.0 の主な変更
 
 **AI 連携モード（ベータ版）**。デスクトップ設定で有効にし、「AI に設定を任せる」で Codex に接続したら、Codex でフックを信頼してください。実行中・完了・エラーのセッションを一覧で確認し、クリックで該当のセッションを開けます。Fufu はタスクの進捗に合わせて反応し、アニメーションを OBS に表示できます。通知音も設定できます。今回の動作確認は Codex のみです。
 
-v1.4.1 では Codex フックの接続状況と、表示を切り替えられるコンテキスト圧縮回数を追加しました。セッション名は1行で表示され、省略された場合はカーソルを合わせると全文を確認できます。
+**Codex の残りの利用枠**。セッションカードの下部に、ローカル記録に応じて 5 時間枠や週間枠の残量を表示します。カーソルを合わせると残量の割合とリセットまでの時間を確認できます。いずれかの残量が 20% 以下になると、Fufu の髪飾りが赤くゆっくり明滅します。残量が回復すると対応するバーが滑らかに伸び、すべての利用枠が 20% を超えると Fufu がうれしそうにツインテールを揺らします。
 
-[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.4.1 リリースノート](.github/release-notes/v1.4.1.md)
+「システム設定 → AI 連携モード → 残りの利用枠を表示」をオフにすると、バーと Fufu の残量に応じた反応を無効にできます。アカウント切り替え後は、Codex が新しい利用記録を保存するまで表示されない場合があります。
+
+[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.5.0 リリースノート](.github/release-notes/v1.5.0.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Codex のサンプルセッションに合わせて Fufu が読み取り、入力、コマンド実行、完了の動きを見せる AI 連携デモ" /></a>
@@ -42,13 +44,13 @@ v1.4.1 では Codex フックの接続状況と、表示を切り替えられる
 
 ## 📥 ダウンロードと対応環境
 
-インストーラーとリリースノートは [KuroFufu v1.4.2](https://github.com/hls333555/kurofufu/releases/tag/v1.4.2) に掲載されます。下記の手順でソースからビルドすることもできます。
+インストーラーとリリースノートは [KuroFufu v1.5.0](https://github.com/hls333555/kurofufu/releases/tag/v1.5.0) に掲載されます。下記の手順でソースからビルドすることもできます。
 
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
-| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-1.4.2-x64-setup.exe) |
-| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-macos-arm64.app.tar.gz) |
-| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
+| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-1.5.0-x64-setup.exe) |
+| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.app.tar.gz) |
+| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
 
@@ -68,7 +70,7 @@ macOS でキーボードとマウスに反応させるには「システム設�
 </table>
 
 - **キーボードとマウス**。Fufu が手を伸ばしてキーに触れると、そのキーが光ります。マウスを持ちながら入力できます。左右ボタン、中ボタン、ホイールにそれぞれ反応し、キーの吹き出し表示も切り替えられます。
-- **ツインテールで打鍵**。左右それぞれがキーボードの半分を担当します。「キーボード · OBS · システム」でスマート、外側、カスタム、オフを切り替えられます。カスタムではキーキャップを直接選べます。打鍵時にはしずくと波紋が出ます。髪が手やマウスに重なる部分は短時間だけ半透明になり、キーに触れると不透明に戻ります。
+- **ツインテールで打鍵**。左右それぞれがキーボードの半分を担当します。「システム設定」でスマート、外側、カスタム、オフを切り替えられます。カスタムではキーキャップを直接選べます。打鍵時にはしずくと波紋が出ます。髪が手やマウスに重なる部分は短時間だけ半透明になり、キーに触れると不透明に戻ります。
 - **表情と待機モーション**。カーソルや直前のキー・マウス操作を目で追います。待機中は呼吸、まばたき、髪の揺れがあります。入力を続けると照れ顔から笑顔に変わり、頭の上でカーソルを繰り返し往復させると、手を上げて目を閉じ、ハートやしずくが浮かびます。デスクトップ版では、すばやく往復するカーソルをしばらく目で追うと、目を回した表情になります。操作中のフレームレート上限は 60／30 FPS、2D の通常待機時は 20 FPS が目安です。
 - **星目と居眠り**。連携中の AI セッションが完了すると、電球が光り、Fufu が星目になります。約28秒（ブラウザ体験版では約18秒）操作しないとうたた寝し、2D の熟睡時は 15 FPS を目安に描画します。キー入力、クリック、スクロールで起こしたり、起きているときにキーを連打したりすると、頬を膨らませてツインテールを振ります。
 - **キーボードの向き**。既定は Fufu に向けた 65% コンパクト配列で、視聴者向きにも切り替えられます。既存の 108 キー設定は読み込めます。現在、画面の 108 キー切り替えボタンは無効です。
@@ -127,7 +129,7 @@ GitHub が 3 プラットフォームをビルドし、Windows と Linux のパ�
 
 ## 📈 リリースと開発状況
 
-現在のソースバージョンは **1.4.2** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
+現在のソースバージョンは **1.5.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
 
 ## ☕ フィードバックと応援
 

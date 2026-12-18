@@ -18,13 +18,15 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 [下载安装](https://github.com/hls333555/kurofufu/releases/latest) · [本地网页试玩](#playground)
 
-## v1.4.1 重点更新
+## v1.5.0 重点更新
 
 **AI 联动模式（测试版）**。在桌面设置中开启后，用「发给 AI 自动配置」接入 Codex，并在 Codex 中信任 Hook。Fufu 可显示多个会话的运行、完成和出错状态，单击可跳转到对应会话。任务进展会带动桌宠动作，可同步到 OBS，也可单独开启提示音。本版仅验证 Codex，其他 Agent 尚未测试。
 
-v1.4.1 增加了 Codex Hook 接入状态和可关闭的上下文压缩次数显示。会话标题统一显示为单行，悬停在被截断的标题上可查看全文。
+**Codex 剩余额度**。会话卡片下方会按本机记录显示 5 小时或每周剩余额度。悬停可查看各周期的百分比和重置倒计时。任一周期剩余 20% 或更少时，Fufu 的发夹会亮起红色呼吸灯。额度回升时进度条会平滑增长，所有低额度周期恢复后，Fufu 会开心地摆动双马尾。
 
-[AI 联动接入说明](docs/ai-integration.md) · [v1.4.1 更新说明](.github/release-notes/v1.4.1.md)
+在「系统设置 → AI 联动模式 → 显示剩余额度」可关闭额度条及桌宠反馈。切换账号后，可能需要等 Codex 写入新的用量记录。
+
+[AI 联动接入说明](docs/ai-integration.md) · [v1.5.0 更新说明](.github/release-notes/v1.5.0.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="示例 Codex 会话驱动 Fufu 阅读、打字、运行命令和完成反馈" /></a>
@@ -42,13 +44,13 @@ v1.4.1 增加了 Codex Hook 接入状态和可关闭的上下文压缩次数显�
 
 ## 📥 下载与平台
 
-安装包和版本说明见 [KuroFufu v1.4.2](https://github.com/hls333555/kurofufu/releases/tag/v1.4.2)。也可以按下文步骤从源码构建。
+安装包和版本说明见 [KuroFufu v1.5.0](https://github.com/hls333555/kurofufu/releases/tag/v1.5.0)。也可以按下文步骤从源码构建。
 
 | 平台 | 当前发布工作流的产物 |
 | --- | --- |
-| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-1.4.2-x64-setup.exe) |
-| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-macos-arm64.app.tar.gz) |
-| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.4.2/KuroFufu-v1.4.2-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
+| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-1.5.0-x64-setup.exe) |
+| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-macos-arm64.app.tar.gz) |
+| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.5.0/KuroFufu-v1.5.0-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
 
 macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予「辅助功能」和「输入监控」。覆盖安装临时签名的测试包后，macOS 可能要求重新授权。[桌面发布工作流](.github/workflows/release.yml)
 
@@ -68,7 +70,7 @@ macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予
 </table>
 
 - **键鼠联动**。双手随按键伸出和收回，触到键帽后高亮。按住鼠标时仍可打字，左右键、中键和滚轮各自反馈。可关闭键盘上方的悬浮气泡。
-- **双马尾拍键**。两侧各负责半边键盘。支持智能、边缘、自定义和关闭。通过「键盘 · OBS · 系统 → 双马尾拍键模式」设置，也可以直接点选键帽；拍键有水滴和涟漪。马尾与手或鼠标重叠时会短暂淡变，触键时恢复不透明。
+- **双马尾拍键**。两侧各负责半边键盘。支持智能、边缘、自定义和关闭。通过「系统设置 → 双马尾拍键模式」设置，也可以直接点选键帽；拍键有水滴和涟漪。马尾与手或鼠标重叠时会短暂淡变，触键时恢复不透明。
 - **表情与待机**。跟随实际光标或最近操作的键鼠位置，待机时呼吸、眨眼和摆发。连续打字会由害羞转为开心，在头部连续来回移动光标会让 Fufu 抬手、闭眼笑并浮出粒子。在桌面端，视线跟着光标快速来回摆动一阵会触发眩晕表情。活动帧率上限有 60／30 FPS 两档，2D 清醒待机目标为 20 FPS。
 - **星星眼与睡眠反馈**。已接入的 AI 会话完成时，Fufu 亮起灯泡并露出星星眼。无操作约 28 秒（网页版约 18 秒）后 Fufu 会打瞌睡，2D 深睡目标为 15 FPS。被敲键、点击或滚动吵醒，以及清醒时短时间内密集敲键，都会触发鼓腮和双马尾快甩。
 - **键盘朝向**。默认是 65% 紧凑布局、面向 Fufu，也可切为面向观众。108 键渲染与旧配置兼容，界面里的 108 键切换按钮暂时禁用。
@@ -127,7 +129,7 @@ GitHub 构建三端并把 Windows、Linux 包加入 Release 草稿。脚本只�
 
 ## 📈 版本与项目进展
 
-当前源码版本为 **1.4.2**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
+当前源码版本为 **1.5.0**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
 
 ## ☕ 反馈与支持
 
