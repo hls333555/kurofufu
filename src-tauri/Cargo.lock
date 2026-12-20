@@ -1862,6 +1862,7 @@ dependencies = [
  "block2",
  "gtk",
  "image",
+ "memchr",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 pub(crate) mod agent_quota;
+mod codex_modes;
 mod codex_quota;
 mod codex_rollouts;
 mod codex_unread;
@@ -150,6 +151,10 @@ pub(crate) struct CodexThread {
         skip_serializing_if = "Option::is_none"
     )]
     compaction_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effort: Option<codex_modes::Effort>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fast: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1159,11 +1164,14 @@ fn codex_threads() -> Vec<CodexThread> {
             )?
             .clone();
             let compaction_count = local.compactions.get(&id).copied().filter(|count| *count > 0);
+            let mode = local.modes.get(&id).copied().unwrap_or_default();
             Some(CodexThread {
                 id,
                 title,
                 status,
                 compaction_count,
+                effort: mode.effort,
+                fast: mode.fast,
             })
         })
         .collect()

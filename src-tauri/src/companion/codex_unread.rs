@@ -1,5 +1,5 @@
 use super::{
-    codex_rollouts, completed_codex_threads, save_completed_codex_threads, timestamp,
+    codex_modes, codex_rollouts, completed_codex_threads, save_completed_codex_threads, timestamp,
     valid_codex_id, CodexCompletion, Status,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -24,6 +24,7 @@ pub(super) struct LocalState {
     pub failures: BTreeMap<String, PublishedFailure>,
     pub threads: BTreeMap<String, LocalThread>,
     pub compactions: BTreeMap<String, u32>,
+    pub modes: BTreeMap<String, codex_modes::Mode>,
 }
 
 #[derive(Clone)]
@@ -70,6 +71,7 @@ struct Unread {
     failures: BTreeMap<String, PublishedFailure>,
     threads: BTreeMap<String, LocalThread>,
     compactions: BTreeMap<String, u32>,
+    modes: BTreeMap<String, codex_modes::Mode>,
 }
 
 impl Unread {
@@ -538,6 +540,7 @@ pub(super) fn observe(
     let sessions = home.join("sessions");
     let history_path = sqlite.join("thread_history_1.sqlite");
     let mut history = None;
+    let mut mode_reader = codex_modes::Modes::default();
     let mut compactions = CompactionCounts::default();
     let mut marks = BTreeMap::new();
     let mut checked_turns = BTreeMap::new();
@@ -581,8 +584,10 @@ pub(super) fn observe(
                 .iter()
                 .filter_map(|(id, checked)| Some((id.clone(), checked.failure.clone()?)))
                 .collect();
-            let mut ids = super::current_codex_thread_statuses(&[], &failures)
-                .into_keys()
+            let statuses = super::current_codex_thread_statuses(&[], &failures);
+            let mut ids = statuses
+                .keys()
+                .cloned()
                 .chain(
                     marks
                         .iter()
@@ -594,6 +599,13 @@ pub(super) fn observe(
             if let Ok(threads) = &threads {
                 ids.retain(|id| threads.get(id) != Some(&LocalThread::Hidden));
             }
+            let running = statuses
+                .into_iter()
+                .filter_map(|(id, (_, status))| {
+                    (status == super::CodexThreadStatus::Running && ids.contains(&id)).then_some(id)
+                })
+                .collect();
+            let modes = mode_reader.refresh(&connection, &sessions, &running);
             if !ids.is_empty() && history.is_none() {
                 history = open_read_only(&history_path).ok();
             }
@@ -606,6 +618,7 @@ pub(super) fn observe(
             let mut state = unread().lock().unwrap();
             state.marks.clone_from(&marks);
             state.failures = failures;
+            state.modes = modes;
             state.compactions.clone_from(&compactions.counts);
             if let Ok(threads) = threads {
                 state.threads = threads;
@@ -620,6 +633,7 @@ pub(super) fn observe(
     state.failures.clear();
     state.threads.clear();
     state.compactions.clear();
+    state.modes.clear();
 }
 
 pub(super) fn snapshot() -> LocalState {
@@ -642,6 +656,7 @@ pub(super) fn snapshot() -> LocalState {
         failures: state.failures.clone(),
         threads: state.threads.clone(),
         compactions: state.compactions.clone(),
+        modes: state.modes.clone(),
     }
 }
 
