@@ -18,6 +18,14 @@ let tooltipCandidate: string | null = null;
 let shownTitleId: string | null = null;
 let titleTimer: number | undefined;
 
+// Edge contact has zero visible area. Keep partially visible rows moving,
+// and resume at the same animation time when they scroll back into view.
+const visibility = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    entry.target.toggleAttribute('data-offscreen', entry.intersectionRatio === 0);
+  }
+}, { root: list, threshold: 0.0001 });
+
 function publishTitle(id: string | null): void {
   if (id === shownTitleId) return;
   shownTitleId = id;
@@ -68,21 +76,28 @@ function showLaunchError(): void {
 
 function render(content: CodexPopupContent | null): void {
   const threads = content?.threads ?? [];
-  if (content) setActiveLocale(content.language);
-  else {
+  if (content) {
+    setActiveLocale(content.language);
+    list.style.setProperty('--pet-width', content.petWidth ? content.petWidth + 'px' : null);
+  } else {
     error.hidden = true;
     hoverPoint = null;
   }
   const ids = new Set(threads.map(({ id }) => id));
   for (const [id, button] of rows) {
     if (!ids.has(id)) {
+      visibility.unobserve(button);
       button.remove();
       rows.delete(id);
     }
   }
   for (const [index, thread] of threads.entries()) {
-    const button = rows.get(thread.id) ?? createCodexThreadRow(showLaunchError);
-    rows.set(thread.id, button);
+    let button = rows.get(thread.id);
+    if (!button) {
+      button = createCodexThreadRow(showLaunchError);
+      rows.set(thread.id, button);
+      visibility.observe(button);
+    }
     updateCodexThreadRow(button, thread);
     const position = list.children[index] ?? null;
     if (position !== button) list.insertBefore(button, position);

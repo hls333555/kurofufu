@@ -64,7 +64,7 @@ export class CodexThreadStack {
     });
     observer.observe(this.panel);
     observer.observe(this.prompt);
-    window.addEventListener('resize', () => this.syncBounds());
+    window.addEventListener('resize', () => this.expanded ? this.render() : this.syncBounds());
   }
 
   public configure(settings: CompanionSettings, privacy: boolean, canPrompt: boolean): void {
@@ -211,17 +211,26 @@ export class CodexThreadStack {
       ? ids.indexOf(preferred.id)
       : ids.findIndex(id => threads.get(id)!.status !== 'unread');
     if (featuredIndex > 0) [ids[0], ids[featuredIndex]] = [ids[featuredIndex], ids[0]];
+    // Only tint the layers behind the featured card. A hidden thread never
+    // changes the foreground mode or lends its Fast badge to another thread.
+    const behind = active.filter(t => t.id !== ids[0] && t.status === 'running');
+    this.root.toggleAttribute('data-behind-ultra', behind.some(t => t.effort === 'ultra'));
+    this.root.toggleAttribute('data-behind-persistent', behind.some(t => t.effort === 'persistent'));
     if (ids.length) {
       const thread = threads.get(ids[0])!;
       const titleChanged = this.row.dataset.id !== thread.id
+        || this.row.hasAttribute('data-fast') !== (thread.status === 'running' && thread.fast === true)
         || this.row.querySelector('.codex-stack-title')!.textContent !== thread.title;
       updateCodexThreadRow(this.row, thread);
+      this.panel.dataset.effort = this.row.dataset.effort ?? '';
       if (titleChanged) {
         const hovering = this.hoveredButton === this.row
           || (this.panel.dataset.nativeHover === undefined && this.row.matches(':hover'));
         if (hovering && !this.row.hasAttribute('data-pointer-activated')) this.showHeaderTitle(CODEX_TITLE_HOVER_MS);
         else this.hideHeaderTitle();
       }
+    } else {
+      delete this.panel.dataset.effort;
     }
     this.displayed = ids;
     this.renderTitle();
@@ -230,6 +239,7 @@ export class CodexThreadStack {
     const content = this.expanded ? {
       threads: ids.slice(1).map(id => threads.get(id)!),
       language: getActiveLocale(),
+      petWidth: window.innerWidth,
     } : null;
     const key = JSON.stringify(content);
     if (key !== this.popupKey) {

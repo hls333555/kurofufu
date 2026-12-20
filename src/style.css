@@ -1149,7 +1149,7 @@ html.win7-ulw-mode .floating-side-menu {
 
 .codex-stack-panel:not([data-native-hover]) .codex-stack-header button:hover:not([data-pointer-activated])::before,
 .codex-stack-header button[data-header-hover]:not([data-pointer-activated])::before {
-  background: #294349;
+  background: var(--codex-highlight, #294349);
 }
 
 .codex-popup-panel {
@@ -1207,10 +1207,11 @@ html.win7-ulw-mode .floating-side-menu {
   display: grid;
   grid-template-columns: 23px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  /* The popup has a narrower viewport. Size both rows from the pet window. */
+  gap: min(8px, calc(var(--pet-width, 100vw) * .02));
   width: 100%;
   height: 42px;
-  padding: 0 8px 0 10px;
+  padding: 0 8px 0 min(10px, calc(var(--pet-width, 100vw) * .024));
   border: 0;
   background: none;
   color: inherit;
@@ -1231,8 +1232,7 @@ html.win7-ulw-mode .floating-side-menu {
 .codex-stack-header .codex-stack-thread {
   height: var(--codex-header-height);
   grid-template-columns: var(--codex-header-icon) minmax(0, 1fr);
-  gap: min(8px, 2vw);
-  padding: 0 min(6px, 1.5vw) 0 min(10px, 2.4vw);
+  padding-right: min(6px, 1.5vw);
 }
 
 .codex-thread-icon {
@@ -1317,7 +1317,7 @@ html.win7-ulw-mode .floating-side-menu {
 }
 
 .codex-title-sweep {
-  --codex-sweep-timing: 1.85s steps(46, end) infinite;
+  --codex-sweep-timing: calc(1.85s / var(--codex-speed, 1)) steps(46, end) infinite;
   position: absolute;
   inset: 0;
   display: none;
@@ -1414,7 +1414,7 @@ html.win7-ulw-mode .floating-side-menu {
 
 .codex-stack.has-quota::before,
 .codex-stack.has-quota::after {
-  height: 57px;
+  height: 60px;
 }
 
 .agent-quota,
@@ -1435,18 +1435,29 @@ html.win7-ulw-mode .floating-side-menu {
 }
 
 .agent-quota:not([hidden]) {
+  --quota-inset: min(13px, 3vw);
+  position: relative;
   display: flex;
   align-items: center;
   gap: min(13px, 3vw);
   width: 100%;
-  height: 19px;
-  padding: 0 min(13px, 3vw) 5px;
+  height: 22px;
+  padding: 3px var(--quota-inset) 5px;
   border: 0;
   color: #c7dddd;
   font: 600 11px/14px system-ui, sans-serif;
   background: none;
   outline-offset: -3px;
   cursor: default;
+}
+
+.codex-stack-header:not([hidden]) + .agent-quota:not([hidden])::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--quota-inset) auto;
+  height: 1px;
+  background: #39566080;
+  pointer-events: none;
 }
 
 /* Standalone usage has no title row. Center the tracks in a compact capsule. */

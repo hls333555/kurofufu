@@ -322,7 +322,7 @@ impl AppSettings {
             return self.quota_prompt_height;
         }
         match (self.session_row_visible(), self.quota_row_visible()) {
-            (true, true) => 57,
+            (true, true) => 60,
             (true, false) => 44,
             (false, true) => 28,
             (false, false) => 0,

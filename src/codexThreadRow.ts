@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import './codexModes.css';
 import appIconUrl from './assets/agents/codex-app.png';
 import { t } from './i18n';
 
@@ -7,11 +8,14 @@ export interface CodexThread {
   title: string;
   status: 'running' | 'error' | 'failed' | 'completed' | 'unread';
   compactionCount?: number;
+  effort?: 'ultra' | 'persistent';
+  fast?: boolean;
 }
 
 export interface CodexPopupContent {
   threads: CodexThread[];
   language: string;
+  petWidth: number;
 }
 
 export const CODEX_TITLE_HOVER_MS = 380;
@@ -54,7 +58,17 @@ export function createCodexThreadRow(onLaunchError: () => void): HTMLButtonEleme
   band.append(highlight);
   sweep.append(band);
   title.append(label, sweep);
-  row.append(iconWrap, title);
+  const background = document.createElement('span');
+  background.className = 'codex-mode-bg';
+  background.setAttribute('aria-hidden', 'true');
+  const dust = document.createElement('span');
+  dust.className = 'codex-ultra-dust';
+  background.append(document.createElement('span'), dust);
+  const fast = document.createElement('span');
+  fast.className = 'codex-fast';
+  fast.setAttribute('role', 'img');
+  fast.setAttribute('aria-label', 'Fast');
+  row.append(background, iconWrap, fast, title);
   let pressedId: string | undefined;
   row.addEventListener('pointerdown', (event) => {
     if (event.button === 0) pressedId = row.dataset.id;
@@ -78,6 +92,10 @@ export function updateCodexThreadRow(row: HTMLButtonElement, thread: CodexThread
     : thread.status === 'failed' ? 'error' : thread.status;
   row.dataset.id = thread.id;
   row.dataset.status = status;
+  const effort = status === 'running' ? thread.effort : undefined;
+  if (effort === 'ultra' || effort === 'persistent') row.dataset.effort = effort;
+  else delete row.dataset.effort;
+  row.toggleAttribute('data-fast', status === 'running' && thread.fast === true);
   const label = row.querySelector('.codex-stack-title')!;
   if (label.textContent !== thread.title) {
     label.textContent = thread.title;

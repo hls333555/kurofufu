@@ -17,6 +17,8 @@ static POPUP: Mutex<Option<PopupContent>> = Mutex::new(None);
 pub(crate) struct PopupContent {
     threads: Vec<crate::companion::CodexThread>,
     language: String,
+    #[serde(rename = "petWidth")]
+    pet_width: u32,
 }
 
 fn upward_geometry(
@@ -348,7 +350,7 @@ mod tests {
         let mut layout = Layout {
             pet: (200, 300, 420, 440),
             area: (0, 24, 1200, 800),
-            bounds: [0.15, 0.0, 0.85, 57.0 / 440.0],
+            bounds: [0.15, 0.0, 0.85, 60.0 / 440.0],
             scale: 1.0,
         };
         let (x, y, size) = layout.tip(0, 1);
@@ -359,9 +361,9 @@ mod tests {
             layout.list(8).unwrap().1 as f64
         );
         layout.pet.1 = 150;
-        assert_eq!(layout.tip(8, 2).1, 213);
+        assert_eq!(layout.tip(8, 2).1, 216);
         layout.pet.1 = 30;
-        assert_eq!(layout.tip(0, 1).1, 93);
+        assert_eq!(layout.tip(0, 1).1, 96);
     }
 
     #[test]

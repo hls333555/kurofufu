@@ -2934,7 +2934,7 @@ mod side_menu_layout_tests {
         settings.allow_codex_quota_http = true;
         assert_eq!(small(&settings), (width, base_height.max(251.0)));
         settings.quota_bar_visible = true;
-        assert_eq!(small(&settings), (width, base_height.max(264.0)));
+        assert_eq!(small(&settings), (width, base_height.max(267.0)));
         settings.quota_bar_visible = false;
         assert_eq!(small(&settings), (width, base_height.max(251.0)));
         settings.quota_bar_visible = true;
@@ -2945,7 +2945,7 @@ mod side_menu_layout_tests {
         assert_eq!(small(&settings), (width, base_height.max(251.0)));
         settings.show_agent_sessions = false;
         assert_eq!(small(&settings), (width, base_height));
-        assert_eq!(window_dimensions("108", 1.5, 57), window_dimensions("108", 1.5, 0));
+        assert_eq!(window_dimensions("108", 1.5, 60), window_dimensions("108", 1.5, 0));
     }
 
     #[test]
@@ -2956,7 +2956,7 @@ mod side_menu_layout_tests {
         s.quota_bar_visible = true;
         assert_eq!(s.session_card_height(), 28);
         s.session_header_visible = true;
-        assert_eq!(s.session_card_height(), 57);
+        assert_eq!(s.session_card_height(), 60);
         s.show_agent_sessions = false;
         assert!(s.quota_row_visible());
         assert_eq!(s.session_card_height(), 28);

@@ -1812,6 +1812,149 @@ test('expanded session titles are single-line and only truncated rows send a too
   expect((await tooltipEvents()).at(-1)?.args.payload).toBeNull();
 });
 
+test('Codex mode effects follow the running thread and Fast stays independent', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { provider: 'codex', epoch: 1, windows: [
+      { minutes: 300, remaining: 68, resetsAt: Date.now() / 1000 + 500 },
+    ] };
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
+  });
+  const first = { id: 'a', title: '优化桌宠会话列表', status: 'running', compactionCount: 3 };
+  const second = { id: 'b', title: '整理模型', status: 'running', effort: 'persistent', fast: true };
+  const third = { id: 'c', title: '检查布局', status: 'running', effort: 'ultra' };
+  const update = (change: Record<string, unknown>) =>
+    emit(desktop, 'kuro-codex-threads', [{ ...first, ...change }, second, third]);
+  const stack = desktop.locator('#codex-stack');
+  const header = stack.locator('.codex-stack-header');
+  const row = header.locator('.codex-stack-thread');
+  const bg = row.locator('.codex-mode-bg');
+  await update({});
+  await expect(stack).toHaveAttribute('data-behind-persistent', '');
+  await expect(stack).toHaveAttribute('data-behind-ultra', '');
+  await expect(bg).toBeHidden();
+  await expect(row.locator('.codex-fast')).toBeHidden();
+  await update({ effort: 'ultra', fast: true });
+  await expect(stack.locator('.codex-stack-panel')).toHaveCSS('height', '60px');
+  await expect(row).toHaveAttribute('data-id', 'a');
+  await expect(row.getByRole('img', { name: 'Fast' })).toBeVisible();
+  await expect(bg).toBeVisible();
+  expect(await bg.boundingBox()).toEqual(await header.boundingBox());
+  const track = (await stack.locator('.quota-track').boundingBox())!;
+  const titleRow = (await header.boundingBox())!;
+  expect(track.y - titleRow.y - titleRow.height).toBe(8);
+  await expect(bg).toHaveCSS('mask-image', 'none');
+  const effects = () => bg.evaluate(el => el.getAnimations({ subtree: true })
+    .map(a => (a as CSSAnimation).animationName));
+  expect(await effects()).toContain('codex-lilac');
+  expect(await effects()).not.toContain('codex-stars');
+  expect((await effects()).filter(name => name === 'codex-dust')).toHaveLength(2);
+  await expect(row).toHaveCSS('column-gap', '3px');
+  const fastEffects = await row.locator('.codex-fast').evaluate(el =>
+    el.getAnimations({ subtree: true }).map(a => (a.effect as KeyframeEffect).getKeyframes()));
+  expect(fastEffects).toHaveLength(2);
+  expect(fastEffects.flat().some(frame => 'color' in frame || 'backgroundColor' in frame)).toBe(false);
+  await expect(row.locator('.codex-title-sweep')).toBeHidden();
+  await expect(row.locator('.codex-compaction-count')).toHaveText('3');
+  await update({ effort: 'persistent', fast: true });
+  expect(await effects()).toContain('codex-stars');
+  expect(await effects()).not.toContain('codex-dust');
+  await expect(bg).toHaveCSS('mask-image', 'none');
+  await expect(row.locator('.codex-fast')).toBeVisible();
+  await header.locator('.codex-stack-toggle').click();
+  expect((await calls(desktop, 'set_codex_popup')).at(-1)?.args.content).toMatchObject({ threads: [second, third] });
+  await update({ fast: true });
+  await expect(bg).toBeHidden();
+  await expect(row.locator('.codex-fast')).toBeVisible();
+  await expect(row.locator('.codex-title-sweep')).toBeVisible();
+  const sweep = row.locator('.codex-title-sweep-band');
+  expect(await sweep.evaluate(el => el.getAnimations()[0].effect!.getTiming().duration))
+    .toBeCloseTo(1850 / 1.5, 1);
+  await update({ status: 'completed', effort: 'persistent', fast: true });
+  await expect(row.locator('.codex-fast')).toBeHidden();
+  await expect(bg).toBeHidden();
+  await expect(row.locator('.codex-thread-badge')).toHaveText('✓');
+  await expect(stack.locator('.agent-quota')).toBeVisible();
+});
+
+test('Codex mode effects in the popup clear on error and respect reduced motion', async ({ desktop }) => {
+  await desktop.goto('/codex-threads.html');
+  await desktop.setViewportSize({ width: 294, height: 134 });
+  const first = { id: 'a', title: '检查材质', status: 'running', effort: 'persistent', fast: true };
+  const second = { id: 'b', title: '整理模型', status: 'running', effort: 'ultra', fast: true };
+  const update = (status: string) => emit(desktop, 'kuro-codex-popup', { language: 'zh-CN', threads: [
+    { ...first, status }, second, { id: 'c', title: '检查布局', status: 'running' },
+  ] });
+  await update('running');
+  const rows = desktop.locator('.codex-stack-thread');
+  await expect(rows.locator('.codex-fast:visible')).toHaveCount(2);
+  const bg = rows.first().locator('.codex-mode-bg');
+  await expect(rows.locator('.codex-mode-bg:visible')).toHaveCount(0);
+  await expect(rows.locator('.codex-title-sweep:visible')).toHaveCount(3);
+  const ink = await rows.locator('.codex-stack-title').evaluateAll(labels =>
+    labels.map(label => getComputedStyle(label).backgroundImage));
+  expect(ink[0]).toContain('linear-gradient');
+  expect(ink[1]).toContain('linear-gradient');
+  expect(ink[0]).not.toBe(ink[1]);
+  expect(ink[2]).toBe('none');
+  await update('failed');
+  await expect(bg).toBeHidden();
+  await expect(rows.first().locator('.codex-thread-badge')).toHaveText('!');
+  await expect(rows.locator('.codex-fast:visible')).toHaveCount(1);
+  await desktop.emulateMedia({ reducedMotion: 'reduce' });
+  await update('running');
+  await expect(rows.locator('.codex-title-sweep:visible')).toHaveCount(0);
+  await expect(bg).toBeHidden();
+  expect(await rows.first().evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await rows.nth(1).click();
+  expect((await calls(desktop, 'open_codex_thread')).at(-1)?.args.id).toBe('b');
+});
+
+test('Fast uses 1.5x title sweep speed for every running mode without changing the bolt pulse', async ({ desktop }) => {
+  await desktop.goto('/codex-threads.html');
+  await desktop.setViewportSize({ width: 294, height: 134 });
+  const rows = desktop.locator('.codex-popup-list .codex-stack-thread');
+  for (const fast of [false, true, false]) {
+    const threads = [undefined, 'ultra', 'persistent'].map((effort, i) => ({
+      id: 'mode-' + i, title: '检查会话联动 ' + i, status: 'running', effort, fast,
+    }));
+    await emit(desktop, 'kuro-codex-popup', { threads, language: 'zh-CN' });
+    await expect(rows.locator('.codex-fast:visible')).toHaveCount(fast ? 3 : 0);
+    const periods = await rows.evaluateAll(els => els.map(el =>
+      [...el.querySelectorAll('.codex-title-sweep-band, .codex-title-highlight')].map(node =>
+        node.getAnimations()[0]?.effect?.getTiming().duration)));
+    const expected = fast ? [1850 / 1.5, 1600, 1600] : [1850, 2400, 2400];
+    expect(periods).toEqual(expected.map(ms => [expect.closeTo(ms, 1), expect.closeTo(ms, 1)]));
+    if (fast) await expect(rows.first().locator('.codex-fast')).toHaveCSS('animation-duration', '1.6s');
+  }
+});
+
+test('Codex popup runs effects only on visible rows and resumes after scrolling', async ({ desktop }) => {
+  await desktop.goto('/codex-threads.html');
+  await desktop.setViewportSize({ width: 294, height: 134 });
+  const threads = Array.from({ length: 9 }, (_, i) => ({
+    id: 'mode-' + i, title: '渲染测试 ' + i, status: 'running',
+    effort: ['ultra', 'persistent', undefined][i % 3], fast: true,
+  }));
+  const show = () => emit(desktop, 'kuro-codex-popup', { threads, language: 'zh-CN' });
+  await show();
+  const list = desktop.locator('.codex-popup-list');
+  const rows = list.locator('.codex-stack-thread');
+  const moving = () => rows.evaluateAll(els => els.map(el =>
+    el.getAnimations({ subtree: true }).some(a => a.playState === 'running')));
+  await expect.poll(moving).toEqual([true, true, true, false, false, false, false, false, false]);
+  await expect(rows.first()).toHaveCSS('column-gap', '3px');
+  await list.evaluate(el => { el.scrollTop = 22; });
+  await expect.poll(moving).toEqual([true, true, true, true, false, false, false, false, false]);
+  await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect.poll(moving).toEqual([false, false, false, false, false, false, true, true, true]);
+  await list.evaluate(el => { el.scrollTop = 0; });
+  await expect.poll(moving).toEqual([true, true, true, false, false, false, false, false, false]);
+  await emit(desktop, 'kuro-codex-popup', null);
+  await expect(rows).toHaveCount(0);
+  await show();
+  await expect.poll(moving).toEqual([true, true, true, false, false, false, false, false, false]);
+});
+
 test('Codex session cards show and update each compaction count without changing the featured chat', async ({ desktop }) => {
   await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
   const first = { id: 'head-chat', title: '测试中的会话', status: 'running', compactionCount: 2 };
@@ -2115,7 +2258,8 @@ test('quota prompt grants access and the native layout tracks actual data with t
   await desktop.setViewportSize({ width: 277, height: 313 });
   await desktop.clock.runFor(100);
   const bottom = await prompt.evaluate(el => Math.ceil(el.getBoundingClientRect().bottom));
-  expect((await native())?.promptHeight).toBe(bottom);
+  // ResizeObserver may report the new line wrapping after the simulated clock tick.
+  await expect.poll(async () => (await native())?.promptHeight).toBe(bottom);
   // Mirror the native resize, then check the rendered head pixels for overlap.
   await desktop.setViewportSize({ width: 277, height: Math.round((440 - 54) * .66 + bottom + 14) });
   await expect.poll(() => desktop.evaluate(() => {
@@ -2145,7 +2289,7 @@ test('quota prompt grants access and the native layout tracks actual data with t
       ] } : null;
     }, visible);
     await desktop.clock.fastForward(10_000);
-    await expect(panel).toHaveCSS('height', visible ? '57px' : '44px');
+    await expect(panel).toHaveCSS('height', visible ? '60px' : '44px');
     expect(await native()).toMatchObject({ quotaVisible: visible });
     await expect(desktop.locator('.codex-stack-toggle')).toHaveAttribute('aria-expanded', 'true');
   }
@@ -2227,7 +2371,7 @@ test('standalone quota survives the last session leaving and responds to hover w
   expect(await stack.evaluate(el => getComputedStyle(el, '::after').display)).toBe('none');
   await emit(desktop, 'kuro-codex-threads', threads);
   await expect(header).toBeVisible();
-  await expect(panel).toHaveCSS('height', '57px');
+  await expect(panel).toHaveCSS('height', '60px');
   expect(await bounds()).toMatchObject({ sessionVisible: true, quotaVisible: true });
   await stack.locator('.codex-stack-thread').hover();
   await desktop.clock.runFor(800);
@@ -2310,7 +2454,7 @@ test('turning off the session list closes the popup but leaves quota data and co
   expect((await calls(desktop, 'set_agent_quota_tip')).at(-1)?.args.content).toMatchObject({ quota: { provider: 'codex' } });
   await toggle.evaluate(click);
   await expect(header).toContainText('最新会话');
-  await expect(panel).toHaveCSS('height', '57px');
+  await expect(panel).toHaveCSS('height', '60px');
   expect(await calls(desktop, 'get_agent_quota')).toHaveLength(1);
   await toggle.evaluate(click);
   await desktop.locator('#toggle-agent-quota').evaluate(click);
@@ -2341,7 +2485,7 @@ test('agent quota switches windows and dismisses details on provider, visibility
   await expect(bar.locator('.quota-track')).toHaveCount(2);
   await expect(bar).toHaveCSS('cursor', 'default');
   await expect(bar).toHaveAccessibleName(/5 小时 76%.*每周 43%/);
-  await expect(desktop.locator('.codex-stack-panel')).toHaveCSS('height', '57px');
+  await expect(desktop.locator('.codex-stack-panel')).toHaveCSS('height', '60px');
   await desktop.locator('.codex-stack-toggle').click();
   await bar.hover();
   await desktop.clock.runFor(300);
@@ -2393,11 +2537,11 @@ test('a temporary quota failure keeps the row stable only up to the original dea
   await emit(desktop, 'kuro-codex-threads', [{ id: 'one', title: '工作中', status: 'running' }]);
   const bar = desktop.locator('.agent-quota');
   const panel = desktop.locator('.codex-stack-panel');
-  await expect(panel).toHaveCSS('height', '57px');
+  await expect(panel).toHaveCSS('height', '60px');
   await desktop.evaluate(() => { window.desktopTest.quota = { ...window.desktopTest.quota as object, cached: true }; });
   await desktop.clock.fastForward(10000);
   await expect(bar).toHaveAccessibleName('Codex 剩余额度 · 上次剩余 · 每周 18%');
-  await expect(panel).toHaveCSS('height', '57px');
+  await expect(panel).toHaveCSS('height', '60px');
   await expect(bar.locator('.quota-refill')).toHaveCount(0);
   await desktop.clock.fastForward(5001);
   await expect(bar).toBeHidden();
@@ -2532,4 +2676,43 @@ test('low quota leaves real task props, the sweat chain and the full dizzy orbit
   const dizzy = await pose(desktop);
   expect(dizzy.dizzy!.expression).toBeGreaterThan(.85);
   expect(dizzy.quota).toMatchObject({ alarm: 1, hair: 0, fatigue: 0, droop: 0 });
+});
+
+test('expanded rows follow the pet width and only a shared quota row has an inset divider', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { provider: 'codex', epoch: 1, windows: [
+      { minutes: 10080, remaining: 99, resetsAt: Date.now() / 1000 + 500 },
+    ] };
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
+  });
+  const sessions = ['a', 'b'].map(id => ({ id, title: id, status: 'completed', compactionCount: 2 }));
+  const divider = () => desktop.locator('.agent-quota').evaluate(el => {
+    const line = getComputedStyle(el, '::before');
+    return [line.content, line.height, line.left, line.right, getComputedStyle(el).paddingLeft];
+  });
+  await desktop.setViewportSize({ width: 277, height: 440 });
+  await emit(desktop, 'kuro-codex-threads', sessions);
+  await expect(desktop.locator('.agent-quota')).toBeVisible();
+  const [, height, left, right, padding] = await divider();
+  expect([height, left, right]).toEqual(['1px', padding, padding]);
+  await desktop.locator('.codex-stack-toggle').click();
+  const offsets = () => desktop.locator('.codex-stack-thread').first().evaluate(row =>
+    ['.codex-thread-icon', '.codex-stack-title'].map(selector =>
+      row.querySelector(selector)!.getBoundingClientRect().left - row.getBoundingClientRect().left));
+  const examples = [];
+  for (const width of [277, 320, 420]) {
+    await desktop.setViewportSize({ width, height: 440 });
+    const content = async () => (await calls(desktop, 'set_codex_popup')).at(-1)?.args.content;
+    await expect.poll(content).toMatchObject({ petWidth: width });
+    examples.push({ content: await content(), offsets: await offsets(), width });
+  }
+  await emit(desktop, 'kuro-codex-threads', []);
+  await expect(desktop.locator('.agent-quota')).toBeVisible();
+  expect((await divider())[0]).toBe('none');
+  await desktop.goto('/codex-threads.html');
+  for (const example of examples) {
+    await desktop.setViewportSize({ width: Math.min(294, example.width - 16), height: 46 });
+    await emit(desktop, 'kuro-codex-popup', example.content as Record<string, unknown>);
+    await expect.poll(offsets).toEqual(example.offsets);
+  }
 });

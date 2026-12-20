@@ -1,0 +1,234 @@
+/* Mode belongs to the title row, never to its quota. In the main window
+   the containing block is the entire header, including the expand control. */
+.codex-stack-latest { min-width: 0; }
+.codex-stack[data-behind-ultra]:not([data-behind-persistent])::after,
+.codex-stack[data-behind-ultra][data-behind-persistent]::before {
+  background: linear-gradient(90deg, #344062, #536dd3, #383957);
+  border-color: #739eff;
+  opacity: .95;
+}
+
+.codex-stack[data-behind-persistent]::after {
+  background: linear-gradient(90deg, #2b3450, #674994 37%, #9865e2 78%, #543583);
+  border-color: #8966bd;
+}
+
+.codex-stack-panel[data-effort="persistent"] { border-color: #9d77d4; }
+.codex-stack-panel[data-effort="ultra"] { border-color: #5e60b2; }
+.codex-stack-panel:is([data-effort="ultra"], [data-effort="persistent"]) {
+  --codex-highlight: #c9d8ff23;
+}
+
+.codex-stack-panel[data-effort="ultra"] .codex-stack-toggle,
+.codex-stack-panel[data-effort="persistent"] .codex-stack-toggle {
+  color: white;
+  background: #15162b70;
+}
+
+.codex-stack-header .codex-stack-thread[data-effort][data-status="running"] .codex-stack-title {
+  color: #fff;
+  text-shadow: 0 1px 2px #10095a8c;
+}
+.codex-stack-header .codex-stack-thread[data-effort] .codex-title-sweep { display: none; }
+
+/* Reuse the title mask in the list. Lift the sampled background hues for
+   legibility and keep both halves of the moving mask on the same clock. */
+.codex-popup-list [data-effort="ultra"] {
+  --title-ink: linear-gradient(95deg, hsl(231 70% 74%), hsl(262 98% 74%));
+  --title-light: linear-gradient(95deg, hsl(246 99% 84%), hsl(261 99% 83%));
+}
+.codex-popup-list [data-effort="persistent"] {
+  --title-ink: linear-gradient(95deg, hsl(264 43% 71%), hsl(264 43% 75%), hsl(264 43% 70%));
+  --title-light: linear-gradient(95deg, hsl(264 41% 80%), hsl(264 41% 85%), hsl(264 41% 80%));
+}
+.codex-popup-list [data-effort] .codex-title-wrap {
+  width: fit-content;
+  max-width: 100%;
+}
+.codex-popup-list .codex-stack-thread[data-effort] .codex-title-text {
+  background-image: var(--title-ink);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.codex-popup-list .codex-stack-thread[data-effort] .codex-title-highlight {
+  background-image: var(--title-light);
+}
+.codex-popup-list [data-effort] .codex-title-sweep {
+  --codex-sweep-timing: calc(2.4s / var(--codex-speed, 1)) linear infinite;
+}
+.codex-stack-thread[data-fast] .codex-title-sweep { --codex-speed: 1.5; }
+.codex-popup-list [data-effort]:nth-child(3n+2) { --sweep-offset: -.8s; }
+.codex-popup-list [data-effort]:nth-child(3n) { --sweep-offset: -1.6s; }
+.codex-popup-list [data-effort] .codex-title-sweep-band,
+.codex-popup-list [data-effort] .codex-title-highlight {
+  animation-delay: calc(var(--sweep-offset, 0s) / var(--codex-speed, 1));
+}
+.codex-popup-list [data-effort] .codex-title-sweep-band {
+  --band: linear-gradient(90deg, transparent 23%, #000 47%, #000 53%, transparent 77%);
+  -webkit-mask-image: var(--band);
+  mask-image: var(--band);
+}
+
+.codex-fast, .codex-mode-bg { display: none; pointer-events: none; }
+.codex-stack-thread[data-status][data-fast] {
+  grid-template-columns: var(--codex-header-icon, 23px) 17px minmax(0, 1fr);
+  column-gap: min(3px, calc(var(--pet-width, 100vw) * .02));
+}
+.codex-stack-thread[data-fast] .codex-fast {
+  display: block;
+  width: 17px;
+  height: 17px;
+  position: relative;
+  filter: drop-shadow(0 0 4px #739efa);
+  animation: codex-fast-pulse 1.6s ease-in-out infinite;
+}
+/* Crossfade pre-painted bolt faces instead of repainting currentColor every frame. */
+.codex-fast::before, .codex-fast::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #a5c8ff;
+  clip-path: polygon(62% 3%, 13% 62%, 42% 62%, 37% 97%, 88% 35%, 59% 35%);
+}
+.codex-fast::after {
+  background: #e1f2ff;
+  opacity: 0;
+}
+.codex-stack-thread[data-fast] .codex-fast::after {
+  animation: codex-fast-flash 1.6s ease-in-out infinite;
+}
+@keyframes codex-fast-flash {
+  0%, 36%, 100% { opacity: 0; }
+  15% { opacity: 1; }
+}
+@keyframes codex-fast-pulse {
+  0%, 36%, 100% { transform: scale(.96); opacity: .87; }
+  15% { transform: scale(1.09); opacity: 1; }
+}
+
+.codex-stack-header .codex-stack-thread[data-effort] .codex-mode-bg {
+  position: absolute;
+  display: block;
+  z-index: -2;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* Two tiled layers move at different speeds without a timer per particle. */
+.codex-stack-thread[data-effort="persistent"] .codex-mode-bg {
+  background: radial-gradient(ellipse at 51% 44%, #a777fc57, transparent 71%),
+    linear-gradient(115deg, #332254, #4d317a 56%, #382557);
+}
+.codex-stack-thread[data-effort="persistent"] .codex-mode-bg > span:first-child {
+  position: absolute;
+  inset: -20px -18px;
+  transform: rotate(-7deg);
+}
+.codex-stack-thread[data-effort="persistent"] .codex-mode-bg > span:first-child::before,
+.codex-stack-thread[data-effort="persistent"] .codex-mode-bg > span:first-child::after {
+  content: "";
+  position: absolute;
+  inset: 0 -100% 0 0;
+  background: url('./assets/agents/persistent-stars.svg') repeat-x center / 50% 100%;
+  animation: codex-stars 6s linear infinite;
+}
+.codex-stack-thread[data-effort="persistent"] .codex-mode-bg > span:first-child::before {
+  background-position: 34% center;
+  opacity: .52;
+  animation-duration: 12s;
+}
+@keyframes codex-stars { to { transform: translateX(-50%); } }
+
+/* Only the pinned row paints the full moving gradient and particles. */
+.codex-stack-thread[data-effort="ultra"] .codex-mode-bg { background: #101831; }
+
+.codex-stack-thread[data-effort="ultra"] .codex-mode-bg > span:first-child {
+  position: absolute;
+  inset: 0;
+  opacity: .64;
+  background: linear-gradient(103deg, #143fcd, #333bdb 34%, #6739ea 62%, #9939f7 90%);
+}
+.codex-stack-thread[data-effort="ultra"] .codex-mode-bg > span:first-child::before,
+.codex-stack-thread[data-effort="ultra"] .codex-mode-bg > span:first-child::after {
+  content: "";
+  position: absolute;
+  inset: -50% -40%;
+  animation: codex-violet 4.8s ease-in-out infinite;
+  background: radial-gradient(ellipse 25% 88% at 62% 50%, #b34cff, #813aff 45%, #7651fd00);
+}
+.codex-stack-thread[data-effort="ultra"] .codex-mode-bg > span:first-child::after {
+  animation-name: codex-lilac;
+  background: radial-gradient(ellipse 24% 95%, #b892ff, #9473ff 38%, #7365ff 60%, #4048eb00);
+}
+.codex-stack-thread[data-effort="ultra"] .codex-mode-bg::before {
+  content: "";
+  position: absolute;
+  inset: -50% -30%;
+  z-index: 1;
+  background: radial-gradient(ellipse 31% 84% at 31% 50%, #376affc4, #3b5af400 94%);
+  animation: codex-blue 4.8s ease-in-out infinite;
+}
+@keyframes codex-blue {
+  0%, 100% { transform: translate(6%, -16%); opacity: .7; }
+  46% { transform: translate(-13%, 22%); opacity: .27; }
+  77% { transform: translate(10%, 16%); opacity: .83; }
+}
+@keyframes codex-lilac {
+  0%, 100% { transform: translate(17%, 14%); opacity: .42; }
+  23% { transform: translate(6%, -13%); opacity: .78; }
+  45% { transform: translate(-11%, 7%); opacity: 1; }
+  74% { transform: translate(10%, 17%); opacity: .84; }
+}
+@keyframes codex-violet {
+  0%, 100% { transform: translate(9%, 4%); opacity: .24; }
+  38% { transform: translate(-5%, 13%); opacity: 1; }
+  72% { transform: translate(7%, -14%); opacity: .64; }
+}
+
+/* Two repeated dot textures drift in opposite directions. The horizontal
+   displacement is exactly one tile so the loop has no jump. */
+.codex-ultra-dust { display: none; }
+.codex-stack-thread[data-effort="ultra"] .codex-ultra-dust {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.codex-ultra-dust::before, .codex-ultra-dust::after {
+  content: "";
+  position: absolute;
+  inset: -8px -168px -8px 0;
+  background: url('./assets/agents/ultra-dust.svg') repeat-x 0 0 / 168px 100%;
+  animation: codex-dust 9.6s linear infinite;
+  opacity: .88;
+}
+.codex-ultra-dust::after {
+  background-position: 51px center;
+  scale: 1 -1;
+  animation-direction: reverse;
+  opacity: .61;
+}
+@keyframes codex-dust {
+  from { transform: translate(0, 0); }
+  25% { transform: translate(-42px, 3px); }
+  50% { transform: translate(-84px, -1px); }
+  75% { transform: translate(-126px, -4px); }
+  to { transform: translate(-168px, 0); }
+}
+
+/* Override the running title sweep as well as the background and Fast keyframes. */
+.codex-popup-list .codex-stack-thread[data-offscreen] *,
+.codex-popup-list .codex-stack-thread[data-offscreen] *::before,
+.codex-popup-list .codex-stack-thread[data-offscreen] *::after {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codex-stack-thread[data-fast] .codex-fast,
+  .codex-stack-thread[data-fast] .codex-fast::after,
+  .codex-ultra-dust::before, .codex-ultra-dust::after,
+  .codex-stack-thread[data-effort] .codex-mode-bg::before,
+  .codex-stack-thread[data-effort] .codex-mode-bg > span:first-child::before,
+  .codex-stack-thread[data-effort] .codex-mode-bg > span:first-child::after { animation: none; }
+}
