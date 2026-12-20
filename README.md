@@ -18,7 +18,9 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 [下载安装](https://github.com/hls333555/kurofufu/releases/latest) · [本地网页试玩](#playground)
 
-## v1.6.0 重点更新
+## v1.7.0 重点更新
+
+**会话模式显示（仅 Codex）**。在「AI 联动模式」下开启「显示 AI 会话列表」，就能从置顶卡片和展开列表中区分 Ultra 和 Persistent。蓝色闪电表示最近识别到的 Fast 设置，可与两种模式叠加。已接入 Codex 的用户无需重新配置 Hook。
 
 **AI 联动模式（测试版）**。在桌面设置中开启后，用「发给 AI 自动配置」接入 Codex，并在 Codex 中信任 Hook。Fufu 可显示多个会话的运行、完成和出错状态，单击可跳转到对应会话。任务进展会带动桌宠动作，可同步到 OBS，也可单独开启提示音。本版仅验证 Codex，其他 Agent 尚未测试。
 
@@ -26,7 +28,7 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 **查询与授权**。允许后，Fufu 通常每分钟将本机 Codex 的访问令牌和账号 ID 通过 HTTPS 发往 `chatgpt.com` 查询额度。授权在重启和切换账号后仍有效。关闭「显示剩余额度」即可撤销，若保存失败，请在重启前点「重试保存」。短暂断网时，悬停可看到两分钟内的上次有效结果。API Key 模式下暂停查询，切回 ChatGPT 登录后按已有授权自动恢复。
 
-[AI 联动接入说明](docs/ai-integration.md) · [v1.6.0 更新说明](.github/release-notes/v1.6.0.md)
+[AI 联动接入说明](docs/ai-integration.md) · [v1.7.0 更新说明](.github/release-notes/v1.7.0.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="示例 Codex 会话驱动 Fufu 阅读、打字、运行命令和完成反馈" /></a>
@@ -44,13 +46,13 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 ## 📥 下载与平台
 
-安装包和版本说明见 [KuroFufu v1.6.0](https://github.com/hls333555/kurofufu/releases/tag/v1.6.0)。也可以按下文步骤从源码构建。
+安装包和版本说明见 [KuroFufu v1.7.0](https://github.com/hls333555/kurofufu/releases/tag/v1.7.0)。也可以按下文步骤从源码构建。
 
 | 平台 | 当前发布工作流的产物 |
 | --- | --- |
-| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-1.6.0-x64-setup.exe) |
-| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-macos-arm64.app.tar.gz) |
-| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.6.0/KuroFufu-v1.6.0-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
+| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-1.7.0-x64-setup.exe) |
+| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-macos-arm64.app.tar.gz) |
+| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
 
 macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予「辅助功能」和「输入监控」。覆盖安装临时签名的测试包后，macOS 可能要求重新授权。[桌面发布工作流](.github/workflows/release.yml)
 
@@ -129,7 +131,7 @@ GitHub 构建三端并把 Windows、Linux 包加入 Release 草稿。脚本只�
 
 ## 📈 版本与项目进展
 
-当前源码版本为 **1.6.0**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
+当前源码版本为 **1.7.0**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
 
 ## ☕ 反馈与支持
 
