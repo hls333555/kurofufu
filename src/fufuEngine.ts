@@ -1,3 +1,4 @@
+import { CLASSIC_MOUSE, FUFU_MOUSE, FUFU_MOUSE_PRESSED, deskGradient, drawMouseTie, fufuKeycap } from './fufuDesk';
 import { UpdateMotion } from './updateMotion';
 import type { AgentQuota } from './agentQuota';
 import { QuotaMotion } from './quotaMotion';
@@ -924,7 +925,7 @@ export class KuroFufuEngine {
   private kbHeight = 74;
   private kbTiltRad = (3.4 * Math.PI) / 180;
 
-  // True-scale white oval mouse to the left of keyboard
+  // True-scale oval mouse to the left of keyboard
   private mouseBaseX = 54;
   private mouseBaseY = 334;
   private mouseOffsetX = 0;
@@ -1746,20 +1747,17 @@ export class KuroFufuEngine {
   }
 
   private getMouseButtonColors(): { left: string; right: string; middle: string } {
+    if (this.fufuBreed === FUFU_ID) return FUFU_MOUSE_PRESSED;
     const primary = this.customSkin
       ? this.customSkin.accentColor
-      : this.fufuBreed === FUFU_ID
-        ? FUFU_ACCENT
-        : this.fufuBreed === 'dafeiyu'
+      : this.fufuBreed === 'dafeiyu'
         ? '#5cc8ff'
         : this.fufuBreed === 'ragdoll'
           ? '#7ac7ff'
           : '#d4f044';
     const scroll = this.customSkin
       ? this.customSkin.accentSideColor
-      : this.fufuBreed === FUFU_ID
-        ? FUFU_ACCENT_SIDE
-        : this.fufuBreed === 'dafeiyu'
+      : this.fufuBreed === 'dafeiyu'
         ? '#2563eb'
         : this.fufuBreed === 'ragdoll'
           ? '#4690d8'
@@ -4144,6 +4142,8 @@ export class KuroFufuEngine {
     const lPress = this.mouseLeftPress;
     const rPress = this.mouseRightPress;
     const mPress = Math.max(this.mouseMiddlePress, this.mouseScrollFlash);
+    const mint = this.fufuBreed === FUFU_ID;
+    const shell = mint ? FUFU_MOUSE : CLASSIC_MOUSE;
     const colors = this.getMouseButtonColors();
     const viewport = drawShadows ? ctx.getTransform() : null;
 
@@ -4156,17 +4156,14 @@ export class KuroFufuEngine {
     ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
     ctx.shadowBlur = 0; /* perf: no per-frame blur */
     ctx.shadowOffsetY = 3.5;
-    ctx.fillStyle = '#c8cac4';
+    ctx.fillStyle = shell.base;
     ctx.beginPath();
     ctx.ellipse(0, 1.8, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     // Main mouse palm shell (rear/palm at TOP closest to fufu; split L/R buttons at BOTTOM pointing away from fufu)
-    const palmGrad = ctx.createLinearGradient(0, -ry, 0, 2);
-    palmGrad.addColorStop(0.0, '#ecece7');
-    palmGrad.addColorStop(1.0, '#f4f4f0');
-    ctx.fillStyle = palmGrad;
+    ctx.fillStyle = deskGradient(ctx, -ry, ry + 2, shell.palmTop, shell.palmBottom);
     ctx.beginPath();
     ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -4186,6 +4183,7 @@ export class KuroFufuEngine {
       ctx.scale(-1, -1);
     }
 
+    const plate = mint ? deskGradient(ctx, 0, ry, '#fbfffc', '#f3f7f5') : '#fafaf7';
     const traceSeam = () => {
       ctx.moveTo(-rx - 2, -0.8);
       ctx.quadraticCurveTo(0, 1.8, rx + 2, -0.8);
@@ -4198,7 +4196,7 @@ export class KuroFufuEngine {
     ctx.lineTo(rx + 2, ry + 2);
     ctx.lineTo(0, ry + 2);
     ctx.closePath();
-    ctx.fillStyle = lPress > 0.08 ? colors.left : '#fafaf7';
+    ctx.fillStyle = lPress > 0.08 ? colors.left : plate;
     ctx.fill();
     if (lPress > 0.08) {
       ctx.fillStyle = `rgba(18, 22, 28, ${(0.18 * lPress).toFixed(3)})`;
@@ -4213,7 +4211,7 @@ export class KuroFufuEngine {
     ctx.lineTo(0, ry + 2);
     ctx.lineTo(-rx - 2, ry + 2);
     ctx.closePath();
-    ctx.fillStyle = rPress > 0.08 ? colors.right : '#fafaf7';
+    ctx.fillStyle = rPress > 0.08 ? colors.right : plate;
     ctx.fill();
     if (rPress > 0.08) {
       ctx.fillStyle = `rgba(18, 22, 28, ${(0.18 * rPress).toFixed(3)})`;
@@ -4222,13 +4220,13 @@ export class KuroFufuEngine {
     }
 
     // Crisp horizontal palm-to-button seam & vertical center L/R split line
-    ctx.strokeStyle = 'rgba(42, 45, 52, 0.56)';
+    ctx.strokeStyle = shell.seam;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     traceSeam();
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(42, 45, 52, 0.66)';
+    ctx.strokeStyle = shell.split;
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(0, 0.6);
@@ -4236,11 +4234,11 @@ export class KuroFufuEngine {
     ctx.stroke();
 
     // Recessed scroll wheel housing + interactive wheel (middle click & scroll glow)
-    ctx.fillStyle = '#2d2f36';
+    ctx.fillStyle = shell.edge;
     this.roundRect(ctx, -2.5, 4.2, 5.0, 9.4, 2.5);
     ctx.fill();
 
-    ctx.fillStyle = mPress > 0.12 ? colors.middle : '#6b6f78';
+    ctx.fillStyle = mPress > 0.12 ? colors.middle : shell.wheel;
     this.roundRect(ctx, -1.7, 5.0 + this.mouseMiddlePress * 0.8, 3.4, 7.6, 1.7);
     ctx.fill();
 
@@ -4251,7 +4249,15 @@ export class KuroFufuEngine {
     ctx.lineTo(1.0, 8.8 + this.mouseMiddlePress * 0.8);
     ctx.stroke();
 
+    if (mint) {
+      ctx.beginPath();
+      ctx.ellipse(0, -0.25, rx - 1.25, ry - 1.5, 0, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.lineWidth = 0.72;
+      ctx.stroke();
+    }
     ctx.restore(); // end local orientation transform
+    if (mint) drawMouseTie(ctx, isFufuFacing);
 
     // Always draw upright crisp L / R button legends in unobstructed front tips!
     ctx.font = '800 7.6px "Segoe UI", system-ui, sans-serif';
@@ -4261,9 +4267,9 @@ export class KuroFufuEngine {
     const rxLbl = isFufuFacing ? -7.4 : 7.4;
     const lyBase = isFufuFacing ? 14.0 : -14.0;
     const pressDir = isFufuFacing ? 0.9 : -0.9;
-    ctx.fillStyle = lPress > 0.12 ? '#14161a' : 'rgba(72, 76, 86, 0.56)';
+    ctx.fillStyle = lPress > 0.12 ? (mint ? '#ffffff' : '#14161a') : shell.legend;
     ctx.fillText('L', lx, lyBase + lPress * pressDir);
-    ctx.fillStyle = rPress > 0.12 ? '#ffffff' : 'rgba(72, 76, 86, 0.56)';
+    ctx.fillStyle = rPress > 0.12 ? '#ffffff' : shell.legend;
     ctx.fillText('R', rxLbl, lyBase + rPress * pressDir);
 
     ctx.restore(); // end mouse clip
@@ -4279,7 +4285,7 @@ export class KuroFufuEngine {
     }
 
     // Crisp outer silhouette stroke
-    ctx.strokeStyle = '#2b2d34';
+    ctx.strokeStyle = shell.edge;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
@@ -4341,6 +4347,8 @@ export class KuroFufuEngine {
   private drawKeyboard(ctx: CanvasRenderingContext2D, drawShadows?: () => void): void {
     const layout = getKeyboardLayout(this.keyboardLayout);
     const isFufuFacing = this.keyboardOrientation === 'fufu';
+    const mint = this.fufuBreed === FUFU_ID;
+    const radius = mint ? 2.45 : 1.8;
     const is108 = this.keyboardLayout === '108';
     const viewport = drawShadows && ctx.getTransform();
     ctx.save();
@@ -4364,9 +4372,14 @@ export class KuroFufuEngine {
     ) => {
       const { x, y, w, h } = this.keyCapRect(key, press);
 
-      let topColor = '#f8f8f5';
+      const pressed = press > 0.14;
+      const cap = mint && !isTailSelected ? fufuKeycap(key, pressed) : null;
+      let topColor: string | CanvasGradient = '#f8f8f5';
       let sideColor = '#d0d2cc';
-      if (press > 0.14) {
+      if (cap) {
+        topColor = deskGradient(targetCtx, y, h, cap.top, cap.bottom);
+        sideColor = cap.side;
+      } else if (pressed) {
         topColor = this.customSkin
           ? this.customSkin.accentColor
           : this.fufuBreed === FUFU_ID
@@ -4403,16 +4416,30 @@ export class KuroFufuEngine {
       }
 
       targetCtx.fillStyle = sideColor;
-      this.roundRect(targetCtx, x, y + 1.4, w, h, 1.8);
+      this.roundRect(targetCtx, x, y + 1.4, w, h, radius);
       targetCtx.fill();
 
       targetCtx.fillStyle = topColor;
-      this.roundRect(targetCtx, x, y, w, h - 0.9, 1.8);
+      this.roundRect(targetCtx, x, y, w, h - 0.9, radius);
       targetCtx.fill();
+
+      if (cap) {
+        if (key.id === 'space' && !pressed) {
+          targetCtx.fillStyle = '#50b8b1';
+          this.roundRect(targetCtx, x + w / 2 - 10, y + (h - 0.9) / 2 - 0.7, 20, 1.4, 0.7);
+          targetCtx.fill();
+        }
+        targetCtx.strokeStyle = 'rgba(255, 255, 255, 0.19)';
+        targetCtx.lineWidth = 0.36;
+        targetCtx.beginPath();
+        targetCtx.moveTo(x + radius, y + 0.35);
+        targetCtx.lineTo(x + w - radius, y + 0.35);
+        targetCtx.stroke();
+      }
 
       if (isTailHovered) {
         targetCtx.save();
-        targetCtx.strokeStyle = isTailSelected ? '#111214' : pickerAccentTop;
+        targetCtx.strokeStyle = isTailSelected ? '#111214' : mint ? '#226b6c' : pickerAccentTop;
         targetCtx.lineWidth = 1.65;
         this.roundRect(targetCtx, x - 0.3, y - 0.3, w + 0.6, h - 0.3, 2.0);
         targetCtx.stroke();
@@ -4445,12 +4472,11 @@ export class KuroFufuEngine {
         if (isFufuFacing) {
           targetCtx.rotate(Math.PI);
         }
-        targetCtx.font = `700 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
-        targetCtx.fillStyle = press > 0.14 || isTailSelected
+        const font = mint ? 'Arial, "PingFang SC", sans-serif' : '"Segoe UI", system-ui, sans-serif';
+        targetCtx.font = `700 ${fontSize}px ${font}`;
+        targetCtx.fillStyle = cap?.ink ?? (pressed || isTailSelected
           ? '#111214'
-          : key.accent === 'orange'
-            ? '#ffffff'
-            : '#2c2f36';
+          : key.accent === 'orange' ? '#ffffff' : '#2c2f36');
         targetCtx.textAlign = 'center';
         targetCtx.textBaseline = 'middle';
         targetCtx.fillText(legend, 0, 0);
@@ -4468,19 +4494,25 @@ export class KuroFufuEngine {
       target.shadowColor = 'rgba(0, 0, 0, 0.34)';
       target.shadowBlur = blur;
       target.shadowOffsetY = 5;
-      target.fillStyle = '#191a1e';
+      target.fillStyle = mint ? '#5ca8a5' : '#191a1e';
       this.trapezoidPath(target, topHalfW, botHalfW, -halfH + 3.5, halfH + 5.5, 6.5);
       target.fill();
       target.restore();
 
-      target.fillStyle = '#24262c';
-      target.strokeStyle = picker ? pickerAccentTop : '#363840';
+      target.fillStyle = mint ? deskGradient(target, -halfH, halfH * 2, '#d8f1ed', '#d4efeb') : '#24262c';
+      target.strokeStyle = picker ? pickerAccentTop : mint ? '#315057' : '#363840';
       target.lineWidth = picker ? 2.0 : 1.1;
       this.trapezoidPath(target, topHalfW, botHalfW, -halfH, halfH, 6.5);
       target.fill();
       target.stroke();
 
-      target.fillStyle = '#d4d6d1';
+      if (mint) {
+        target.lineWidth = 0.84;
+        target.strokeStyle = '#a0cfcd';
+        this.trapezoidPath(target, topHalfW - 1.07, botHalfW - 1.07, -halfH + 1.07, halfH - 1.07, 5.65);
+        target.stroke();
+      }
+      target.fillStyle = mint ? '#a0bdbd' : '#d4d6d1';
       this.trapezoidPath(target, topHalfW - 5, botHalfW - 5, -halfH + 4, halfH - 4, 3.5);
       target.fill();
     };
@@ -4495,7 +4527,7 @@ export class KuroFufuEngine {
       const padMargin = 20;
       const cacheLogW = Math.ceil(botHalfW * 2 + padMargin * 2);
       const cacheLogH = Math.ceil(this.kbHeight + padMargin * 2);
-      const nextKey = `${this.keyboardLayout}|${this.keyboardOrientation}|${this.kbWidth}|${this.kbHeight}|${cacheScale}`;
+      const nextKey = `${mint}|${this.keyboardLayout}|${this.keyboardOrientation}|${this.kbWidth}|${this.kbHeight}|${cacheScale}`;
 
       if (!this.kbCacheCanvas) {
         const canvas = document.createElement('canvas');
@@ -5109,7 +5141,8 @@ export class KuroFufuEngine {
       ctx.stroke();
 
       ctx.font = '800 9.5px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = b.label === 'RMB' && b.color === '#ff7b3b' ? '#ffffff' : '#14161a';
+      const lightText = this.fufuBreed === FUFU_ID || (b.label === 'RMB' && b.color === '#ff7b3b');
+      ctx.fillStyle = lightText ? '#ffffff' : '#14161a';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(b.label, 0, -0.3);

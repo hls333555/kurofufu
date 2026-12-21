@@ -50,6 +50,70 @@ test('the keyboard stays visible if its canvas cache is lost and uses the cache 
   })).toBe(255);
 });
 
+for (const layout of ['65', '108'] as const) {
+  test(`Fufu's ${layout} desk keeps mint accents in both orientations and restores key colors after release`, async ({ desktop }) => {
+    const full = layout === '108';
+    if (full) await desktop.setViewportSize({ width: 540, height: 456 });
+    const inspect = () => desktop.locator('#pet-canvas').evaluate((canvas: HTMLCanvasElement, full) => {
+      const ctx = canvas.getContext('2d')!;
+      const { width } = canvas;
+      const { data } = ctx.getImageData(0, 290, width, 130);
+      const tealColumns = new Uint16Array(width);
+      let pressedPixels = 0;
+      let mousePressedPixels = 0;
+      let tie = 0;
+      const mouseX = full ? 54 : 72;
+      const mouseY = full ? 332 : 322;
+      for (let i = 0; i < data.length; i += 4) {
+        const x = (i / 4) % width;
+        const y = 290 + Math.floor(i / 4 / width);
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        if (Math.abs(x - mouseX) < 5 && Math.abs(r - 53) < 6 && Math.abs(g - 158) < 6 && Math.abs(b - 152) < 6) {
+          tie += Math.sign(y - mouseY);
+        }
+        // Allow for the keycap gradient around the same #196269 used on the mouse.
+        if (Math.abs(r - 25) < 8 && Math.abs(g - 98) < 9 && Math.abs(b - 105) < 9) {
+          if (x < mouseX + 22) mousePressedPixels++;
+          else pressedPixels++;
+        }
+        if (x >= mouseX + 22 && Math.abs(r - 75) < 9 && Math.abs(g - 188) < 9 && Math.abs(b - 178) < 9) tealColumns[x]++;
+      }
+      // Count distinct horizontal clusters, allowing small gaps for key legends.
+      const accents: number[] = [];
+      let last = -10;
+      tealColumns.forEach((n, x) => {
+        if (n < 4) return;
+        if (x - last > 5) accents.push(x);
+        last = x;
+      });
+      return { accents, pressedPixels, mousePressedPixels, tie };
+    }, full);
+
+    for (const orientation of ['fufu', 'viewer']) {
+      await desktop.evaluate(([keyboardLayout, keyboardOrientation]) => {
+        window.desktopTest.patchSettings({ keyboardLayout, keyboardOrientation, showKeyBubbles: false });
+      }, [layout, orientation]);
+      await desktop.clock.runFor(350);
+      const idle = await inspect();
+      expect(idle.accents).toHaveLength(full ? 3 : 2); // Esc, Enter and optionally Num Enter
+      expect(idle.tie * (orientation === 'fufu' ? -1 : 1)).toBeGreaterThan(4);
+      await emit(desktop, 'kuro-input', { kind: 'keyDown', vk: 32, repeat: false });
+      await desktop.clock.runFor(230);
+      expect((await inspect()).pressedPixels).toBeGreaterThan(idle.pressedPixels + 200);
+      await emit(desktop, 'kuro-input', { kind: 'keyUp', vk: 32 });
+      await desktop.clock.runFor(500);
+      expect((await inspect()).pressedPixels).toBeLessThan(idle.pressedPixels + 10);
+      await emit(desktop, 'kuro-input', { kind: 'mouseDown', button: 'left' });
+      // Sample before the mitten covers the pressed mouse button.
+      await desktop.clock.runFor(24);
+      expect((await inspect()).mousePressedPixels).toBeGreaterThan(idle.mousePressedPixels + 50);
+      await emit(desktop, 'kuro-input', { kind: 'mouseUp', button: 'left' });
+      await desktop.clock.runFor(1200);
+      expect((await inspect()).mousePressedPixels).toBeLessThan(idle.mousePressedPixels + 10);
+    }
+  });
+}
+
 test('pressing and releasing a key moves the hand to and from the key', async ({ desktop }) => {
   await emit(desktop, 'kuro-input', { kind: 'keyDown', vk: 65, repeat: false });
   await desktop.clock.runFor(220);
