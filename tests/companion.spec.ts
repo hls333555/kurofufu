@@ -2716,3 +2716,54 @@ test('expanded rows follow the pet width and only a shared quota row has an inse
     await expect.poll(offsets).toEqual(example.offsets);
   }
 });
+
+test('the quota divider follows the painted header, including native hover and mode changes', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { provider: 'codex', epoch: 1, windows: [
+      { minutes: 10080, remaining: 54, resetsAt: Date.now() / 1000 + 500 },
+    ] };
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
+  });
+  const thread = { id: 'first', title: '置顶会话', status: 'running', fast: true };
+  const show = (patch: Record<string, unknown>) => emit(desktop, 'kuro-codex-threads', [
+    { ...thread, ...patch }, { id: 'second', title: '后台会话', status: 'running', effort: 'persistent' },
+  ]);
+  const header = desktop.locator('.codex-stack-latest button');
+  const quota = desktop.locator('.agent-quota');
+  const divider = () => quota.evaluate(el => getComputedStyle(el, '::before').opacity);
+  await show({});
+  await expect(quota).toBeVisible();
+  const layout = await quota.boundingBox();
+  await expect.poll(divider).toBe('1');
+  await header.hover();
+  await expect.poll(divider).toBe('0');
+  await quota.hover();
+  await expect.poll(divider).toBe('1');
+
+  await desktop.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await quota.evaluate(el => getComputedStyle(el, '::before').transitionDuration)).toBe('0s');
+  const cursor = async (button: typeof quota) => {
+    const point = await button.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return [(rect.left + rect.width / 2) / innerWidth, (rect.top + rect.height / 2) / innerHeight];
+    });
+    await emit(desktop, 'kuro-cursor', { codexHeaderPoint: point, relX: .5, relY: 0, overFufu: false });
+  };
+  await cursor(desktop.locator('.codex-stack-toggle'));
+  expect(await divider()).toBe('0');
+  await cursor(header);
+  expect(await divider()).toBe('0');
+  await header.click();
+  expect(await divider()).toBe('1');
+  await cursor(quota);
+  expect(await divider()).toBe('1');
+  for (const effort of ['ultra', 'persistent']) {
+    await show({ effort });
+    expect(await divider()).toBe('0');
+    expect(await quota.boundingBox()).toEqual(layout);
+  }
+  for (const status of ['completed', 'failed', 'running']) {
+    await show({ status });
+    expect(await divider()).toBe('1');
+  }
+});

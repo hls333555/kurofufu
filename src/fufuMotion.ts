@@ -1,3 +1,4 @@
+import type { UpdateFrame } from './updateMotion';
 import type { QuotaContext, QuotaPose } from './quotaMotion';
 import {
   AVATAR_BLINK_MS, AVATAR_EDGE_PROTECTED_KEYS, AVATAR_GAZE_HOLD_MS, AVATAR_MOUSE_HOLD_MS, AVATAR_TAIL_HOLD_MS,
@@ -47,6 +48,7 @@ export interface FufuTapPose {
 }
 
 export interface FufuPose {
+  update?: UpdateFrame;
   quota?: QuotaPose;
   now: number;
   left: FufuTapPose | null;

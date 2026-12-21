@@ -212,6 +212,9 @@ pub struct AppSettings {
     // Height above the pet needed by the localized first-use dialog.
     #[serde(skip)]
     pub quota_prompt_height: u8,
+    // Includes the header and any expanded rows below an update notice.
+    #[serde(skip)]
+    pub update_height: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_launch_app: Option<String>,
     #[serde(default)]
@@ -318,6 +321,9 @@ impl AppSettings {
 
     // Match the CSS panel heights. Keep the bottom of the pet anchored when rows change.
     pub(crate) fn session_card_height(&self) -> u8 {
+        if self.update_height > 0 {
+            return self.update_height;
+        }
         if self.quota_prompt_height > 0 {
             return self.quota_prompt_height;
         }
@@ -363,6 +369,7 @@ impl Default for AppSettings {
             session_header_visible: false,
             quota_bar_visible: false,
             quota_prompt_height: 0,
+            update_height: 0,
             quick_launch_app: None,
             companion_enabled: false,
             companion_sound: false,

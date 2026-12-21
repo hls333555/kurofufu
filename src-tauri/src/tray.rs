@@ -11,6 +11,42 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Listener, Manager, Wry};
 
+#[cfg(any(target_os = "macos", windows, test))]
+mod portrait;
+
+// All desktop trays share the same transparent portrait.
+const TRAY_PNG: &[u8] = include_bytes!("../icons/tray-icon.png");
+
+#[cfg(target_os = "macos")]
+const TRAY_POINTS: u32 = 20;
+
+#[cfg(any(target_os = "macos", windows))]
+fn tray_image() -> Image<'static> {
+    #[cfg(target_os = "macos")]
+    let size = TRAY_POINTS * 2;
+    #[cfg(windows)]
+    // SAFETY: GetSystemMetrics takes only a numeric metric index.
+    let size = unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
+        GetSystemMetrics(SM_CXSMICON).clamp(16, 128) as u32
+    };
+    Image::new_owned(portrait::render(size), size, size)
+}
+
+// Override the 18 pt default set by tray-icon at creation.
+#[cfg(target_os = "macos")]
+fn size_status_icon(tray: &tauri::tray::TrayIcon<Wry>) -> tauri::Result<()> {
+    tray.with_inner_tray_icon(|inner| {
+        let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+        let Some(button) = inner.ns_status_item().and_then(|item| item.button(mtm)) else { return };
+        if let Some(image) = button.image() {
+            let side = f64::from(TRAY_POINTS);
+            image.setSize(objc2_foundation::NSSize::new(side, side));
+            objc2_app_kit::NSView::setNeedsDisplay(&button, true);
+        }
+    })
+}
+
 #[derive(Clone)]
 struct TrayCheckHandles {
     language: String,
@@ -484,10 +520,10 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         *guard = Some(handles);
     }
 
-    #[cfg(target_os = "macos")]
-    let icon = Image::from_bytes(include_bytes!("../icons/tray-icon-macos.png"))?;
-    #[cfg(not(target_os = "macos"))]
-    let icon = Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?;
+    #[cfg(any(target_os = "macos", windows))]
+    let icon = tray_image();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let icon = Image::from_bytes(TRAY_PNG)?;
 
     // Keep tray checkmarks synchronized when settings change from right-click menu, toast, or MCP.
     let handle = app.clone();
@@ -504,7 +540,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         });
     });
 
-    TrayIconBuilder::with_id("kuro-tray")
+    let _tray = TrayIconBuilder::with_id("kuro-tray")
         .icon(icon)
         .tooltip(default_tray_tooltip(&initial.language))
         .menu(&menu)
@@ -778,7 +814,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                                 ("no_release", t(&lang, "toast.no_release"))
                             } else if info.has_update {
                                 (
-                                    "available",
+                                    "manual_available",
                                     tf(&lang, "toast.available", &[("ver", info.latest_version.clone())]),
                                 )
                             } else {
@@ -822,6 +858,8 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    #[cfg(target_os = "macos")]
+    size_status_icon(&_tray)?;
 
     Ok(())
 }

@@ -114,7 +114,7 @@ impl Layout {
         upward_geometry(self.pet, self.area, self.bounds, self.scale, rows)
     }
 
-    fn tip(&self, rows: usize, periods: usize) -> (i32, i32, LogicalSize<f64>) {
+    fn tip(&self, rows: usize, periods: usize, banner: bool) -> (i32, i32, LogicalSize<f64>) {
         let (px, py, pw, ph) = self.pet;
         let (ax, ay, aw, ah) = self.area;
         let [left, top, right, bottom] = self.bounds;
@@ -134,6 +134,9 @@ impl Layout {
         } else {
             header_top
         };
+        // While the update notice occupies the space above the list, place
+        // the hover card above the whole main window instead of covering it.
+        let anchor = if banner { anchor.min(py) } else { anchor };
         let above = anchor - gap - height;
         let y = if above >= ay {
             above
@@ -207,13 +210,13 @@ fn position_tip(app: &AppHandle) {
     };
     let content = get_agent_quota_tip();
     let placement = content.and_then(|content| {
-        let (session_visible, always_on_top) = {
+        let (session_visible, always_on_top, banner) = {
             let state = app.state::<AppState>();
             let settings = state.settings.lock().unwrap();
             if !settings.quota_row_visible() || settings.companion_provider != content.quota.provider {
                 return None;
             }
-            (settings.session_row_visible(), settings.always_on_top)
+            (settings.session_row_visible(), settings.always_on_top, settings.update_height > 0)
         };
         if crate::input_hook::password_privacy_active() || !crate::is_pet_visible(app) {
             return None;
@@ -225,7 +228,7 @@ fn position_tip(app: &AppHandle) {
             .filter(|_| session_visible)
             .map_or(0, |p| p.threads.len());
         Some((
-            layout(app)?.tip(rows, content.quota.windows.len()),
+            layout(app)?.tip(rows, content.quota.windows.len(), banner),
             always_on_top,
         ))
     });
@@ -353,17 +356,29 @@ mod tests {
             bounds: [0.15, 0.0, 0.85, 60.0 / 440.0],
             scale: 1.0,
         };
-        let (x, y, size) = layout.tip(0, 1);
+        let (x, y, size) = layout.tip(0, 1, false);
         assert_eq!((x, y, size.height), (263, 224, 70.0));
-        let (_, y, size) = layout.tip(8, 2);
+        let (_, y, size) = layout.tip(8, 2, false);
         assert_eq!(
             y as f64 + size.height + 6.0,
             layout.list(8).unwrap().1 as f64
         );
         layout.pet.1 = 150;
-        assert_eq!(layout.tip(8, 2).1, 216);
+        assert_eq!(layout.tip(8, 2, false).1, 216);
         layout.pet.1 = 30;
-        assert_eq!(layout.tip(0, 1).1, 96);
+        assert_eq!(layout.tip(0, 1, false).1, 96);
+    }
+
+    #[test]
+    fn quota_tip_clears_the_update_banner_above_an_expanded_list() {
+        let layout = Layout {
+            pet: (200, 300, 420, 650),
+            area: (0, 24, 1200, 800),
+            bounds: [0.15, 190.0 / 650.0, 0.85, 250.0 / 650.0],
+            scale: 1.0,
+        };
+        assert_eq!(layout.list(3).unwrap().1, 350);
+        assert_eq!(layout.tip(3, 2, true).1, 300 - 6 - 97);
     }
 
     #[test]
@@ -374,9 +389,9 @@ mod tests {
             bounds: [0.15, 1.0 / 440.0, 0.85, 29.0 / 440.0],
             scale: 1.0,
         };
-        assert_eq!(layout.tip(0, 2).1, 301 - 6 - 97);
+        assert_eq!(layout.tip(0, 2, false).1, 301 - 6 - 97);
         layout.pet.1 = 30;
-        assert_eq!(layout.tip(0, 1).1, 30 + 29 + 6);
+        assert_eq!(layout.tip(0, 1, false).1, 30 + 29 + 6);
     }
 
     #[test]

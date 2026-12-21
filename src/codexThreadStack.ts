@@ -7,6 +7,8 @@ import { getActiveLocale, t } from './i18n';
 export class CodexThreadStack {
   private readonly quota: AgentQuotaBar;
   private readonly header: HTMLElement;
+  public cableOrigin = { x: 0, y: 0 };
+  private readonly banner = document.getElementById('update-toast')!;
   private readonly prompt = document.getElementById('quota-prompt')!;
   private readonly panel: HTMLElement;
   private readonly row: HTMLButtonElement;
@@ -48,7 +50,7 @@ export class CodexThreadStack {
     this.row.addEventListener('blur', () => this.hideHeaderTitle());
     this.row.addEventListener('click', () => this.hideTitle());
     document.addEventListener('pointerdown', (event) => {
-      if (this.expanded && !this.root.contains(event.target as Node)) this.setExpanded(false);
+      if (this.expanded && !this.root.contains(event.target as Node) && !this.banner.contains(event.target as Node)) this.setExpanded(false);
     });
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
@@ -62,6 +64,7 @@ export class CodexThreadStack {
       this.syncBounds();
       this.renderTitle();
     });
+    observer.observe(this.banner);
     observer.observe(this.panel);
     observer.observe(this.prompt);
     window.addEventListener('resize', () => this.expanded ? this.render() : this.syncBounds());
@@ -125,17 +128,26 @@ export class CodexThreadStack {
     const quotaVisible = !this.quota.button.hidden;
     const hidden = !sessionVisible && !quotaVisible;
     if (this.root.hidden !== hidden) this.root.hidden = hidden;
+    // The expanded list is a separate native window, anchored 6px above
+    // the header. Reserve its actual rows between the banner and the header.
+    const banner = this.banner.offsetHeight;
+    const popup = this.expanded ? Math.min(134, 2 + (this.displayed.length - 1) * 44) + 6 : 0;
+    const inset = banner ? this.banner.offsetTop + banner + 9 + popup : 1;
+    if (this.root.style.top !== inset + 'px') this.root.style.top = inset + 'px';
     const rect = this.bounds();
+    const bannerHeight = banner ? Math.min(255, Math.ceil(rect?.bottom ?? inset - 9)) : 0;
+    // Capture layout once per geometry change, never in the animation loop.
+    this.cableOrigin = { x: rect ? rect.left + 22 : 0, y: rect?.bottom ?? (banner ? inset - 9 : 0) };
     const bounds = rect ? [
       rect.left / window.innerWidth, rect.top / window.innerHeight,
       rect.right / window.innerWidth, rect.bottom / window.innerHeight,
     ] : null;
     // The native window grows upward. Measure the real text wrap at this scale.
     const promptHeight = !this.prompt.hidden && rect ? Math.min(255, Math.ceil(rect.bottom)) : 0;
-    const key = JSON.stringify([bounds, sessionVisible, quotaVisible, promptHeight]);
+    const key = JSON.stringify([bounds, sessionVisible, quotaVisible, promptHeight, bannerHeight]);
     if (key === this.boundsKey) return;
     this.boundsKey = key;
-    void invoke('set_codex_stack_bounds', { bounds, sessionVisible, quotaVisible, promptHeight }).catch(() => {});
+    void invoke('set_codex_stack_bounds', { bounds, sessionVisible, quotaVisible, promptHeight, ...(bannerHeight ? { bannerHeight } : {}) }).catch(() => {});
     this.onBoundsChanged();
   }
 

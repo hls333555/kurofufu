@@ -149,7 +149,10 @@ fn prompt_top(bottom: i32, height: i32, work: Option<(i32, i32)>, shift: &mut Op
 
 fn adjusted_pet_top(win: &tauri::WebviewWindow, center_x: i32, center_y: i32, bottom: i32, height: i32) -> i32 {
     let state = win.state::<AppState>();
-    let prompt = state.settings.lock().unwrap().quota_prompt_height > 0;
+    let prompt = {
+        let s = state.settings.lock().unwrap();
+        s.quota_prompt_height > 0 || s.update_height > 0
+    };
     let work = if prompt {
         win.monitor_from_point(center_x as f64, center_y as f64).ok().flatten().map(|m| {
             let area = m.work_area();
@@ -332,6 +335,7 @@ pub struct AppState {
     pub menu_open: Arc<AtomicBool>,
     twin_tail_picker_bounds: Arc<Mutex<Option<TwinTailPickerBounds>>>,
     codex_stack_bounds: Arc<Mutex<Option<[f64; 4]>>>,
+    update_plug: Arc<Mutex<Option<[f64; 4]>>>,
     prompt_lift: Mutex<Option<(i32, i32)>>,
     head_hit_region: Arc<Mutex<quick_launch::HeadHitRegion>>,
     pub menu_creating: Arc<AtomicBool>,
@@ -499,6 +503,7 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
         patch.session_header_visible = s.session_header_visible;
         patch.quota_bar_visible = s.quota_bar_visible;
         patch.quota_prompt_height = s.quota_prompt_height;
+        patch.update_height = s.update_height;
         patch.preserve_quota(&s);
         (
             s.autostart,
@@ -865,6 +870,7 @@ fn set_codex_stack_bounds(
     session_visible: bool,
     quota_visible: bool,
     prompt_height: Option<u8>,
+    banner_height: Option<u8>,
 ) {
     if window.label() != "main" {
         return;
@@ -878,6 +884,7 @@ fn set_codex_stack_bounds(
         s.session_header_visible = bounds.is_some() && session_visible;
         s.quota_bar_visible = bounds.is_some() && quota_visible;
         s.quota_prompt_height = prompt_height.filter(|_| bounds.is_some()).unwrap_or(0);
+        s.update_height = banner_height.unwrap_or(0);
         let after = s.session_card_height();
         (before != after).then(|| (s.keyboard_layout.clone(), s.scale, after))
     };
@@ -1067,6 +1074,11 @@ async fn start_pet_drag(app: AppHandle, from_face: Option<bool>) -> bool {
 }
 
 #[tauri::command]
+fn set_update_plug(state: State<'_, AppState>, bounds: Option<[f64; 4]>) {
+    *state.update_plug.lock().unwrap() = bounds;
+}
+
+#[tauri::command]
 fn set_update_banner_open(state: State<'_, AppState>, open: bool) {
     state.update_banner_open.store(open, Ordering::Relaxed);
 }
@@ -1089,7 +1101,13 @@ async fn check_for_update() -> Result<updater::UpdateInfo, String> {
 }
 
 #[tauri::command]
-async fn install_update(app: AppHandle, info: updater::UpdateInfo) -> Result<(), String> {
+async fn install_update(app: AppHandle, window: tauri::WebviewWindow, version: String) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the desktop pet can start an update".into());
+    }
+    let info = updater::get_cached_update_info()
+        .filter(|entry| entry.latest_version == version && entry.has_update)
+        .ok_or("更新信息已变化，请重新检查更新")?;
     tauri::async_runtime::spawn_blocking(move || updater::perform_update_install(&app, info))
         .await
         .map_err(|e| format!("安装更新任务异常: {}", e))?
@@ -1190,6 +1208,7 @@ pub fn reload_and_emit_all(app: &AppHandle) {
         disk_settings.session_header_visible = s.session_header_visible;
         disk_settings.quota_bar_visible = s.quota_bar_visible;
         disk_settings.quota_prompt_height = s.quota_prompt_height;
+        disk_settings.update_height = s.update_height;
         if disk_settings.codex_quota_enabled() != s.codex_quota_enabled() {
             companion::agent_quota::invalidate();
         }
@@ -1880,6 +1899,7 @@ fn start_hit_test_loop(
     paused_guard: Arc<AtomicBool>,
 ) {
     let twin_tail_picker_bounds = app.state::<AppState>().twin_tail_picker_bounds.clone();
+    let update_plug = app.state::<AppState>().update_plug.clone();
     let codex_stack_bounds = app.state::<AppState>().codex_stack_bounds.clone();
     let head_hit_region = app.state::<AppState>().head_hit_region.clone();
     std::thread::spawn(move || {
@@ -2109,7 +2129,10 @@ fn start_hit_test_loop(
                 win7_layered::set_over_fufu(over_fufu);
             }
 
-            let over_banner = is_banner && inside && ry <= banner_hit_ry_limit(win_log_h);
+            let over_banner = (is_banner && inside && ry <= banner_hit_ry_limit(win_log_h).min(54.0 / win_log_h))
+                || (inside && !effective_locked && update_plug.lock().unwrap().is_some_and(
+                    |[left, top, right, bottom]| rx >= left && rx <= right && ry >= top && ry <= bottom,
+                ));
             // The picker lives inside the pet window, unlike the separate side menu.
             let over_twin_tail_picker =
                 inside && twin_tail_picker_captures_cursor(picker_bounds, rx, ry, !is_win7_ulw);
@@ -2518,6 +2541,7 @@ pub fn run() {
             menu_open,
             twin_tail_picker_bounds: Arc::new(Mutex::new(None)),
             codex_stack_bounds: Arc::new(Mutex::new(None)),
+            update_plug: Arc::new(Mutex::new(None)),
             prompt_lift: Mutex::new(None),
             head_hit_region: Arc::new(Mutex::new(quick_launch::HeadHitRegion::default())),
             menu_creating,
@@ -2764,6 +2788,7 @@ pub fn run() {
             set_dragging,
             start_pet_drag,
             set_update_banner_open,
+            set_update_plug,
             is_win7_ulw_mode,
             win7_present_frame,
             win7_sync_overlay,
@@ -2771,8 +2796,10 @@ pub fn run() {
             reset_position,
             create_desktop_shortcut,
             get_cached_update_info,
+            updater::is_update_installing,
             check_for_update,
             install_update,
+            updater::animation::finish_update_animation,
             open_release_page,
             quit_app,
         ])

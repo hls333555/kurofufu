@@ -58,7 +58,6 @@
     "done": "완료"
   },
   "menu": {
-    "header": "🎵 KuroFufu 하츠네 미쿠 fufu",
     "close_title": "메뉴 닫기 (Esc)",
     "tab_appearance": "🎵 외형·반응",
     "tab_system": "⚙️ 시스템 설정",
@@ -124,6 +123,8 @@
     "reset_pos": "우측 하단으로 위치 초기화",
     "check_update": "업데이트 확인 v{ver}",
     "update_ready": "v{ver} 업데이트",
+    "update_retry": "확인 실패 · 다시 시도",
+    "updating_short": "업데이트 중…",
     "checking_short": "확인 중...",
     "quit": "종료"
   },
@@ -141,6 +142,7 @@
     "checking": "🔍 업데이트 확인 중...",
     "available": "새 버전 v{ver} 출시됨",
     "no_release": "공개 릴리스가 아직 없습니다",
+    "installed": "v{ver} 업데이트 완료",
     "up_to_date": "최신 버전입니다 (v{ver})",
     "btn_install": "지금 업데이트",
     "btn_open": "릴리스 열기",

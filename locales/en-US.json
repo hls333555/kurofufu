@@ -58,7 +58,6 @@
     "done": "Done"
   },
   "menu": {
-    "header": "🎵 KuroFufu Hatsune Miku fufu",
     "close_title": "Close menu (Esc)",
     "tab_appearance": "🎵 Pet & Looks",
     "tab_system": "⚙️ System Settings",
@@ -124,6 +123,8 @@
     "reset_pos": "Reset to Bottom-Right",
     "check_update": "Check Update v{ver}",
     "update_ready": "Update v{ver}",
+    "update_retry": "Check failed · Retry",
+    "updating_short": "Updating…",
     "checking_short": "Checking...",
     "quit": "Quit"
   },
@@ -141,6 +142,7 @@
     "checking": "🔍 Checking for updates...",
     "available": "New version v{ver} available",
     "no_release": "No public releases yet",
+    "installed": "Updated to v{ver}",
     "up_to_date": "Up to date (v{ver})",
     "btn_install": "Update Now",
     "btn_open": "Open Release",

@@ -1,3 +1,4 @@
+import { UpdateMotion } from './updateMotion';
 import type { AgentQuota } from './agentQuota';
 import { QuotaMotion } from './quotaMotion';
 import {
@@ -336,6 +337,26 @@ export class KuroFufuEngine {
   private lastMouseNX = 0.5;
   private lastDt = 1 / 60;
 
+  readonly updateMotion = new UpdateMotion();
+  isResultProtected?: () => boolean;
+  cableOrigin?: () => { x: number; y: number };
+  whenAwake?: () => void;
+  get sleeping() { return this.asleep || this.sleepAmount > .25; }
+
+  startUpdate() {
+    this.updateMotion.start();
+    this.wakeFufu();
+  }
+
+  updatePlugPosition() {
+    const { offsetX, offsetY, uniformScale } = this.getViewportTransform();
+    const wide = this.keyboardLayout === '108';
+    return {
+      x: (offsetX + (wide ? 124 : 48) * uniformScale) / this.canvas.width,
+      y: (offsetY + (wide ? 114 : 115) * uniformScale) / this.canvas.height,
+    };
+  }
+
   private readonly quotaMotion = new QuotaMotion();
   private companion: readonly CompanionStatus[] = [];
   private readingKind: CompanionReadingKind = 'code';
@@ -436,7 +457,7 @@ export class KuroFufuEngine {
 
   public playCompanionKey(vk: number, runEnter: boolean, shift = false): boolean {
     const now = performance.now();
-    if (!this.fufuMotion || this.privacyMode || this.petEnergy > 0.25
+    if (this.updateMotion.exclusive || !this.fufuMotion || this.privacyMode || this.petEnergy > 0.25
         || this.fufuMotion.hasHeldInput || now - this.companionInputAt < 2400) return false;
     const spec = resolveKeyByVk(vk, this.keyboardLayout);
     if (!spec) return false;
@@ -1169,7 +1190,7 @@ export class KuroFufuEngine {
     const reviewingFinishedCode = phase === 'working' && this.companionWritingOpacity === 1
       && this.lastActivityAt === this.companionTypedAt && now - this.companionTypedAt >= 650
       && this.hasCompletedWritingLine();
-    const active = this.companionResult === 'error' || this.companionDizzyAt !== null || this.pointerDizzyAt !== null
+    const active = this.updateMotion.moving || this.companionResult === 'error' || this.companionDizzyAt !== null || this.pointerDizzyAt !== null
       || this.companionSweatAt !== null || this.fufuMotion?.hasHeldInput
       || (!reviewingFinishedCode && now - this.lastActivityAt < IDLE_RENDER_AFTER_MS);
 
@@ -2172,7 +2193,8 @@ export class KuroFufuEngine {
     // 1) Alive fufu emotional states: sleep (loaf + Zzz), curious (laser-pointer eyes), annoy -> cross (airplane ears + tail desk-thump), idle fidgets!
     const sleepAfterMs = this.embedded ? 18_000 : 28_000;
     const idleMs = now - this.lastInputAt;
-    const canSleep = !this.privacyMode && !this.companionBusy && (isFufuMode || (this.fufuMotion && !this.twinTailPickerActive));
+    const canSleep = !this.updateMotion.downloading && !this.privacyMode && !this.companionBusy
+      && (isFufuMode || (this.fufuMotion && !this.twinTailPickerActive));
     if (canSleep && !this.asleep && !this.fufuMotion?.hasHeldInput && this.petEnergy < 0.15 && idleMs >= sleepAfterMs) {
       this.asleep = true;
       this.isCross = false;
@@ -2183,6 +2205,12 @@ export class KuroFufuEngine {
     const sleepRate = wantSleep ? 1.5 : this.fufuMotion ? 9.5 : 6.5;
     this.sleepAmount += (wantSleep - this.sleepAmount) * (1 - Math.exp(-sleepRate * dt));
     if (this.sleepAmount < 0.002 && !wantSleep) this.sleepAmount = 0;
+
+    if (this.whenAwake && !this.sleeping) {
+      const ready = this.whenAwake;
+      this.whenAwake = undefined;
+      ready();
+    }
 
     const pointerWindow = this.fufuMotion ? FUFU_SHAKE_WINDOW_MS : 220;
     while (this.pointerSamples.length > 0 && now - this.pointerSamples[0].t > pointerWindow) {
@@ -2692,20 +2720,24 @@ export class KuroFufuEngine {
       const tailWagScale = this.companionResult === 'error' ? COMPANION_ERROR_TAIL_WAG_SCALE : 1;
       const companion = this.companion[0];
       const now = performance.now();
+      const update = this.updateMotion.active ? this.updateMotion.sample(now,
+        this.privacyMode || this.twinTailPickerActive,
+        this.isResultProtected?.() ?? false) : undefined;
       const pose = this.fufuMotion.update(this.lastDt, now, this.petEnergy, held, is108, {
         x: this.cursorRelX * this.logicalW,
         y: this.cursorRelY * this.logicalH,
         movedAt: this.lastCursorEyeAt,
       }, this.sleepAmount, Math.min(1, this.curiousAmount), tailWagScale, {
         motion: this.quotaMotion,
-        reaction: this.companionResult ? 'result'
+        reaction: this.companionResult || update?.exclusive ? 'result'
           : this.companionDizzyAt !== null || this.pointerDizzyAt !== null ? 'dizzy'
           : this.companionSweatAt !== null ? 'sweat' : undefined,
         manual: this.twinTailPickerActive || now - this.companionInputAt < 2400,
         task: companion?.status === 'reading' || companion?.status === 'working' || companion?.status === 'running'
           || this.readingLift > 0 || this.companionWritingOpacity > 0 || this.companionRunOpacity > 0,
       });
-      const companionFaceAvailable = !this.privacyMode && this.petEnergy < 0.25 && pose.sleep < 0.25
+      if (update) pose.update = update;
+      const companionFaceAvailable = !update?.exclusive && !this.privacyMode && this.petEnergy < 0.25 && pose.sleep < 0.25
         && !pose.happy && !pose.mouseHeld && !pose.starEyes && !pose.annoyed;
       const companionPoseAvailable = companionFaceAvailable && pose.now - this.companionInputAt >= 2400;
       const readingAvailable = companionPoseAvailable && !pose.left && !pose.right && !this.twinTailPickerActive;
@@ -2886,6 +2918,7 @@ export class KuroFufuEngine {
         const clearY = cardBottom + 12;
         cardClearanceY = ((clearY - canvasRect.top) * ch / canvasRect.height - offsetY) / uniformScale;
       }
+      const origin = update && this.cableOrigin?.();
       const pointerGaze = this.fufuRenderer.draw(ctx, pose, {
         center: { x: is108 ? 268 : 192, y: is108 ? 326 : 327 },
         scale: FUFU_ART_UNITS,
@@ -2893,6 +2926,10 @@ export class KuroFufuEngine {
         height: this.logicalH,
         mouseCenter: this.miniMouseCenter(),
         cardClearanceY,
+        cableOrigin: origin && {
+          x: (origin.x * cw / window.innerWidth - offsetX) / uniformScale,
+          y: (origin.y * ch / window.innerHeight - offsetY) / uniformScale,
+        },
         bodyClipY: avatarBodyClipY(this.kbCenterY, this.kbHeight),
         keyboard: {
           center: { x: this.kbCenterX, y: this.kbCenterY + this.kbBounce * 1.1 + this.deskHopY },
@@ -2908,7 +2945,7 @@ export class KuroFufuEngine {
         if (part === 'keyboard') this.drawKeyboard(ctx, drawShadows);
         else this.drawMiniMouse(ctx, drawShadows);
       }, this.lastDt, (faceBottom, panelLeft) => {
-        if (!this.showKeyBubbles || this.privacyMode) return;
+        if (update?.exclusive || !this.showKeyBubbles || this.privacyMode) return;
         this.drawKeyBubbles(ctx, faceBottom, panelLeft);
         this.drawMouseBadges(ctx);
       }, this.onFufuHeadRendered !== null, writing ? this.onCompanionWritingRendered : null);

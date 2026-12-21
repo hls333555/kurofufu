@@ -6,7 +6,7 @@ import { type CompanionSettings, bindCompanionMenu, ordinarySettings, syncCompan
 import { CodexThreadStack } from './codexThreadStack';
 import { CODEX_POPUP_TITLE_EVENT, type CodexThread } from './codexThreadRow';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   DEFAULT_TWIN_TAIL_KEY_IDS,
@@ -15,7 +15,7 @@ import {
   type TwinTailKeyMode,
 } from './fufuEngine';
 import { hitsFufuHead, type FufuHeadHitRegion, type HeadAlphaMask } from './fufuHeadHit';
-import { FUFU_SKIN, supports3D, type FufuSkinConfig } from './fufuSkins';
+import { FUFU_SKIN, supports3D } from './fufuSkins';
 import { bindQuickLaunchMenu, syncQuickLaunchMenu } from './quickLaunchMenu';
 import { clearQuickLaunchFeedback, getQuickLaunchFeedback, showQuickLaunchFeedback, syncQuickLaunchIcon } from './quickLaunchFeedback';
 import {
@@ -29,7 +29,6 @@ import type { CollarColorId, KuroFufuEngine3D } from './fufuEngine3d';
 import {
   applyDomTranslations,
   isMacPlatform,
-  localizeBreedName,
   normalizeLanguageSetting,
   setActiveLocale,
   t,
@@ -97,6 +96,7 @@ interface UpdateInfo {
 }
 
 interface UpdateProgressEvent {
+  fraction?: number;
   stage: string;
   message: string;
   info: UpdateInfo | null;
@@ -126,7 +126,12 @@ let appVersion = '1.1.0';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let dismissedVersion: string | null = loadDismissedVersion();
-type UpdateToastKind = 'update' | 'download' | 'transient' | 'companion-error';
+const INSTALL_VERSION_KEY = 'kurofufu_installing_version';
+let installing = false;
+let pendingOffer: boolean | undefined;
+let progressDismissed = false;
+let offerMinimized = false;
+type UpdateToastKind = 'installed' | 'update' | 'download' | 'transient' | 'companion-error';
 let currentToastKind: UpdateToastKind | null = null;
 let toastAutoHideTimer: number | null = null;
 let sliderDragging = false;
@@ -186,12 +191,17 @@ const twinTailModeBadgeEl = document.getElementById('twin-tail-mode-badge') as H
 const twinTailKeysCountEl = document.getElementById('twin-tail-keys-count') as HTMLSpanElement;
 const engine = new KuroFufuEngine(canvas);
 const companion = new AgentCompanion(engine);
+const motion = engine.updateMotion;
+const plug = document.getElementById('update-plug') as HTMLButtonElement;
+engine.isResultProtected = () => companion.isResultInputProtected();
+const petProtected = () => motion.exclusive || companion.isResultInputProtected();
 const codexStack = new CodexThreadStack(
   document.getElementById('codex-stack')!,
   () => syncWin7OverlayFn?.(false),
   () => showUpdateToast(t('companion.threads_open_error'), { autoHideMs: 3200 }),
   quota => engine.setAgentQuota(quota),
 );
+engine.cableOrigin = () => codexStack.cableOrigin;
 engine.getSessionCardBottom = () => codexStack.bounds()?.bottom;
 engine.onDeepSleep = () => {
   void invoke('trim_idle_memory').catch(() => {});
@@ -342,16 +352,6 @@ function activateRenderEngine(): void {
   }
 }
 
-function formatHeaderFufuName(fufu: FufuSkinConfig): string {
-  const emoji = fufu.emoji || '🐱';
-  const displayName = localizeBreedName(fufu.id, fufu.name, fufu.builtin);
-  const bareName =
-    fufu.emoji && displayName.startsWith(fufu.emoji)
-      ? displayName.slice(fufu.emoji.length).trimStart()
-      : displayName;
-  return `${emoji} KuroFufu ${bareName}`;
-}
-
 function updateScaleSliderVisual(scaleVal: number): void {
   const pctNum = Math.round(Math.max(20, Math.min(150, scaleVal * 100)));
   if (scaleSliderEl) {
@@ -366,7 +366,7 @@ function updateScaleSliderVisual(scaleVal: number): void {
 
 function syncAgentSessionVisibility(privacy = privacyActive): void {
   const canPrompt = quotaPromptReady && codexHookReady && !settings.clickThroughLocked
-    && !twinTailPickerOpen && updateToastEl.classList.contains('hidden');
+    && !twinTailPickerOpen && !installing && updateToastEl.classList.contains('hidden');
   codexStack.configure(settings, privacy, canPrompt);
 }
 
@@ -386,6 +386,10 @@ function syncMenuUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   syncQuickLaunchMenu(settings.quickLaunchApp);
+  // The compact desk is asymmetric. Center the card and notices on the
+  // resting avatar, not the keyboard, including before and after an update.
+  const centerFromRight = settings.keyboardLayout === '108' ? 270 : 226;
+  document.documentElement.style.setProperty('--avatar-right', centerFromRight * settings.scale + 'px');
   syncCompanionMenu(settings);
   companion.configure(Boolean(settings.companionEnabled), Boolean(settings.companionSound));
   syncAgentSessionVisibility();
@@ -463,7 +467,6 @@ function syncMenuUI(): void {
 
   const headerEl = document.getElementById('menu-header');
   if (headerEl && activeFufu) {
-    headerEl.textContent = formatHeaderFufuName(activeFufu);
     headerEl.style.color = activeFufu.accentColor ?? 'var(--fufu-accent)';
   }
 
@@ -481,6 +484,7 @@ function syncMenuUI(): void {
   engine3d?.setFpsCap(fpsCapNum);
   if (!sliderDragging) {
     engine.setRenderScale(settings.scale);
+    if (!plug.hidden) positionPlug();
   }
   activateRenderEngine();
   if (twinTailPickerOpen) syncTwinTailPickerSelection();
@@ -556,7 +560,7 @@ function openContextMenu(clientX: number, clientY: number): void {
 }
 
 async function openTwinTailPicker(): Promise<void> {
-  if (twinTailPickerOpen || twinTailPickerLoading) return;
+  if (twinTailPickerOpen || twinTailPickerLoading || installing) return;
   twinTailPickerLoading = true;
   try {
     const revision = ++settingsRevision;
@@ -565,6 +569,7 @@ async function openTwinTailPicker(): Promise<void> {
     twinTailPickerSelection = new Set(settings.twinTailKeyIds ?? DEFAULT_TWIN_TAIL_KEY_IDS);
     twinTailPickerStatusOverride = null;
     twinTailPickerOpen = true;
+    pauseOffer();
     syncAgentSessionVisibility();
     closeContextMenu();
     twinTailPickerBarEl.classList.remove('hidden');
@@ -580,6 +585,7 @@ async function openTwinTailPicker(): Promise<void> {
 function closeTwinTailPicker(): void {
   if (!twinTailPickerOpen || twinTailPickerSaving) return;
   twinTailPickerOpen = false;
+  resumeOffer();
   syncAgentSessionVisibility();
   twinTailPickerStatusOverride = null;
   twinTailPickerSelection.clear();
@@ -702,7 +708,7 @@ function setUpdateHint(text: string, mode: 'default' | 'ready' | 'error' = 'defa
 }
 
 function formatAvailableUpdateText(ver: string): string {
-  return window.innerWidth < 250 ? `⬆ v${ver}` : `✨ ${t('toast.available', { ver })}`;
+  return window.innerWidth < 250 ? `v${ver}` : t('toast.available', { ver });
 }
 
 function formatLockedToastText(_startup = false): string {
@@ -712,20 +718,100 @@ function formatLockedToastText(_startup = false): string {
   return isMacPlatform() ? `🔒 ${t('toast.locked_macos')}` : `🔒 ${t('toast.locked_windows')}`;
 }
 
-function showPendingUpdateToast(): boolean {
-  if (
-    updateBusy ||
-    !latestUpdateInfo?.hasUpdate ||
-    dismissedVersion === latestUpdateInfo.latestVersion
-  ) {
+function supportsCable(info: UpdateInfo): boolean {
+  return Boolean(info.downloadUrl) && settings.fufuBreed === FUFU_ID && !active3d && !isWin7Ulw
+    && info.installKind !== 'windows-win7' && !info.assetName?.toLowerCase().endsWith('.zip')
+    && (info.installKind !== 'macos-app' || Boolean(info.assetName?.endsWith('.tar.gz')));
+}
+
+function positionPlug(): void {
+  const { x, y } = engine.updatePlugPosition();
+  const radius = Math.max(10, 20 * settings.scale);
+  plug.style.left = x * 100 + '%';
+  plug.style.top = y * 100 + '%';
+  plug.style.width = plug.style.height = radius * 2 + 'px';
+  const dx = radius / innerWidth, dy = radius / innerHeight;
+  void invoke('set_update_plug', { bounds: [x - dx, y - dy, x + dx, y + dy] });
+}
+
+function showReadyPlug(): void {
+  if (!motion.plugReady || privacyActive || twinTailPickerOpen || installing) return;
+  plug.hidden = false;
+  plug.setAttribute('aria-label', t('toast.btn_install'));
+  positionPlug();
+}
+motion.onPlugReady = showReadyPlug;
+
+function hidePlug(): void {
+  if (plug.hidden) return;
+  plug.hidden = true;
+  void invoke('set_update_plug', { bounds: null });
+}
+
+function updateOfferText(): void {
+  const version = latestUpdateInfo?.latestVersion;
+  if (!version) return;
+  const text = formatAvailableUpdateText(version);
+  const token = 'v' + version;
+  updateToastTextEl.textContent = text;
+  if (!text.endsWith(token)) return;
+  const highlight = document.createElement('b');
+  highlight.textContent = token;
+  updateToastTextEl.replaceChildren(text.slice(0, -token.length), highlight);
+}
+
+function minimizeOffer(): void {
+  if (currentToastKind !== 'update' || !motion.waiting) return;
+  if (updateToastEl.matches(':hover, :focus-within') || plug.matches(':hover')) {
+    toastAutoHideTimer = window.setTimeout(minimizeOffer, 1400);
+    return;
+  }
+  offerMinimized = true;
+  hideUpdateToast();
+}
+
+function showPendingUpdateToast(manual = false): boolean {
+  pendingOffer = undefined;
+  engine.whenAwake = undefined;
+  if (updateBusy || !latestUpdateInfo?.hasUpdate ||
+      (!manual && (offerMinimized || dismissedVersion === latestUpdateInfo.latestVersion))) return false;
+  if (privacyActive || twinTailPickerOpen) {
+    pendingOffer = manual;
+    if (manual && currentToastKind === 'transient') hideUpdateToast();
     return false;
   }
-  showUpdateToast(formatAvailableUpdateText(latestUpdateInfo.latestVersion), {
-    showInstall: Boolean(latestUpdateInfo.downloadUrl),
-    showOpen: !latestUpdateInfo.downloadUrl,
-    kind: 'update',
+  if (!manual && engine.sleeping) {
+    engine.whenAwake = () => showPendingUpdateToast();
+    return false;
+  }
+  const info = latestUpdateInfo;
+  offerMinimized = false;
+  if (supportsCable(info)) {
+    motion.offer();
+    showReadyPlug();
+  } else {
+    hidePlug();
+    motion.dismiss();
+  }
+  showUpdateToast(formatAvailableUpdateText(info.latestVersion), {
+    showInstall: Boolean(info.downloadUrl), showOpen: !info.downloadUrl, kind: 'update',
   });
+  updateOfferText();
+  if (motion.waiting && !settings.clickThroughLocked) toastAutoHideTimer = window.setTimeout(minimizeOffer, 15000);
   return true;
+}
+
+function pauseOffer(): void {
+  hidePlug();
+  if (currentToastKind === 'update') {
+    hideUpdateToast();
+    showPendingUpdateToast(true);
+  }
+}
+
+function resumeOffer(): void {
+  if (pendingOffer !== undefined) showPendingUpdateToast(pendingOffer);
+  else showReadyPlug();
 }
 
 function hideUpdateToast(restorePendingUpdate = false): void {
@@ -762,6 +848,7 @@ function showUpdateToast(
     toastAutoHideTimer = null;
   }
   currentToastKind = options.kind ?? 'transient';
+  updateToastEl.classList.remove('leaving');
   updateToastEl.dataset.kind = currentToastKind;
   updateToastTextEl.textContent = text;
   btnToastInstallEl.classList.toggle('hidden', !options.showInstall);
@@ -781,7 +868,9 @@ function showUpdateToast(
 }
 
 function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false): void {
+  if (installing && ['checking', 'available', 'manual_available', 'up_to_date', 'no_release', 'error'].includes(ev.stage)) return;
   if (ev.info) {
+    if (ev.info.latestVersion !== latestUpdateInfo?.latestVersion) offerMinimized = false;
     latestUpdateInfo = ev.info;
     appVersion = ev.info.currentVersion || appVersion;
   }
@@ -792,50 +881,64 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       setUpdateHint(t('menu.checking_short'));
       showUpdateToast(t('toast.checking'), { busy: true, kind: 'transient' });
       break;
+    case 'manual_available':
     case 'available':
       updateBusy = false;
       if (latestUpdateInfo?.hasUpdate) {
         const ver = latestUpdateInfo.latestVersion;
         setUpdateHint(`⬆ v${ver}`, 'ready');
-        if (fromManual || dismissedVersion !== ver) {
-          showUpdateToast(formatAvailableUpdateText(ver), {
-            showInstall: Boolean(latestUpdateInfo.downloadUrl),
-            showOpen: !latestUpdateInfo.downloadUrl,
-            kind: 'update',
-          });
-        }
+        showPendingUpdateToast(fromManual || ev.stage === 'manual_available');
       }
       break;
     case 'up_to_date':
+      hidePlug();
+      motion.dismiss();
       updateBusy = false;
       setUpdateHint(`✓ v${appVersion}`);
       showUpdateToast(`✓ ${t('toast.up_to_date', { ver: appVersion })}`, { autoHideMs: 2600, kind: 'transient' });
       break;
     case 'no_release':
+      hidePlug();
+      motion.dismiss();
       updateBusy = false;
       setUpdateHint(t('toast.no_release'));
       showUpdateToast(t('toast.no_release'), { showOpen: true, autoHideMs: 5200, kind: 'transient' });
       break;
     case 'browser_download':
     case 'downloaded':
+      offerMinimized = true;
+      installing = false;
       updateBusy = false;
       setUpdateHint(`⬆ v${latestUpdateInfo?.latestVersion ?? appVersion}`, 'ready');
       showUpdateToast(ev.message, { autoHideMs: 5200, kind: 'transient' });
       break;
     case 'downloading':
       updateBusy = true;
-      setUpdateHint(t('menu.checking_short'), 'ready');
+      setUpdateHint(t('menu.updating_short'), 'ready');
+      if (installing && motion.active) break;
       showUpdateToast(`⏳ ${ev.message}`, { busy: true, kind: 'download' });
       break;
     case 'download_progress':
+      if (typeof ev.fraction === 'number') motion.progress(ev.fraction);
+      // GitHub's web fallback may only expose a rounded size. Show the
+      // actual downloaded bytes in that case, never an invented percentage.
+      if (installing && motion.active && !progressDismissed && !latestUpdateInfo?.assetSize && currentToastKind === null) {
+        showUpdateToast(ev.message, { kind: 'download', busy: true });
+      }
       if (currentToastKind === 'download') {
         updateToastTextEl.textContent = `⏳ ${ev.message}`;
       }
       break;
     case 'verifying':
+      if (installing && motion.active) {
+        motion.verify();
+        if (currentToastKind === 'download') hideUpdateToast();
+        break;
+      }
+      // Fall through for the plain download UI.
     case 'installing':
       updateBusy = true;
-      setUpdateHint(t('menu.checking_short'), 'ready');
+      setUpdateHint(t('menu.updating_short'), 'ready');
       showUpdateToast(`⏳ ${ev.message}`, { busy: true, kind: 'transient' });
       break;
     case 'error':
@@ -850,20 +953,47 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
   }
 }
 
-async function triggerInstallUpdate(): Promise<void> {
-  if (updateBusy || !latestUpdateInfo || !latestUpdateInfo.hasUpdate) return;
-  updateBusy = true;
+async function triggerInstallUpdate(info = latestUpdateInfo): Promise<void> {
+  if (updateBusy || !info?.hasUpdate || !info.downloadUrl) return;
+  if (twinTailPickerOpen) closeTwinTailPicker();
+  latestUpdateInfo = info;
+  pendingOffer = undefined;
+  engine.whenAwake = undefined;
+  progressDismissed = false;
+  installing = updateBusy = true;
   closeContextMenu();
-  showUpdateToast(`⏳ 正在下载 v${latestUpdateInfo.latestVersion}...`, { busy: true });
-  setUpdateHint('下载中...', 'ready');
-  try {
-    await invoke('install_update', { info: latestUpdateInfo });
-  } catch (err) {
-    updateBusy = false;
-    const msg = typeof err === 'string' ? err : String(err);
-    setUpdateHint('更新失败', 'error');
-    showUpdateToast(`⚠ ${msg}`, { showOpen: true, autoHideMs: 6500 });
+  hidePlug();
+  if (supportsCable(info)) {
+    engine.startUpdate();
+    if (currentToastKind === 'update') {
+      window.clearTimeout(toastAutoHideTimer ?? undefined);
+      updateToastEl.classList.add('leaving');
+      toastAutoHideTimer = window.setTimeout(() => hideUpdateToast(), 380);
+    } else hideUpdateToast();
+    syncAgentSessionVisibility();
+  } else {
+    showUpdateToast(t('menu.checking_short'), { busy: true, kind: 'download' });
   }
+  setUpdateHint(t('menu.updating_short'), 'ready');
+  try {
+    await invoke('install_update', { version: info.latestVersion });
+  } catch (err) {
+    installing = updateBusy = false;
+    motion.fail();
+    try { localStorage.removeItem(INSTALL_VERSION_KEY); } catch { /* optional receipt */ }
+    setUpdateHint(t('menu.update_retry'), 'error');
+    showUpdateToast('⚠ ' + String(err), { showOpen: true, autoHideMs: 6500 });
+    void emitTo('menu', 'kuro-update-status', { stage: 'install_error' }).catch(() => {});
+  }
+}
+
+function acknowledgeUpdate(id: number): void {
+  if (!installing || !latestUpdateInfo) return;
+  if (latestUpdateInfo.installKind && !latestUpdateInfo.installKind.startsWith('linux')) {
+    try { localStorage.setItem(INSTALL_VERSION_KEY, latestUpdateInfo.latestVersion); } catch { /* optional receipt */ }
+  }
+  // Rust holds the verified download until this particular transaction replies.
+  void invoke('finish_update_animation', { id }).catch(() => {});
 }
 
 async function triggerManualUpdateCheck(): Promise<void> {
@@ -957,6 +1087,19 @@ async function bootstrap(): Promise<void> {
     handleUpdateProgressEvent(ev.payload, false);
   });
 
+  await listen<UpdateInfo>('kuro-install-request', ({ payload }) => void triggerInstallUpdate(payload));
+  await listen<number>('kuro-update-ready', ({ payload }) => {
+    if (!installing) return;
+    if (currentToastKind === 'download') hideUpdateToast();
+    if (motion.active) motion.finish(() => acknowledgeUpdate(payload));
+    else acknowledgeUpdate(payload);
+  });
+  plug.addEventListener('pointerenter', () => {
+    if (offerMinimized && !privacyActive && !twinTailPickerOpen) showPendingUpdateToast(true);
+  });
+  plug.addEventListener('click', () => {
+    if (motion.plugReady && !plug.hidden && (!settings.clickThroughLocked || altOverride)) void triggerInstallUpdate();
+  });
   btnToastInstallEl.addEventListener('click', (e) => {
     e.stopPropagation();
     void triggerInstallUpdate();
@@ -976,9 +1119,12 @@ async function bootstrap(): Promise<void> {
 
   btnToastCloseEl.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (currentToastKind === 'download') progressDismissed = true;
     if (currentToastKind === 'update' && latestUpdateInfo?.hasUpdate) {
       dismissedVersion = latestUpdateInfo.latestVersion;
       saveDismissedVersion(latestUpdateInfo.latestVersion);
+      hidePlug();
+      motion.dismiss();
       hideUpdateToast(false);
     } else {
       hideUpdateToast(true);
@@ -986,13 +1132,14 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('resize', () => {
+    if (!plug.hidden) positionPlug();
     if (
       !updateToastEl.classList.contains('hidden') &&
       currentToastKind === 'update' &&
       latestUpdateInfo?.hasUpdate &&
       !updateBusy
     ) {
-      updateToastTextEl.textContent = formatAvailableUpdateText(latestUpdateInfo.latestVersion);
+      updateOfferText();
     }
   });
 
@@ -1065,7 +1212,9 @@ async function bootstrap(): Promise<void> {
 
   await listen<InputEvent>('kuro-input', (ev) => {
     const p = ev.payload;
-    if (p.kind !== 'privacyTyping' && companion.isResultInputProtected()) return;
+    // Let releases through so a key held before docking never sticks.
+    if (p.kind !== 'privacyTyping' && (companion.isResultInputProtected()
+        || (motion.exclusive && p.kind !== 'keyUp' && p.kind !== 'mouseUp'))) return;
     if (p.kind === 'keyDown' || p.kind === 'mouseDown' || p.kind === 'mouseWheel') companion.interrupt();
     switch (p.kind) {
       case 'keyDown':
@@ -1117,6 +1266,8 @@ async function bootstrap(): Promise<void> {
   await listen<boolean>('kuro-privacy', (ev) => {
     privacyReceived = true;
     privacyActive = Boolean(ev.payload);
+    if (privacyActive) pauseOffer();
+    else resumeOffer();
     companion.setPrivacy(privacyActive);
     syncAgentSessionVisibility();
     if (privacyActive) clearQuickLaunchFeedback();
@@ -1175,7 +1326,7 @@ async function bootstrap(): Promise<void> {
     const c = ev.payload;
     altOverride = Boolean(c.altOverride);
     codexStack.updateHover(c.codexHeaderPoint);
-    if (companion.isResultInputProtected()) return;
+    if (petProtected()) return;
     const interactive = !settings.clickThroughLocked || altOverride;
     if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overFufu);
     else engine.onWindowCursor(c.relX, c.relY, c.overFufu, true);
@@ -1219,7 +1370,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const canInteract = (event: MouseEvent) => !companion.isResultInputProtected()
+  const canInteract = (event: MouseEvent) => !petProtected()
     && (!settings.clickThroughLocked || altOverride || event.altKey);
   const quickLaunchAvailable = () => Boolean(settings.quickLaunchApp && !active3d && !twinTailPickerOpen && !privacyActive);
   let renderedHead: FufuHeadHitRegion | null = null;
@@ -1266,7 +1417,7 @@ async function bootstrap(): Promise<void> {
 
   const handleCanvasMouseDown = (e: MouseEvent) => {
     facePress = null;
-    if (e.button !== 0 || companion.isResultInputProtected()) {
+    if (e.button !== 0 || petProtected()) {
       resetFacePress();
       return;
     }
@@ -1322,7 +1473,7 @@ async function bootstrap(): Promise<void> {
   const handleCanvasContextMenu = (e: MouseEvent) => {
     resetFacePress();
     e.preventDefault();
-    if (twinTailPickerSaving || companion.isResultInputProtected()) return;
+    if (twinTailPickerSaving || petProtected()) return;
     if (twinTailPickerOpen) {
       closeTwinTailPicker();
     }
@@ -1645,6 +1796,14 @@ async function bootstrap(): Promise<void> {
       showUpdateToast(message, { autoHideMs: 6500, kind: 'companion-error' });
     }
   });
+
+  try {
+    const installed = localStorage.getItem(INSTALL_VERSION_KEY);
+    if (installed) localStorage.removeItem(INSTALL_VERSION_KEY);
+    if (installed === appVersion) showUpdateToast('✓ ' + t('toast.installed', { ver: appVersion }), {
+      kind: 'installed', autoHideMs: 3200,
+    });
+  } catch { /* Storage may be disabled. */ }
 
   // If the background updater already discovered a release before the webview finished loading, show it.
   try {

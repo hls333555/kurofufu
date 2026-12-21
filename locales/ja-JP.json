@@ -58,7 +58,6 @@
     "done": "完了"
   },
   "menu": {
-    "header": "🎵 KuroFufu 初音ミク fufu",
     "close_title": "メニューを閉じる (Esc)",
     "tab_appearance": "🎵 見た目・反応",
     "tab_system": "⚙️ システム設定",
@@ -124,6 +123,8 @@
     "reset_pos": "右下に位置をリセット",
     "check_update": "更新を確認 v{ver}",
     "update_ready": "v{ver} に更新",
+    "update_retry": "確認失敗・再試行",
+    "updating_short": "更新中…",
     "checking_short": "確認中...",
     "quit": "終了"
   },
@@ -141,6 +142,7 @@
     "checking": "🔍 アップデートを確認中...",
     "available": "新しいバージョン v{ver} があります",
     "no_release": "公開リリースはまだありません",
+    "installed": "v{ver} に更新しました",
     "up_to_date": "最新バージョンです (v{ver})",
     "btn_install": "今すぐ更新",
     "btn_open": "リリースを開く",

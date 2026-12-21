@@ -3,6 +3,9 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
+mod github_fallback;
+pub(crate) mod animation;
+
 const REPO_API_LATEST: &str = "https://api.github.com/repos/hls333555/kurofufu/releases/latest";
 const REPO_API_RELEASES: &str = "https://api.github.com/repos/hls333555/kurofufu/releases?per_page=1";
 const REPO_RELEASES_PAGE: &str = "https://github.com/hls333555/kurofufu/releases";
@@ -15,6 +18,14 @@ const CURL_BIN: &str = if cfg!(target_os = "macos") {
 };
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+// Recreated menus query the transfer lock once, without polling.
+static INSTALL_LOCK: Mutex<()> = Mutex::new(());
+
+#[tauri::command]
+pub(crate) fn is_update_installing() -> bool {
+    matches!(INSTALL_LOCK.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+}
 
 static LATEST_UPDATE_CACHE: OnceLock<Mutex<Option<UpdateInfo>>> = OnceLock::new();
 
@@ -656,10 +667,11 @@ mod winhttp_client {
 }
 
 #[cfg(windows)]
-fn fetch_json_from_url(url: &str, accept: Option<&str>, timeout_ms: i32) -> Result<String, String> {
+fn fetch_release_text(url: &str, accept: &str) -> Result<String, String> {
     let ua = format!("KuroFufu/{}", CURRENT_VERSION);
     let mut body = Vec::with_capacity(8192);
-    winhttp_client::get_stream(url, &ua, accept, timeout_ms, None, |chunk| {
+    let headers = format!("Accept: {accept}\r\n");
+    winhttp_client::get_stream(url, &ua, Some(&headers), 20_000, None, |chunk| {
         if body.len() + chunk.len() > 2 * 1024 * 1024 {
             return Err("更新接口响应过大".to_string());
         }
@@ -674,30 +686,23 @@ fn fetch_json_from_url(url: &str, accept: Option<&str>, timeout_ms: i32) -> Resu
     Ok(text)
 }
 
-#[cfg(windows)]
-fn fetch_github_release_json(url: &str) -> Result<String, String> {
-    fetch_json_from_url(
-        url,
-        Some("Accept: application/vnd.github+json\r\n"),
-        20_000,
-    )
-}
-
 #[cfg(not(windows))]
-fn fetch_json_from_url(url: &str, accept: &str, connect_secs: &str, max_secs: &str) -> Result<String, String> {
+fn fetch_release_text(url: &str, accept: &str) -> Result<String, String> {
     use std::process::Command;
 
     let output = Command::new(CURL_BIN)
         .args([
             "-fsSL",
             "--connect-timeout",
-            connect_secs,
+            "10",
             "--max-time",
-            max_secs,
+            "20",
+            "--proto", "=https",
+            "--max-filesize", "2097152",
             "-H",
             &format!("User-Agent: KuroFufu/{}", CURRENT_VERSION),
             "-H",
-            accept,
+            &format!("Accept: {accept}"),
             url,
         ])
         .output()
@@ -717,11 +722,6 @@ fn fetch_json_from_url(url: &str, accept: &str, connect_secs: &str, max_secs: &s
         return Err("更新接口返回空响应".to_string());
     }
     Ok(text)
-}
-
-#[cfg(not(windows))]
-fn fetch_github_release_json(url: &str) -> Result<String, String> {
-    fetch_json_from_url(url, "Accept: application/vnd.github+json", "10", "20")
 }
 
 pub fn release_page(url: &str) -> &str {
@@ -759,7 +759,7 @@ fn find_latest_release(
 
 pub fn check_latest_update() -> Result<UpdateInfo, String> {
     let install_kind = detect_install_kind();
-    let Some(rel) = find_latest_release(fetch_github_release_json)? else {
+    let Some(rel) = github_fallback::latest(CURRENT_VERSION, fetch_release_text)? else {
         let info = UpdateInfo {
             current_version: CURRENT_VERSION.to_string(),
             latest_version: String::new(),
@@ -824,6 +824,12 @@ enum DownloadProgress {
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn emit_download_progress(app: &AppHandle, expected_size: Option<u64>, progress: DownloadProgress) {
+    let fraction = match &progress {
+        DownloadProgress::Transferring { bytes, .. } => expected_size
+            .filter(|&size| size > 0)
+            .map(|size| (*bytes as f64 / size as f64).min(1.0)),
+        _ => None,
+    };
     let message = match progress {
         DownloadProgress::Transferring { bytes, kib_per_second } => {
             let amount = match expected_size {
@@ -840,7 +846,9 @@ fn emit_download_progress(app: &AppHandle, expected_size: Option<u64>, progress:
             return;
         }
     };
-    emit_progress(app, "download_progress", message, None);
+    let _ = app.emit("kuro-update-status", serde_json::json!({
+        "stage": "download_progress", "message": message, "fraction": fraction,
+    }));
 }
 
 pub fn open_url_in_browser(url: &str) {
@@ -1010,7 +1018,6 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
         return Ok(());
     }
 
-    static INSTALL_LOCK: Mutex<()> = Mutex::new(());
     let _install = INSTALL_LOCK.try_lock().map_err(|_| "已有 Windows 更新正在进行".to_string())?;
 
     let url = info
@@ -1043,6 +1050,7 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
         |progress| emit_download_progress(app, expected_size, progress),
     )?;
 
+    animation::wait(app)?;
     emit_progress(
         app,
         "installing",
@@ -1237,7 +1245,6 @@ fn download_with_curl(
 fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String> {
     use std::process::Command;
 
-    static INSTALL_LOCK: Mutex<()> = Mutex::new(());
     let _install = INSTALL_LOCK
         .try_lock()
         .map_err(|_| "已有 macOS 更新正在进行".to_string())?;
@@ -1334,6 +1341,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
         .args(["-dr", "com.apple.quarantine", new_app.to_str().unwrap_or("")])
         .status();
 
+    animation::wait(app)?;
     emit_progress(
         app,
         "installing",
@@ -1393,6 +1401,7 @@ fn save_linux_update_package(
     expected_size: Option<u64>,
     expected_sha256: Option<&str>,
     mut report: impl FnMut(DownloadProgress),
+    wait_for_animation: impl FnOnce() -> Result<(), String>,
 ) -> Result<PathBuf, String> {
     use std::io::{ErrorKind, Read};
     use std::path::Path;
@@ -1451,6 +1460,9 @@ fn save_linux_update_package(
         let _ = std::fs::remove_dir(&output);
         return Err(err);
     }
+    // Linux never launches an installer. Once the verified file is published,
+    // a lost animation acknowledgement must not prompt a duplicate download.
+    let _ = wait_for_animation();
     Ok(package)
 }
 
@@ -1463,8 +1475,7 @@ fn download_linux_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Strin
         open_update_download_in_browser(app, info);
         return Ok(());
     };
-    static DOWNLOAD_LOCK: Mutex<()> = Mutex::new(());
-    let _download = DOWNLOAD_LOCK
+    let download = INSTALL_LOCK
         .try_lock()
         .map_err(|_| "已有 Linux 更新正在下载".to_string())?;
 
@@ -1487,7 +1498,9 @@ fn download_linux_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Strin
         expected_size,
         info.asset_sha256.as_deref(),
         |progress| emit_download_progress(app, expected_size, progress),
+        || animation::wait(app),
     )?;
+    drop(download);
     if let Some(folder) = package.parent().map(std::path::Path::to_path_buf) {
         std::thread::spawn(move || {
             let _ = std::process::Command::new("xdg-open").arg(folder).status();
@@ -1661,16 +1674,20 @@ mod tests {
         let digest = hasher.finish_hex();
         let size = Some(contents.len() as u64);
 
-        let rejected = save_linux_update_package(&downloads, name, &url, size, Some(&"0".repeat(64)), |_| {});
+        let rejected = save_linux_update_package(&downloads, name, &url, size, Some(&"0".repeat(64)), |_| {}, || panic!("unverified package"));
         assert_eq!(rejected.unwrap_err(), "安装包 SHA-256 校验未通过");
         assert_eq!(std::fs::read_dir(downloads.join("KuroFufu")).unwrap().count(), 1);
-        assert!(save_linux_update_package(&downloads, "../invalid.deb", &url, size, Some(&digest), |_| {}).is_err());
+        assert!(save_linux_update_package(&downloads, "../invalid.deb", &url, size, Some(&digest), |_| {}, || panic!("invalid path")).is_err());
 
         let mut verifying = false;
+        let mut waited = false;
         let package = save_linux_update_package(&downloads, name, &url, size, Some(&digest), |progress| {
             verifying |= matches!(progress, DownloadProgress::Verifying);
+        }, || {
+            waited = true;
+            Err("animation timed out".into())
         }).unwrap();
-        assert!(verifying);
+        assert!(verifying && waited);
         assert_ne!(package, existing);
         assert_eq!(std::fs::read(&package).unwrap(), contents);
         assert_eq!(std::fs::read(&existing).unwrap(), b"existing package");

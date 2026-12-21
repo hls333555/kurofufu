@@ -143,6 +143,7 @@ export const test = base.extend<{
               window.desktopTest.patchSettings(patch);
               return { ...settings };
             }
+            case 'is_update_installing': return new URL(location.href).searchParams.has('installing');
             case 'is_win7_ulw_mode': return Boolean(legacyLayered);
             case 'open_context_menu': throw new Error('Use the inline menu in this fixture');
             case 'choose_app':
@@ -159,6 +160,9 @@ export const test = base.extend<{
             case 'start_pet_drag':
             case 'launch_app':
             case 'open_codex_thread':
+            case 'install_update':
+            case 'finish_update_animation':
+            case 'set_update_plug':
             case 'set_codex_stack_bounds':
             case 'set_agent_quota_tip':
             case 'set_codex_popup':

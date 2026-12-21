@@ -3,15 +3,14 @@ import { FUFU_ID } from './fufuMotion';
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
 import { mcp as mcpAvailable } from './features.json';
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { DEFAULT_TWIN_TAIL_KEY_IDS, type KeyboardOrientation, type TwinTailKeyMode } from './fufuEngine';
-import { FUFU_SKIN, type FufuSkinConfig } from './fufuSkins';
+import { FUFU_SKIN } from './fufuSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import { bindQuickLaunchMenu, syncQuickLaunchMenu } from './quickLaunchMenu';
 import {
   applyDomTranslations,
   isMacPlatform,
-  localizeBreedName,
   normalizeLanguageSetting,
   setActiveLocale,
   t,
@@ -58,7 +57,7 @@ interface UpdateInfo {
 }
 
 interface UpdateProgressEvent {
-  stage: 'checking' | 'available' | 'up_to_date' | 'no_release' | 'downloading' | 'verifying' | 'installing' | 'error';
+  stage: 'checking' | 'manual_available' | 'available' | 'up_to_date' | 'no_release' | 'downloading' | 'download_progress' | 'verifying' | 'installing' | 'browser_download' | 'downloaded' | 'install_error' | 'error';
   message: string;
   info?: UpdateInfo | null;
 }
@@ -96,7 +95,7 @@ let systemLocale: string | null = null;
 let sliderDragging = false;
 let currentAppVersion = '1.1.0';
 let cachedUpdateInfo: UpdateInfo | null = null;
-let updateBusy = false;
+let updateBusy: 'checking' | 'installing' | null = null;
 let activeTab: MenuTabId = 'appearance';
 
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
@@ -107,16 +106,6 @@ const twinTailModeBadgeEl = document.getElementById('twin-tail-mode-badge') as H
 const twinTailKeysCountEl = document.getElementById('twin-tail-keys-count') as HTMLSpanElement;
 const btnObsHideEl = document.getElementById('btn-obs-hide') as HTMLButtonElement;
 const btnCheckUpdateEl = document.getElementById('btn-check-update') as HTMLButtonElement | null;
-
-function formatHeaderFufuName(fufu: FufuSkinConfig): string {
-  const emoji = fufu.emoji || '🐱';
-  const displayName = localizeBreedName(fufu.id, fufu.name, fufu.builtin);
-  const bareName =
-    fufu.emoji && displayName.startsWith(fufu.emoji)
-      ? displayName.slice(fufu.emoji.length).trimStart()
-      : displayName;
-  return `${emoji} KuroFufu ${bareName}`;
-}
 
 function switchTab(nextTab: MenuTabId): void {
   activeTab = nextTab;
@@ -133,17 +122,22 @@ function switchTab(nextTab: MenuTabId): void {
   }
 }
 
-function renderFooterUpdateState(customLabel?: string, ready = false): void {
+function renderFooterUpdateState(customLabel?: string): void {
   const hint = document.getElementById('update-hint');
-  const isReady = ready || Boolean(cachedUpdateInfo?.hasUpdate);
+  const isReady = !updateBusy && !customLabel && Boolean(cachedUpdateInfo?.hasUpdate);
   if (btnCheckUpdateEl) {
+    btnCheckUpdateEl.disabled = Boolean(updateBusy);
     btnCheckUpdateEl.classList.toggle('update-ready', isReady);
   }
   if (!hint) return;
-  if (customLabel) {
+  if (updateBusy) {
+    hint.textContent = t(updateBusy === 'installing' ? 'menu.updating_short' : 'menu.checking_short');
+  } else if (customLabel) {
     hint.textContent = customLabel;
   } else if (cachedUpdateInfo?.hasUpdate) {
-    hint.textContent = `⬆ ${t('menu.update_ready', { ver: cachedUpdateInfo.latestVersion })}`;
+    hint.textContent = cachedUpdateInfo.downloadUrl
+      ? `⬆ ${t('menu.update_ready', { ver: cachedUpdateInfo.latestVersion })}`
+      : `↗ ${t('toast.btn_open')} · v${cachedUpdateInfo.latestVersion}`;
   } else {
     hint.textContent = t('menu.check_update', { ver: currentAppVersion });
   }
@@ -264,13 +258,10 @@ function syncUI(): void {
 
   const headerEl = document.getElementById('menu-header');
   if (headerEl && activeFufu) {
-    headerEl.textContent = formatHeaderFufuName(activeFufu);
     headerEl.style.color = activeFufu.accentColor ?? 'var(--fufu-accent)';
   }
 
-  if (!updateBusy) {
-    renderFooterUpdateState();
-  }
+  renderFooterUpdateState();
 }
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
@@ -353,13 +344,13 @@ async function triggerManualUpdateCheck(): Promise<void> {
   if (updateBusy) return;
   if (cachedUpdateInfo?.hasUpdate) {
     if (cachedUpdateInfo.downloadUrl) {
-      updateBusy = true;
-      renderFooterUpdateState(t('menu.checking_short'), true);
+      updateBusy = 'installing';
+      renderFooterUpdateState();
       closeMenu();
       try {
-        await invoke('install_update', { info: cachedUpdateInfo });
+        await emitTo('main', 'kuro-install-request', cachedUpdateInfo);
       } catch {
-        updateBusy = false;
+        updateBusy = null;
         renderFooterUpdateState();
       }
       return;
@@ -371,24 +362,26 @@ async function triggerManualUpdateCheck(): Promise<void> {
     }
   }
 
-  updateBusy = true;
-  renderFooterUpdateState(t('menu.checking_short'), false);
+  updateBusy = 'checking';
+  renderFooterUpdateState();
   try {
     const info = await invoke<UpdateInfo>('check_for_update');
-    updateBusy = false;
+    updateBusy = null;
     if (info.hasUpdate) {
       cachedUpdateInfo = info;
-      renderFooterUpdateState(`⬆ ${t('menu.update_ready', { ver: info.latestVersion })}`, true);
+      renderFooterUpdateState();
+      await emitTo('main', 'kuro-update-status', { stage: 'manual_available', info });
+      if (info.downloadUrl) closeMenu();
     } else {
       cachedUpdateInfo = info;
-      renderFooterUpdateState(info.latestVersion ? `✓ v${info.currentVersion}` : t('toast.no_release'), false);
+      renderFooterUpdateState(info.latestVersion ? `✓ v${info.currentVersion}` : t('toast.no_release'));
       setTimeout(() => {
         renderFooterUpdateState();
       }, 2200);
     }
   } catch {
-    updateBusy = false;
-    renderFooterUpdateState('⚠ Retry', false);
+    updateBusy = null;
+    renderFooterUpdateState(`⚠ ${t('menu.update_retry')}`);
     setTimeout(() => {
       renderFooterUpdateState();
     }, 2200);
@@ -439,7 +432,6 @@ async function bootstrap(): Promise<void> {
     if (qTab === 'appearance' || qTab === 'system') activeTab = qTab;
   }
   syncUI();
-  renderFooterUpdateState();
   switchTab(activeTab);
 
   if (inTauri) {
@@ -622,25 +614,41 @@ async function bootstrap(): Promise<void> {
 
   if (!inTauri) return;
 
+  let transferEnded = false;
   await listen<UpdateProgressEvent>('kuro-update-status', (ev) => {
+    const { stage } = ev.payload;
+    if (stage === 'download_progress') return;
+    const terminal = ['install_error', 'downloaded', 'browser_download'].includes(stage);
+    if (terminal) transferEnded = true;
+    // A separate tray check (even a failed check) cannot end the transfer.
+    if (updateBusy === 'installing' && !terminal) return;
     if (ev.payload.info) {
       cachedUpdateInfo = ev.payload.info;
     }
-    if (ev.payload.stage === 'available' && cachedUpdateInfo?.hasUpdate) {
-      updateBusy = false;
+    if (['available', 'manual_available'].includes(ev.payload.stage) && cachedUpdateInfo?.hasUpdate) {
+      updateBusy = null;
       renderFooterUpdateState();
     } else if (
       ev.payload.stage === 'downloading' ||
       ev.payload.stage === 'verifying' ||
       ev.payload.stage === 'installing'
     ) {
-      updateBusy = true;
-      renderFooterUpdateState(t('menu.checking_short'), true);
-    } else if (ev.payload.stage === 'up_to_date' || ev.payload.stage === 'no_release' || ev.payload.stage === 'error') {
-      updateBusy = false;
+      updateBusy = 'installing';
+      renderFooterUpdateState();
+    } else if (terminal || ['up_to_date', 'no_release', 'error'].includes(stage)) {
+      updateBusy = null;
       renderFooterUpdateState();
     }
   });
+
+  // The menu webview may have been reclaimed during a long download.
+  // Subscribe before fetching the snapshot so a terminal event always wins.
+  void invoke<boolean>('is_update_installing').then(active => {
+    if (!transferEnded && active) {
+      updateBusy = 'installing';
+      renderFooterUpdateState();
+    }
+  }).catch(() => {});
 
   await listen('kuro-menu-opened', async () => {
     try {
@@ -658,7 +666,6 @@ async function bootstrap(): Promise<void> {
         systemLocale = resolvedLoc;
       }
       syncUI();
-      renderFooterUpdateState();
       if (tabBodyEl) tabBodyEl.scrollTop = 0;
     } catch {}
   });

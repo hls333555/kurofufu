@@ -115,15 +115,6 @@ export function t(key: string, vars?: Record<string, string | number>): string {
   return out;
 }
 
-export function localizeBreedName(id: string, fallbackName: string, builtin?: boolean): string {
-  if (builtin !== false) {
-    const key = `breeds.${id}`;
-    const localized = FLAT_CATALOGS[activeLocale]?.[key];
-    if (localized) return localized;
-  }
-  return fallbackName;
-}
-
 export function applyDomTranslations(root: Document | HTMLElement = document): void {
   const isMac = isMacPlatform();
   root.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {

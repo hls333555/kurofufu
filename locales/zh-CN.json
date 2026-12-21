@@ -58,7 +58,6 @@
     "done": "任务完成"
   },
   "menu": {
-    "header": "🎵 KuroFufu 初音未来 fufu",
     "close_title": "关闭菜单 (Esc)",
     "tab_appearance": "🎵 外观与互动",
     "tab_system": "⚙️ 系统设置",
@@ -124,6 +123,8 @@
     "reset_pos": "重置位置到右下角",
     "check_update": "检查更新 v{ver}",
     "update_ready": "升级 v{ver}",
+    "update_retry": "检查失败，点击重试",
+    "updating_short": "更新中…",
     "checking_short": "检测中...",
     "quit": "退出"
   },
@@ -141,6 +142,7 @@
     "checking": "🔍 正在检查新版本...",
     "available": "发现新版本 v{ver}",
     "no_release": "尚无公开版本",
+    "installed": "已更新至 v{ver}",
     "up_to_date": "已是最新版本 v{ver}",
     "btn_install": "立即更新",
     "btn_open": "打开发布页",

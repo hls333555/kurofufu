@@ -1,5 +1,6 @@
 import argparse
 import os
+import shutil
 import struct
 from io import BytesIO
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -382,8 +383,8 @@ def main() -> None:
         border_width=5,
     )
 
-    # macOS uses its dedicated transparent status icon. Use the same character art for the other trays.
-    tray_master = crop_zoom(art, zoom=1.10, y_shift=0)
+    # The transparent head is the shared tray master, independent of the launcher art.
+    tray_source = os.path.join(ICON_DIR, "tray-icon-macos.png")
 
     # Write Tauri PNGs
     win_master.resize((32, 32), Image.Resampling.LANCZOS).save(os.path.join(ICON_DIR, "32x32.png"))
@@ -391,7 +392,7 @@ def main() -> None:
     win_master.resize((256, 256), Image.Resampling.LANCZOS).save(os.path.join(ICON_DIR, "128x128@2x.png"))
     win_master.resize((256, 256), Image.Resampling.LANCZOS).save(os.path.join(ICON_DIR, "256x256.png"))
     win_master.resize((512, 512), Image.Resampling.LANCZOS).save(os.path.join(ICON_DIR, "icon.png"))
-    tray_master.resize((64, 64), Image.Resampling.LANCZOS).save(os.path.join(ICON_DIR, "tray-icon.png"))
+    shutil.copyfile(tray_source, os.path.join(ICON_DIR, "tray-icon.png"))
 
     # Write 7-resolution Windows .ico (16, 24, 32, 48, 64, 128, 256)
     build_ico(win_master, [16, 24, 32, 48, 64, 128, 256], os.path.join(ICON_DIR, "icon.ico"))
@@ -418,7 +419,8 @@ def main() -> None:
         android_round.resize((size, size), Image.Resampling.LANCZOS).save(os.path.join(output, "ic_launcher_round.png"))
 
     if options.preview:
-        build_preview_sheet(win_master, mac_master, tray_master, os.path.abspath(options.preview))
+        with Image.open(tray_source) as tray_master:
+            build_preview_sheet(win_master, mac_master, tray_master.convert("RGBA"), os.path.abspath(options.preview))
 
     print("Brand assets built successfully:")
     for fname in [

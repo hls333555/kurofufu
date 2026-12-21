@@ -1,3 +1,4 @@
+import { illuminate, updatePose, wire } from './updateArt';
 import { drawBattery, drawSigh, drawTiredBrows, drawWarningClips } from './quotaArt';
 import {
   COMPANION_WRITING, TERMINAL_OUTPUT_DELAY, TERMINAL_OUTPUT_RATE, terminalOutputLength, type WritingVariant,
@@ -42,6 +43,7 @@ type FufuDesk2D = {
   mouseCenter: Point;
   mouse: (button: FufuButton | null) => Point;
   cardClearanceY?: number;
+  cableOrigin?: Point;
 };
 
 const BODY = { x: 105, y: 16, w: 622, h: 847 };
@@ -962,6 +964,7 @@ export class FufuRenderer2D {
       return null;
     }
     const { scale, center } = desk;
+    const update = pose.update && updatePose(pose, pose.update);
     const squashX = 1 + pose.bobAmount * 0.022;
     const squashY = 1 - pose.bobAmount * 0.018;
     const headSquash = 1 + pose.bobAmount * 0.005;
@@ -1033,10 +1036,10 @@ export class FufuRenderer2D {
     const quotaDrop = q ? .076 * q.droop + .016 * q.drop + .065 * q.nod - .029 * q.rally - .018 * q.rise - .016 * q.look : 0;
     const quotaRoll = q ? (.093 - (q.task ? .050 : 0) + .024 * q.nod) * q.droop
       + .034 * q.rise - .03 * q.look - .035 * q.worry : 0;
-    const headDrop = quotaDrop + pose.sleep * 0.044 + annoyed * 0.023 - startled * 0.016 - light * 0.035
+    const headDrop = (update?.drop ?? 0) / scale + quotaDrop + pose.sleep * 0.044 + annoyed * 0.023 - startled * 0.016 - light * 0.035
       + rush * 0.018 + brace * 0.055 + errorLean * 0.027;
     const neckY = headPivotY + headDrop;
-    const headRoll = quotaRoll + pose.sleep * -0.065 - annoyed * 0.012 + startled * 0.017 - light * 0.032
+    const headRoll = (update?.roll ?? 0) + quotaRoll + pose.sleep * -0.065 - annoyed * 0.012 + startled * 0.017 - light * 0.032
       + rush * (pose.sweat?.focus ?? 0) * 0.024 - errorLean * 0.052;
     const headCos = Math.cos(headRoll);
     const headSin = Math.sin(headRoll);
@@ -1064,7 +1067,14 @@ export class FufuRenderer2D {
     const rightBounds = restingStrandBounds(rightRoot, attached(0.978 + annoyed * 0.012, 0), 1, pose.tilt);
     const minX = 3 - Math.min(leftBounds[0], rightBounds[0]) * scale;
     const maxX = desk.width - 3 - Math.max(leftBounds[1], rightBounds[1]) * scale;
-    origin.x = Math.max(minX, Math.min(maxX, origin.x));
+    if (update?.frame.exclusive) {
+      // Ease into the hair boundary during the pull without a sharp lateral stop.
+      const soft = (x: number) => x > 4 ? x : x < -4 ? 0 : (x + 4) ** 2 / 16;
+      origin.x = minX + soft(maxX - minX - soft(maxX - origin.x));
+    } else origin.x = Math.max(minX, Math.min(maxX, origin.x));
+    const cableOffset = { x: center.x - 192, y: center.y - 327 };
+    const link = update && wire(update, world(headAnchor(registered({ x: 87, y: 105 }, facing.head, HEAD))),
+      headRoll + pose.tilt, cableOffset, desk.cableOrigin);
 
     const mouse = local(mouseWorld);
     const eyeMid = headAnchor(mix(eyes[0], eyes[1], 0.5));
@@ -1086,6 +1096,7 @@ export class FufuRenderer2D {
       look = local({ x: terminal.x + 32, y: terminal.y + 32 });
     }
     this.eyeTracking.update(dt, look ? { x: (look.x - eyeMid.x) * scale, y: (look.y - eyeMid.y) * scale } : null);
+    if (link && (update?.frame.exclusive || update?.notice)) Object.assign(this.eyeTracking.offset, link.gaze);
     const hairTaps = [pose.leftPonytail, pose.rightPonytail];
     const hairTargets = hairTaps.map((tap) => tapPoint(tap?.id));
     // Near the keyboard center there is room to open the curves while keeping both tips on their keys.
@@ -1240,6 +1251,10 @@ export class FufuRenderer2D {
       }
       const cover = headAnchor({ ...eyes[index], y: eyes[index].y + avatarCoverOffset(pose.now, side) / (scale * ART_SCALE) });
       hand = mix(hand, cover, pose.cover);
+      if (link && update?.frame.exclusive) {
+        if (side < 0) hand = local(link.grip(world(hand)));
+        else { hand.y -= update.brace * .048; hand.x += update.brace * .023; }
+      }
       track.record(world(hand), Math.max(keyTap?.reach ?? 0, mouseReach, pose.cover));
       const distance = Math.max(0.001, Math.hypot(hand.x - shoulder.x, hand.y - shoulder.y));
       let sleeveTop = mix(shoulder, hand, Math.min(0.26, 6.8 / (scale * distance)));
@@ -1389,11 +1404,12 @@ export class FufuRenderer2D {
       this.prepareFace(pose, authoredArt, eyes, mouth);
       inHeadSpace(() => {
         ctx.drawImage(this.headLayer, HEAD.x, HEAD.y);
-        if (authoredArt && q?.alarm) {
+        if (authoredArt && (update?.light || q?.alarm)) {
           ctx.save();
           ctx.translate(HEAD.x, HEAD.y + HEAD.h - facingLayerHeight);
           ctx.scale(HEAD.w / facing.head.w, HEAD.w / facing.head.w);
-          drawWarningClips(ctx, q);
+          if (update?.light) illuminate(ctx, update);
+          else if (q) drawWarningClips(ctx, q);
           ctx.restore();
         }
         if (trackHead && authoredArt) {
@@ -1430,6 +1446,7 @@ export class FufuRenderer2D {
     }
     // The reading pose keeps both shoulders behind the chin. Draw the
     // lens between the sleeve and the gripping mitten.
+    link?.draw(ctx, viewport, 'wire');
     for (const part of arms) {
       if (raiseRightArm && part.side > 0) continue;
       drawArm(part, readingLayout && part.side > 0 ? () => {
@@ -1439,11 +1456,13 @@ export class FufuRenderer2D {
         ctx.restore();
       } : undefined);
     }
+    link?.draw(ctx, viewport, 'plug');
     if (!coverFace) {
       drawStrands(true);
       drawHead();
     }
     if (raiseRightArm) drawArm(arms[1]);
+    link?.draw(ctx, viewport, 'spark');
     ctx.restore();
     const writingLeft = drawWritingPanel(ctx, desk, pose, this.editorAgentIcons, this.editorBase, this.editorPanel, this.terminalPanel);
     const written = pose.writing;
