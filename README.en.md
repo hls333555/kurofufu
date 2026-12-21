@@ -18,7 +18,11 @@ KuroFufu is an independently maintained fork of KuroCat. [Original KuroCat repos
 
 [Download](https://github.com/hls333555/kurofufu/releases/latest) · [Run the web playground locally](#playground)
 
-## What's New in v1.7.0
+## What's New in v1.8.0
+
+When an update is available, click **Update Now** or the hanging plug to see download progress on Fufu’s hair clips. You can also check for updates from the context or tray menu. The Windows installer edition and macOS support in-app updates. On Linux, install the downloaded package manually. All three platforms fall back to the GitHub Releases page if the API is unavailable.
+
+## AI Integration
 
 **Session modes (Codex only)**. Turn on **Show AI Session List** in AI Integration Mode to see Ultra and Persistent on the top card and in the expanded list. A blue lightning bolt indicates the last detected Fast setting and can appear with either mode. Existing Codex hooks work without changes.
 
@@ -28,7 +32,7 @@ KuroFufu is an independently maintained fork of KuroCat. [Original KuroCat repos
 
 **Permission and privacy.** With permission, Fufu sends your local Codex access token and account ID to `chatgpt.com` over HTTPS, typically once a minute. Permission persists across restarts and account changes. Turn off **Show remaining usage** to revoke it. If saving fails, select **Retry saving** before restarting Fufu. During a brief outage, the tooltip identifies the last known values, kept for up to two minutes. Checks pause in API key mode and resume when you sign back in with ChatGPT if access is still allowed.
 
-[AI Integration setup](docs/ai-integration.md) · [v1.7.0 release notes](.github/release-notes/v1.7.0.md)
+[AI Integration setup](docs/ai-integration.md) · [v1.8.0 release notes](.github/release-notes/v1.8.0.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Sample Codex sessions show Fufu reading, typing, running a command, and reacting to completion" /></a>
@@ -46,13 +50,13 @@ KuroFufu is an independently maintained fork of KuroCat. [Original KuroCat repos
 
 ## 📥 Downloads and Platforms
 
-Find installers and release notes in [KuroFufu v1.7.0](https://github.com/hls333555/kurofufu/releases/tag/v1.7.0). The Build from Source section also covers local builds.
+Find installers and release notes in [KuroFufu v1.8.0](https://github.com/hls333555/kurofufu/releases/tag/v1.8.0). The Build from Source section also covers local builds.
 
 | Platform | Artifacts from the current release workflow |
 | --- | --- |
-| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-1.7.0-x64-setup.exe) |
-| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-macos-arm64.app.tar.gz) |
-| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
+| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-1.8.0-x64-setup.exe) |
+| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.app.tar.gz) |
+| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
 
 On macOS, grant Accessibility and Input Monitoring in System Settings → Privacy & Security for global keyboard and mouse reactions. macOS may ask for those permissions again after replacing an ad hoc signed build. [Desktop release workflow](.github/workflows/release.yml)
 
@@ -80,7 +84,7 @@ On macOS, grant Accessibility and Input Monitoring in System Settings → Privac
 - **Double-click to launch an app**. On Windows, macOS, and Linux, choose an app in settings and double-click Fufu’s head to open it. Its icon floats up and fades while it launches. Windows accepts `.exe` and `.lnk` files, and Linux lists installed desktop apps.
 - **Password privacy**. When Windows or macOS detects a password field, key forwarding is suppressed, Fufu covers her eyes, and the keyboard is masked. The web playground has a privacy button and a test password field.
 - **Transparent OBS source**. Enable the source in settings and copy its URL. The default is `http://127.0.0.1:27421/obs`. Add it as a Browser source in OBS to mirror keyboard, mouse, and privacy activity. OBS-only mode hides the desktop window.
-- **Updates and languages**. The app checks this fork’s GitHub Releases. The Windows installer and macOS app support in-app updates. On Linux, you can download the matching package in the app and install it manually. Desktop languages are Simplified Chinese, Traditional Chinese, English, Japanese, and Korean, with a system-language option.
+- **Updates and languages**. The app checks this fork’s GitHub Releases. When an in-app download is available, click the update button or the hanging connector. Fufu pulls the cable and shows progress on the hair clips. The Windows installer and macOS app support in-app updates. On Linux, you can download the matching package in the app and install it manually. Desktop languages are Simplified Chinese, Traditional Chinese, English, Japanese, and Korean, with a system-language option.
 
 The available appearance is **Hatsune Miku Fufu in 2D**. BigFish remains in the source as an animation reference. Skin switching and 3D are temporarily disabled.
 
@@ -95,6 +99,8 @@ npm ci
 npm run tauri:dev
 npm run tauri:build
 ```
+
+Local builds automatically prune idle caches. Run `npm run cache:status` to check usage. See [local build cache management (Chinese)](docs/local-build-cache.md).
 
 Settings are stored under `%APPDATA%\kuro-fufu-pet` on Windows, `~/Library/Application Support/kuro-fufu-pet` on macOS, and `~/.config/kuro-fufu-pet` on Linux. Existing `tailKeyMode` and `tailKeyIds` fields are accepted and saved with the new twin-ponytail names.
 
@@ -131,7 +137,7 @@ GitHub builds all three platforms and adds the Windows and Linux packages to a r
 
 ## 📈 Releases and Project Progress
 
-The current source version is **1.7.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
+The current source version is **1.8.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
 
 ## ☕ Feedback and Support
 

@@ -18,7 +18,11 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 [ダウンロード](https://github.com/hls333555/kurofufu/releases/latest) · [ブラウザ体験版をローカルで起動](#playground)
 
-## v1.7.0 の主な変更
+## v1.8.0 の主な変更
+
+新しいバージョンが見つかったら、「今すぐ更新」または垂れ下がったプラグをクリックすると、Fufu の髪飾りにダウンロードの進み具合が表示されます。右クリックメニューやトレイからも更新を確認できます。Windows インストーラー版と macOS はアプリ内で更新でき、Linux はダウンロード後に手動でインストールします。GitHub API が利用できない場合は、いずれの環境でもリリースページから更新を確認します。
+
+## AI 連携
 
 **セッションのモード表示（Codex のみ）**。「AI 連携モード」でセッション一覧を表示すると、先頭のカードと展開した一覧で Ultra と Persistent を見分けられます。青い稲妻は直近に検出した Fast 設定を示し、どちらのモードでも表示されます。既存の Codex フックを設定し直す必要はありません。
 
@@ -28,7 +32,7 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 **照会の許可**。許可すると、通常は毎分、この端末の Codex アクセストークンとアカウント ID を HTTPS で `chatgpt.com` に送信します。再起動やアカウントの切り替え後も許可は有効です。「残りの利用枠を表示」をオフにすると許可を取り消せます。取り消しを保存できなかった場合は、再起動前に「再保存」を選んでください。一時的な通信障害時は、最長 2 分間、前回取得した残量を表示します。API キーの使用中は照会を停止し、許可が有効な場合は ChatGPT で再ログインすると自動で再開します。
 
-[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.7.0 リリースノート](.github/release-notes/v1.7.0.md)
+[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.8.0 リリースノート](.github/release-notes/v1.8.0.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Codex のサンプルセッションに合わせて Fufu が読み取り、入力、コマンド実行、完了の動きを見せる AI 連携デモ" /></a>
@@ -46,13 +50,13 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 ## 📥 ダウンロードと対応環境
 
-インストーラーとリリースノートは [KuroFufu v1.7.0](https://github.com/hls333555/kurofufu/releases/tag/v1.7.0) に掲載されます。下記の手順でソースからビルドすることもできます。
+インストーラーとリリースノートは [KuroFufu v1.8.0](https://github.com/hls333555/kurofufu/releases/tag/v1.8.0) に掲載されます。下記の手順でソースからビルドすることもできます。
 
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
-| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-1.7.0-x64-setup.exe) |
-| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-macos-arm64.app.tar.gz) |
-| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.7.0/KuroFufu-v1.7.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
+| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-1.8.0-x64-setup.exe) |
+| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.app.tar.gz) |
+| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
 
@@ -80,7 +84,7 @@ macOS でキーボードとマウスに反応させるには「システム設�
 - **ダブルクリックでアプリを起動**。Windows、macOS、Linux で、設定からアプリを選び、Fufu の頭をダブルクリックすると起動します。アプリのアイコンが頭上に浮かんで消えます。Windows では `.exe` または `.lnk` ファイル、Linux ではインストール済みのデスクトップアプリを選べます。
 - **パスワード保護**。Windows と macOS でパスワード欄を検出するとキーの転送を抑制し、Fufu が目を覆ってキーボードをマスクします。ブラウザ体験版ではボタンまたはテスト用のパスワード欄で確認できます。
 - **OBS 透過ソース**。設定から有効にして URL をコピーします。既定の `http://127.0.0.1:27421/obs` を OBS の「ブラウザ」ソースに追加すると、キー操作、マウス操作、パスワード保護の状態が反映されます。「OBS のみ表示」でデスクトップ上のウィンドウを隠せます。
-- **更新と言語**。このフォークの GitHub Releases を確認できます。Windows インストーラー版と macOS 版はアプリ内更新に対応します。Linux は対応するパッケージをアプリ内でダウンロードし、手動でインストールできます。デスクトップ版は日本語、英語、簡体字中国語、繁体字中国語、韓国語、システム言語に対応します。
+- **更新と言語**。このフォークの GitHub Releases を確認できます。アプリ内でダウンロードできる更新がある場合は、更新ボタンか垂れ下がったコネクターをクリックしてください。Fufu がケーブルを引っ張り、ヘアクリップに進捗を表示します。Windows インストーラー版と macOS 版はアプリ内更新に対応します。Linux は対応するパッケージをアプリ内でダウンロードし、手動でインストールできます。デスクトップ版は日本語、英語、簡体字中国語、繁体字中国語、韓国語、システム言語に対応します。
 
 現在利用できる外観は **初音ミク Fufu の 2D 表示**です。大肥魚（BigFish）は動作の参照用としてソースに含まれています。スキン切り替えと 3D は一時停止中です。
 
@@ -95,6 +99,8 @@ npm ci
 npm run tauri:dev
 npm run tauri:build
 ```
+
+ローカルビルドでは、使われていないキャッシュを自動で削除します。使用量は `npm run cache:status` で確認できます。詳しくは[ビルドキャッシュの管理（中国語）](docs/local-build-cache.md)をご覧ください。
 
 設定の保存先は Windows では `%APPDATA%\kuro-fufu-pet`、macOS では `~/Library/Application Support/kuro-fufu-pet`、Linux では `~/.config/kuro-fufu-pet` です。旧設定の `tailKeyMode` と `tailKeyIds` も読み込めます。保存時はツインテール用の新しい項目名になります。
 
@@ -131,7 +137,7 @@ GitHub が 3 プラットフォームをビルドし、Windows と Linux のパ�
 
 ## 📈 リリースと開発状況
 
-現在のソースバージョンは **1.7.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
+現在のソースバージョンは **1.8.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
 
 ## ☕ フィードバックと応援
 
