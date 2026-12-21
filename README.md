@@ -18,9 +18,9 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 [下载安装](https://github.com/hls333555/kurofufu/releases/latest) · [本地网页试玩](#playground)
 
-## v1.8.0 重点更新
+## v1.8.1 重点更新
 
-发现新版本后，点击「立即更新」或悬挂的接头，Fufu 会用发夹显示下载进度。也可以从右键菜单或托盘手动检查更新。Windows 安装版和 macOS 支持应用内更新，Linux 下载后需手动安装。GitHub API 暂时不可用时，三端都会尝试从发布页检查更新。
+Fufu 的两种键盘布局和鼠标都换上了薄荷瓷白配色，按下时用深青蓝高亮。Windows、macOS 和 Linux 在备用更新通道暂时找不到合适的安装包时会自动重试。Codex 压缩旧会话日志后，手动标记未读的已完成会话也能重新显示。
 
 ## AI 联动
 
@@ -32,10 +32,10 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 **查询与授权**。允许后，Fufu 通常每分钟将本机 Codex 的访问令牌和账号 ID 通过 HTTPS 发往 `chatgpt.com` 查询额度。授权在重启和切换账号后仍有效。关闭「显示剩余额度」即可撤销，若保存失败，请在重启前点「重试保存」。短暂断网时，悬停可看到两分钟内的上次有效结果。API Key 模式下暂停查询，切回 ChatGPT 登录后按已有授权自动恢复。
 
-[AI 联动接入说明](docs/ai-integration.md) · [v1.8.0 更新说明](.github/release-notes/v1.8.0.md)
+[AI 联动接入说明](docs/ai-integration.md) · [v1.8.1 更新说明](.github/release-notes/v1.8.1.md)
 
 <p align="center">
-  <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="示例 Codex 会话驱动 Fufu 阅读、打字、运行命令和完成反馈" /></a>
+  <a href="docs/fufu-ai-integration-v1.8.webp"><img src="docs/fufu-ai-integration-v1.8.webp" width="420" alt="示例 Codex 会话驱动 Fufu 阅读、打字、运行命令和完成反馈" /></a>
 </p>
 
 <p align="center"><sub>用示例会话录制的 AI 联动演示。</sub></p>
@@ -46,17 +46,17 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
   <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="初音未来 Fufu 待机、追踪光标、握鼠标打字、单侧马尾拍键、隐私捂眼和摸头反馈的实机动画" /></a>
 </p>
 
-<p align="center"><sub>v1.4.0 的 2D 动作演示，画面左侧的马尾按一次 N 键。</sub></p>
+<p align="center"><sub>v1.8.1 的 2D 动作演示，画面左侧的马尾按一次 N 键。</sub></p>
 
 ## 📥 下载与平台
 
-安装包和版本说明见 [KuroFufu v1.8.0](https://github.com/hls333555/kurofufu/releases/tag/v1.8.0)。也可以按下文步骤从源码构建。
+安装包和版本说明见 [KuroFufu v1.8.1](https://github.com/hls333555/kurofufu/releases/tag/v1.8.1)。也可以按下文步骤从源码构建。
 
 | 平台 | 当前发布工作流的产物 |
 | --- | --- |
-| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-1.8.0-x64-setup.exe) |
-| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.app.tar.gz) |
-| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
+| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-1.8.1-x64-setup.exe) |
+| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-macos-arm64.app.tar.gz) |
+| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
 
 macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予「辅助功能」和「输入监控」。覆盖安装临时签名的测试包后，macOS 可能要求重新授权。[桌面发布工作流](.github/workflows/release.yml)
 
@@ -119,7 +119,7 @@ npm run dev -- --config vite.web.config.ts
 <details>
   <summary>查看试玩界面</summary>
 
-  <p align="center"><img src="docs/fufu-playground-v1.4.webp" width="580" alt="KuroFufu 1.4.0 本地网页试玩界面" /></p>
+  <p align="center"><img src="docs/fufu-playground-v1.8.webp" width="580" alt="KuroFufu 1.8.1 本地网页试玩界面" /></p>
 
 </details>
 
@@ -137,7 +137,7 @@ GitHub 构建三端并把 Windows、Linux 包加入 Release 草稿。脚本只�
 
 ## 📈 版本与项目进展
 
-当前源码版本为 **1.8.0**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
+当前源码版本为 **1.8.1**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
 
 ## ☕ 反馈与支持
 

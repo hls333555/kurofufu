@@ -18,9 +18,9 @@ KuroFufu is an independently maintained fork of KuroCat. [Original KuroCat repos
 
 [Download](https://github.com/hls333555/kurofufu/releases/latest) · [Run the web playground locally](#playground)
 
-## What's New in v1.8.0
+## What's New in v1.8.1
 
-When an update is available, click **Update Now** or the hanging plug to see download progress on Fufu’s hair clips. You can also check for updates from the context or tray menu. The Windows installer edition and macOS support in-app updates. On Linux, install the downloaded package manually. All three platforms fall back to the GitHub Releases page if the API is unavailable.
+Both keyboard layouts and the mouse now use a mint and porcelain white palette, with deep teal highlights when pressed. On Windows, macOS, and Linux, the fallback update check retries if the preferred package is missing. Completed Codex chats marked as unread now reappear even after Codex compresses their logs.
 
 ## AI Integration
 
@@ -32,10 +32,10 @@ When an update is available, click **Update Now** or the hanging plug to see dow
 
 **Permission and privacy.** With permission, Fufu sends your local Codex access token and account ID to `chatgpt.com` over HTTPS, typically once a minute. Permission persists across restarts and account changes. Turn off **Show remaining usage** to revoke it. If saving fails, select **Retry saving** before restarting Fufu. During a brief outage, the tooltip identifies the last known values, kept for up to two minutes. Checks pause in API key mode and resume when you sign back in with ChatGPT if access is still allowed.
 
-[AI Integration setup](docs/ai-integration.md) · [v1.8.0 release notes](.github/release-notes/v1.8.0.md)
+[AI Integration setup](docs/ai-integration.md) · [v1.8.1 release notes](.github/release-notes/v1.8.1.md)
 
 <p align="center">
-  <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Sample Codex sessions show Fufu reading, typing, running a command, and reacting to completion" /></a>
+  <a href="docs/fufu-ai-integration-v1.8.webp"><img src="docs/fufu-ai-integration-v1.8.webp" width="420" alt="Sample Codex sessions show Fufu reading, typing, running a command, and reacting to completion" /></a>
 </p>
 
 <p align="center"><sub>AI Integration demo recorded with sample sessions.</sub></p>
@@ -46,17 +46,17 @@ When an update is available, click **Update Now** or the hanging plug to see dow
   <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="Hatsune Miku Fufu idling, following the cursor, typing while holding the mouse, tapping a key with one ponytail, covering her eyes in privacy mode, and smiling when petted" /></a>
 </p>
 
-<p align="center"><sub>2D animation demo in v1.4.0. The ponytail on the left taps N once.</sub></p>
+<p align="center"><sub>2D animation demo in v1.8.1. The ponytail on the left taps N once.</sub></p>
 
 ## 📥 Downloads and Platforms
 
-Find installers and release notes in [KuroFufu v1.8.0](https://github.com/hls333555/kurofufu/releases/tag/v1.8.0). The Build from Source section also covers local builds.
+Find installers and release notes in [KuroFufu v1.8.1](https://github.com/hls333555/kurofufu/releases/tag/v1.8.1). The Build from Source section also covers local builds.
 
 | Platform | Artifacts from the current release workflow |
 | --- | --- |
-| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-1.8.0-x64-setup.exe) |
-| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.app.tar.gz) |
-| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
+| Windows x64 | [Windows installer](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-1.8.1-x64-setup.exe) |
+| macOS Apple silicon (macOS 11 or later) | [Apple Silicon DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-macos-arm64.dmg) · [Application archive](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-macos-arm64.app.tar.gz) |
+| Linux x86_64 and ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-linux-arm64.deb); available AppImages are listed on the release page. Global input uses X11 first and depends on device access when falling back to evdev. |
 
 On macOS, grant Accessibility and Input Monitoring in System Settings → Privacy & Security for global keyboard and mouse reactions. macOS may ask for those permissions again after replacing an ad hoc signed build. [Desktop release workflow](.github/workflows/release.yml)
 
@@ -119,7 +119,7 @@ Open the `/kurofufu/` address printed in the terminal. Run `npm run build:web` f
 <details>
   <summary>View the playground</summary>
 
-  <p align="center"><img src="docs/fufu-playground-v1.4.webp" width="580" alt="The KuroFufu 1.4.0 web playground running locally" /></p>
+  <p align="center"><img src="docs/fufu-playground-v1.8.webp" width="580" alt="The KuroFufu 1.8.1 web playground running locally" /></p>
 
 </details>
 
@@ -137,7 +137,7 @@ GitHub builds all three platforms and adds the Windows and Linux packages to a r
 
 ## 📈 Releases and Project Progress
 
-The current source version is **1.8.0**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
+The current source version is **1.8.1**. Follow [Releases](https://github.com/hls333555/kurofufu/releases) and the [commit history](https://github.com/hls333555/kurofufu/commits/main/) for project updates.
 
 ## ☕ Feedback and Support
 

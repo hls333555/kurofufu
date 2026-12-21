@@ -266,7 +266,16 @@ done
 check_tag
 retry check_draft || die 'the expected unpublished draft for this build was not found'
 printf 'Publishing %s\n' "$tag"
-published_url=$(retry api "releases/$release_id" -X PATCH -F draft=false -f make_latest=true \
+# The draft workflow still requires all three headings. Strip only the exact
+# empty template block, preserving the verified build marker and release text.
+publish_args=(-F draft=false -f make_latest=true)
+placeholder=$'<!-- release-template\n## 新增\n-->'
+draft_body=$(retry api "releases/$release_id" --jq .body)
+if [[ "$draft_body" == *"$placeholder"* ]]; then
+  [[ "$draft_body" == *"$marker"* ]] || die 'draft build marker missing'
+  publish_args+=(-f "body=${draft_body/"$placeholder"/}")
+fi
+published_url=$(retry api "releases/$release_id" -X PATCH "${publish_args[@]}" \
   --jq ". | select(.draft == false and .tag_name == \"$tag\" and .target_commitish == \"$commit\") | .html_url")
 [[ "$published_url" == "https://github.com/$repo/releases/tag/$tag" ]] || die 'GitHub did not confirm the public release URL'
 success=true

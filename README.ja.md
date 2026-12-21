@@ -18,9 +18,9 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 [ダウンロード](https://github.com/hls333555/kurofufu/releases/latest) · [ブラウザ体験版をローカルで起動](#playground)
 
-## v1.8.0 の主な変更
+## v1.8.1 の主な変更
 
-新しいバージョンが見つかったら、「今すぐ更新」または垂れ下がったプラグをクリックすると、Fufu の髪飾りにダウンロードの進み具合が表示されます。右クリックメニューやトレイからも更新を確認できます。Windows インストーラー版と macOS はアプリ内で更新でき、Linux はダウンロード後に手動でインストールします。GitHub API が利用できない場合は、いずれの環境でもリリースページから更新を確認します。
+2 種類のキーボードとマウスをミントと白の配色に統一しました。押したキーやボタンは深い青緑色で表示されます。Windows、macOS、Linux では、予備の更新先で適切なパッケージが見つからない場合に自動で再試行します。Codex がログを圧縮した後でも、完了した会話を手動で未読にすると一覧に再表示されます。
 
 ## AI 連携
 
@@ -32,10 +32,10 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 **照会の許可**。許可すると、通常は毎分、この端末の Codex アクセストークンとアカウント ID を HTTPS で `chatgpt.com` に送信します。再起動やアカウントの切り替え後も許可は有効です。「残りの利用枠を表示」をオフにすると許可を取り消せます。取り消しを保存できなかった場合は、再起動前に「再保存」を選んでください。一時的な通信障害時は、最長 2 分間、前回取得した残量を表示します。API キーの使用中は照会を停止し、許可が有効な場合は ChatGPT で再ログインすると自動で再開します。
 
-[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.8.0 リリースノート](.github/release-notes/v1.8.0.md)
+[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.8.1 リリースノート](.github/release-notes/v1.8.1.md)
 
 <p align="center">
-  <a href="docs/fufu-ai-integration-v1.4.webp"><img src="docs/fufu-ai-integration-v1.4.webp" width="420" alt="Codex のサンプルセッションに合わせて Fufu が読み取り、入力、コマンド実行、完了の動きを見せる AI 連携デモ" /></a>
+  <a href="docs/fufu-ai-integration-v1.8.webp"><img src="docs/fufu-ai-integration-v1.8.webp" width="420" alt="Codex のサンプルセッションに合わせて Fufu が読み取り、入力、コマンド実行、完了の動きを見せる AI 連携デモ" /></a>
 </p>
 
 <p align="center"><sub>サンプルセッションで収録した AI 連携デモ。</sub></p>
@@ -46,17 +46,17 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
   <a href="docs/fufu-demo-single-ponytail.webp"><img src="docs/fufu-demo-single-ponytail.webp" width="560" alt="初音ミク Fufu の待機、視線追従、マウスを持ちながらのタイピング、片側のツインテールでの打鍵、プライバシーモードの目隠し、なでたときの反応" /></a>
 </p>
 
-<p align="center"><sub>v1.4.0 の 2D デモです。画面左側のツインテールが N キーを1回押します。</sub></p>
+<p align="center"><sub>v1.8.1 の 2D デモです。画面左側のツインテールが N キーを1回押します。</sub></p>
 
 ## 📥 ダウンロードと対応環境
 
-インストーラーとリリースノートは [KuroFufu v1.8.0](https://github.com/hls333555/kurofufu/releases/tag/v1.8.0) に掲載されます。下記の手順でソースからビルドすることもできます。
+インストーラーとリリースノートは [KuroFufu v1.8.1](https://github.com/hls333555/kurofufu/releases/tag/v1.8.1) に掲載されます。下記の手順でソースからビルドすることもできます。
 
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
-| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-1.8.0-x64-setup.exe) |
-| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-macos-arm64.app.tar.gz) |
-| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.0/KuroFufu-v1.8.0-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
+| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-1.8.1-x64-setup.exe) |
+| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-macos-arm64.app.tar.gz) |
+| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
 
@@ -119,7 +119,7 @@ npm run dev -- --config vite.web.config.ts
 <details>
   <summary>ブラウザ体験版の画面を見る</summary>
 
-  <p align="center"><img src="docs/fufu-playground-v1.4.webp" width="580" alt="KuroFufu 1.4.0 のローカルブラウザ体験版" /></p>
+  <p align="center"><img src="docs/fufu-playground-v1.8.webp" width="580" alt="KuroFufu 1.8.1 のローカルブラウザ体験版" /></p>
 
 </details>
 
@@ -137,7 +137,7 @@ GitHub が 3 プラットフォームをビルドし、Windows と Linux のパ�
 
 ## 📈 リリースと開発状況
 
-現在のソースバージョンは **1.8.0** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
+現在のソースバージョンは **1.8.1** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
 
 ## ☕ フィードバックと応援
 
