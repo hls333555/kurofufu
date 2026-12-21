@@ -7,13 +7,20 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "postbuild": "node scripts/local-work.mjs sweep",
     "build:web": "vite build --config vite.web.config.ts",
     "build:android-web": "vite build --config vite.android.config.ts",
-    "test:frontend": "playwright test",
+    "test:frontend": "node scripts/local-work.mjs frontend",
     "preview": "vite preview",
-    "tauri": "tauri",
-    "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri": "node scripts/local-work.mjs tauri",
+    "tauri:dev": "node scripts/local-work.mjs tauri dev",
+    "tauri:build": "node scripts/local-work.mjs tauri build",
+    "test:local": "node scripts/local-work.mjs test",
+    "test:rust": "node scripts/local-work.mjs rust",
+    "preview:render": "node scripts/local-work.mjs preview",
+    "cache:status": "node scripts/local-work.mjs status",
+    "cache:clean": "node scripts/local-work.mjs clean",
+    "test:cache": "node --test scripts/local-cache.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",

@@ -7,6 +7,11 @@
 - 修改 AI 联动模式时，先查阅 [功能与接入文档](docs/ai-integration.md) 和 [开发日志](docs/development-log.md) 中与本次改动相关的内容。
 - MCP、3D 和旧皮肤等暂时关闭的功能应保留源码及配置兼容。涉及桌面交互时检查适用平台和旧配置。提交消息用英文。
 
+## 本地构建与临时文件
+
+- 本地打包、测试走 `npm run tauri:build`、`npm run test:rust` 和 `npm run test:frontend`，按需用 `--` 追加参数。沿用本机工具链和产物目录，不将项目共享目录当作可删除缓存。
+- 临时测试用 `npm run test:local -- COMMAND [ARGS...]`，导出预览用 `npm run preview:render -- OUTPUT COMMAND [ARGS...]`。中间帧和模拟数据写入 `KUROFUFU_TMP`，成品写入 `KUROFUFU_PREVIEW_OUTPUT`。保留安装包、签名材料、回退备份和最终预览。详见[本地构建缓存](docs/local-build-cache.md)。
+
 ## 开发完成前
 
 - 每次开发都检查相关文档是否需要同步。功能行为、配置项、接入方式、接口、测试方法或发布流程变更时，在交付前更新对应的开发文档，并核对命令、示例和链接与实际实现一致。纯内部重构且文档内容仍准确时，可保留原文。
