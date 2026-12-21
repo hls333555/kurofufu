@@ -37,10 +37,26 @@ pub fn get_cached_update_info() -> Option<UpdateInfo> {
         .and_then(|guard| guard.clone())
 }
 
-fn store_cached_update_info(info: &UpdateInfo) {
-    if let Ok(mut guard) = LATEST_UPDATE_CACHE.get_or_init(|| Mutex::new(None)).lock() {
-        *guard = Some(info.clone());
+// Manual and background checks can finish out of order. Return the winner
+// to the caller too, so the event it emits agrees with what can be installed.
+fn merge_check(cache: &mut Option<UpdateInfo>, next: UpdateInfo) -> UpdateInfo {
+    if let Some(old) = cache.as_ref() {
+        if old.has_update && next.has_update && old.latest_version == next.latest_version
+            && old.install_kind == next.install_kind
+            && (old.asset_priority, old.asset_sha256.is_some(), old.asset_size.is_some())
+                > (next.asset_priority, next.asset_sha256.is_some(), next.asset_size.is_some())
+        {
+            return old.clone();
+        }
     }
+    *cache = Some(next.clone());
+    next
+}
+
+fn store_cached_update_info(info: UpdateInfo) -> UpdateInfo {
+    let mut cache = LATEST_UPDATE_CACHE.get_or_init(|| Mutex::new(None))
+        .lock().unwrap_or_else(|err| err.into_inner());
+    merge_check(&mut cache, info)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,6 +66,7 @@ pub struct UpdateInfo {
     pub latest_version: String,
     pub has_update: bool,
     pub release_url: String,
+    pub asset_priority: u8,
     pub asset_name: Option<String>,
     pub download_url: Option<String>,
     pub asset_sha256: Option<String>,
@@ -144,80 +161,66 @@ fn detect_install_kind() -> &'static str {
     }
 }
 
-fn select_asset<'a>(assets: &'a [GhAsset], install_kind: &str) -> Option<&'a GhAsset> {
-    let want_108 = cfg!(feature = "layout-108");
-    match install_kind {
-        "windows-nsis" => assets
-            .iter()
-            .find(|a| {
-                let n = a.name.to_ascii_lowercase();
-                n.ends_with("-setup.exe") && n.contains("x64") && (n.contains("108key") == want_108)
-            })
-            .or_else(|| {
-                assets.iter().find(|a| {
-                    let n = a.name.to_ascii_lowercase();
-                    n.ends_with("-setup.exe") && n.contains("x64")
-                })
-            })
-            .or_else(|| {
-                assets
-                    .iter()
-                    .find(|a| a.name.to_ascii_lowercase().ends_with("-windows-x64.exe"))
-            }),
-        "windows-portable" => assets
-            .iter()
-            .find(|a| {
-                let n = a.name.to_ascii_lowercase();
-                n.ends_with("-windows-x64.exe") && (n.contains("108key") == want_108)
-            })
-            .or_else(|| {
-                assets
-                    .iter()
-                    .find(|a| a.name.to_ascii_lowercase().ends_with("-windows-x64.exe"))
-            })
-            .or_else(|| {
-                assets
-                    .iter()
-                    .find(|a| a.name.to_ascii_lowercase().ends_with("-setup.exe"))
-            }),
-        "windows-win7" => assets.iter().find(|a| {
-            let n = a.name.to_ascii_lowercase();
-            n.contains("win7") && n.ends_with(".zip")
-        }),
-        "macos-app" => assets
-            .iter()
-            .find(|a| a.name.to_ascii_lowercase().ends_with("-macos-arm64.app.tar.gz"))
-            .or_else(|| {
-                assets
-                    .iter()
-                    .find(|a| a.name.to_ascii_lowercase().ends_with("-macos-arm64.dmg"))
-            }),
-        "linux-deb-arm64" => assets
-            .iter()
-            .find(|a| {
-                let n = a.name.to_ascii_lowercase();
-                n.ends_with(".deb") && (n.contains("arm64") || n.contains("aarch64"))
-            })
-            .or_else(|| {
-                assets.iter().find(|a| {
-                    let n = a.name.to_ascii_lowercase();
-                    n.ends_with(".appimage") && (n.contains("arm64") || n.contains("aarch64"))
-                })
-            }),
-        "linux-deb-amd64" => assets
-            .iter()
-            .find(|a| {
-                let n = a.name.to_ascii_lowercase();
-                n.ends_with(".deb") && (n.contains("amd64") || n.contains("x86_64"))
-            })
-            .or_else(|| {
-                assets.iter().find(|a| {
-                    let n = a.name.to_ascii_lowercase();
-                    n.ends_with(".appimage") && (n.contains("amd64") || n.contains("x86_64"))
-                })
-            }),
-        _ => None,
+// One ordering for API selection, HTML retries, and same-version cache merges.
+// Zero means incompatible. Only the highest priority can stop an HTML retry early.
+const PREFERRED: u8 = 3;
+
+fn asset_priority(name: &str, kind: &str) -> u8 {
+    let n = name.to_ascii_lowercase();
+    let layout_matches = n.contains("108key") == cfg!(feature = "layout-108");
+    match kind {
+        "windows-nsis" | "windows-portable" => {
+            let setup = n.ends_with("-setup.exe") && n.contains("x64");
+            let portable = n.ends_with("-windows-x64.exe");
+            let (primary, alternate) = if kind == "windows-nsis" {
+                (setup, portable)
+            } else {
+                (portable, setup)
+            };
+            match (primary, alternate, layout_matches) {
+                (true, _, true) => PREFERRED,
+                (true, _, false) => 2,
+                (_, true, _) => 1,
+                _ => 0,
+            }
+        }
+        "windows-win7" if n.contains("win7") && n.ends_with(".zip") => PREFERRED,
+        "macos-app" if n.ends_with("-macos-arm64.app.tar.gz") => PREFERRED,
+        "macos-app" if n.ends_with("-macos-arm64.dmg") => 1,
+        "linux-deb-arm64" | "linux-deb-amd64" => {
+            let matches = if kind == "linux-deb-arm64" {
+                n.contains("arm64") || n.contains("aarch64")
+            } else {
+                n.contains("amd64") || n.contains("x86_64")
+            };
+            if !matches {
+                0
+            } else if n.ends_with(".deb") {
+                PREFERRED
+            } else if n.ends_with(".appimage") {
+                1
+            } else {
+                0
+            }
+        }
+        _ => 0,
     }
+}
+
+fn select_asset<'a>(assets: &'a [GhAsset], kind: &str) -> Option<&'a GhAsset> {
+    let mut best = None;
+    let mut priority = 0;
+    for asset in assets {
+        let rank = asset_priority(&asset.name, kind);
+        if rank == PREFERRED {
+            return Some(asset);
+        }
+        if rank > priority {
+            priority = rank;
+            best = Some(asset);
+        }
+    }
+    best
 }
 
 fn summarize_notes(body: Option<&str>) -> String {
@@ -479,7 +482,7 @@ mod winhttp_client {
         url: &str,
         user_agent: &str,
         extra_headers: Option<&str>,
-        receive_timeout_ms: i32,
+        timeouts_ms: [i32; 4],
         resume: Option<(u64, Option<u64>)>,
         mut on_chunk: impl FnMut(&[u8]) -> Result<(), String>,
     ) -> Result<(), StreamError> {
@@ -516,7 +519,8 @@ mod winhttp_client {
         let session = Handle(session_raw);
 
         unsafe {
-            let _ = WinHttpSetTimeouts(session.0, 15_000, 15_000, 30_000, receive_timeout_ms);
+            let [resolve, connect, send, receive] = timeouts_ms;
+            let _ = WinHttpSetTimeouts(session.0, resolve, connect, send, receive);
             let mut protocols =
                 WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
             if WinHttpSetOption(
@@ -667,11 +671,18 @@ mod winhttp_client {
 }
 
 #[cfg(windows)]
-fn fetch_release_text(url: &str, accept: &str) -> Result<String, String> {
+fn fetch_release_text(url: &str, accept: &str, timeout_secs: i32) -> Result<String, String> {
     let ua = format!("KuroFufu/{}", CURRENT_VERSION);
     let mut body = Vec::with_capacity(8192);
     let headers = format!("Accept: {accept}\r\n");
-    winhttp_client::get_stream(url, &ua, Some(&headers), 20_000, None, |chunk| {
+    let timeout = timeout_secs * 1000;
+    // Keep WinHTTP's original phase limits on the first request.
+    let timeouts = if timeout_secs == github_fallback::REQUEST_TIMEOUT_SECS {
+        [15_000, 15_000, 30_000, timeout]
+    } else {
+        [timeout; 4]
+    };
+    winhttp_client::get_stream(url, &ua, Some(&headers), timeouts, None, |chunk| {
         if body.len() + chunk.len() > 2 * 1024 * 1024 {
             return Err("更新接口响应过大".to_string());
         }
@@ -687,16 +698,16 @@ fn fetch_release_text(url: &str, accept: &str) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-fn fetch_release_text(url: &str, accept: &str) -> Result<String, String> {
+fn fetch_release_text(url: &str, accept: &str, timeout_secs: i32) -> Result<String, String> {
     use std::process::Command;
 
     let output = Command::new(CURL_BIN)
         .args([
             "-fsSL",
             "--connect-timeout",
-            "10",
+            &timeout_secs.min(10).to_string(),
             "--max-time",
-            "20",
+            &timeout_secs.to_string(),
             "--proto", "=https",
             "--max-filesize", "2097152",
             "-H",
@@ -759,12 +770,13 @@ fn find_latest_release(
 
 pub fn check_latest_update() -> Result<UpdateInfo, String> {
     let install_kind = detect_install_kind();
-    let Some(rel) = github_fallback::latest(CURRENT_VERSION, fetch_release_text)? else {
+    let Some(rel) = github_fallback::latest(CURRENT_VERSION, install_kind)? else {
         let info = UpdateInfo {
             current_version: CURRENT_VERSION.to_string(),
             latest_version: String::new(),
             has_update: false,
             release_url: REPO_RELEASES_PAGE.to_string(),
+            asset_priority: 0,
             asset_name: None,
             download_url: None,
             asset_sha256: None,
@@ -772,8 +784,7 @@ pub fn check_latest_update() -> Result<UpdateInfo, String> {
             install_kind: install_kind.to_string(),
             notes_summary: String::new(),
         };
-        store_cached_update_info(&info);
-        return Ok(info);
+        return Ok(store_cached_update_info(info));
     };
 
     let latest_clean = rel
@@ -789,6 +800,7 @@ pub fn check_latest_update() -> Result<UpdateInfo, String> {
         latest_version: latest_clean,
         has_update,
         release_url: release_page(rel.html_url.as_deref().unwrap_or_default()).to_string(),
+        asset_priority: asset.map_or(0, |a| asset_priority(&a.name, install_kind)),
         asset_name: asset.map(|a| a.name.clone()),
         download_url: asset.map(|a| a.browser_download_url.clone()),
         asset_sha256: asset.and_then(|a| extract_sha256(&a.digest)),
@@ -796,8 +808,26 @@ pub fn check_latest_update() -> Result<UpdateInfo, String> {
         install_kind: install_kind.to_string(),
         notes_summary: summarize_notes(rel.body.as_deref()),
     };
-    store_cached_update_info(&info);
-    Ok(info)
+    Ok(store_cached_update_info(info))
+}
+
+// Visible menus already report "up to date" and errors in their own footer.
+pub(crate) fn menu_check_event(
+    result: &Result<UpdateInfo, String>,
+    menu_visible: bool,
+) -> Option<UpdateProgressEvent> {
+    let stage = match result {
+        Ok(info) if info.has_update => "manual_available",
+        _ if menu_visible => return None,
+        Ok(info) if info.latest_version.is_empty() => "no_release",
+        Ok(_) => "up_to_date",
+        Err(_) => "error",
+    };
+    Some(UpdateProgressEvent {
+        stage: stage.to_owned(),
+        message: result.as_ref().err().cloned().unwrap_or_default(),
+        info: result.as_ref().ok().cloned(),
+    })
 }
 
 fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, info: Option<UpdateInfo>) {
@@ -936,7 +966,9 @@ fn download_and_verify_windows(
             let mut sample_at = Instant::now();
             let mut sample_bytes = total_bytes;
             let result = winhttp_client::get_stream(
-                url, &ua, None, remaining.as_millis().clamp(1, 15_000) as i32, resume,
+                url, &ua, None,
+                [15_000, 15_000, 30_000, remaining.as_millis().clamp(1, 15_000) as i32],
+                resume,
                 |chunk| {
                     if Instant::now() >= deadline {
                         return Err(timeout.to_string());
@@ -1693,6 +1725,51 @@ mod tests {
         assert_eq!(std::fs::read(&existing).unwrap(), b"existing package");
         assert!(!package.parent().unwrap().join("package.part").exists());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn same_version_keeps_best_download_in_cache_and_returned_event() {
+        let mut cache = None;
+        let offer = |version: &str, name: Option<&str>| UpdateInfo {
+            current_version: "1.0.0".into(),
+            latest_version: version.into(),
+            has_update: true,
+            release_url: String::new(),
+            asset_priority: name.map_or(0, |n| asset_priority(n, "macos-app")),
+            asset_name: name.map(String::from),
+            download_url: name.map(|n| format!("https://example.invalid/{n}")),
+            asset_sha256: name.map(|_| "a".repeat(64)),
+            asset_size: None,
+            install_kind: "macos-app".into(),
+            notes_summary: String::new(),
+        };
+        let dmg = Some("KuroFufu-v2.0.0-macos-arm64.dmg");
+        let archive = Some("KuroFufu-v2.0.0-macos-arm64.app.tar.gz");
+        merge_check(&mut cache, offer("2.0.0", dmg));
+        let good = merge_check(&mut cache, offer("2.0.0", archive));
+        assert_eq!(good.asset_name.as_deref(), archive);
+        for visible in [true, false] {
+            let event = menu_check_event(&Ok(good.clone()), visible).unwrap();
+            assert_eq!(event.stage, "manual_available");
+            assert_eq!(event.info.unwrap().download_url, good.download_url);
+        }
+        for weak in [None, dmg] {
+            let result = merge_check(&mut cache, offer("2.0.0", weak));
+            assert_eq!(result.download_url, good.download_url);
+            assert_eq!(cache.as_ref().unwrap().download_url, good.download_url);
+        }
+        let newer = merge_check(&mut cache, offer("2.1.0", None));
+        assert!(newer.download_url.is_none());
+        assert_eq!(cache.unwrap().latest_version, "2.1.0");
+    }
+
+    #[test]
+    fn a_closed_menu_routes_check_errors_to_the_pet() {
+        let error = Err("timeout".to_owned());
+        assert!(menu_check_event(&error, true).is_none());
+        let event = menu_check_event(&error, false).unwrap();
+        assert_eq!(event.stage, "error");
+        assert_eq!(event.message, "timeout");
     }
 
     #[test]

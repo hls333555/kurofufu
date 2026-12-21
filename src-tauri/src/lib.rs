@@ -1094,10 +1094,25 @@ fn get_cached_update_info() -> Option<updater::UpdateInfo> {
 }
 
 #[tauri::command]
-async fn check_for_update() -> Result<updater::UpdateInfo, String> {
-    tauri::async_runtime::spawn_blocking(updater::check_latest_update)
-        .await
-        .map_err(|e| format!("检查更新任务异常: {}", e))?
+async fn check_for_update(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<updater::UpdateInfo, String> {
+    let from_menu = window.label() == "menu";
+    // The detached menu may be destroyed while the network is retrying.
+    // Deliver the offer from the worker without depending on its JS callback.
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = updater::check_latest_update();
+        if from_menu {
+            let visible = app.state::<AppState>().menu_open.load(Ordering::Acquire);
+            if let Some(event) = updater::menu_check_event(&result, visible) {
+                let _ = app.emit_to("main", "kuro-update-status", event);
+            }
+        }
+        result
+    })
+    .await
+    .map_err(|e| format!("检查更新任务异常: {}", e))?
 }
 
 #[tauri::command]

@@ -1,3 +1,4 @@
+import { preferUpdate, type UpdateInfo } from './updateInfo';
 import { FUFU_ID } from './fufuMotion';
 import { mcp as mcpAvailable } from './features.json';
 import './style.css';
@@ -80,19 +81,6 @@ interface WindowCursorInfo {
   overFufu: boolean;
   altOverride?: boolean;
   codexHeaderPoint?: [number, number];
-}
-
-interface UpdateInfo {
-  currentVersion: string;
-  latestVersion: string;
-  hasUpdate: boolean;
-  releaseUrl: string;
-  assetName: string | null;
-  downloadUrl: string | null;
-  assetSha256: string | null;
-  assetSize: number | null;
-  installKind: string;
-  notesSummary: string;
 }
 
 interface UpdateProgressEvent {
@@ -871,7 +859,7 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
   if (installing && ['checking', 'available', 'manual_available', 'up_to_date', 'no_release', 'error'].includes(ev.stage)) return;
   if (ev.info) {
     if (ev.info.latestVersion !== latestUpdateInfo?.latestVersion) offerMinimized = false;
-    latestUpdateInfo = ev.info;
+    latestUpdateInfo = preferUpdate(latestUpdateInfo, ev.info);
     appVersion = ev.info.currentVersion || appVersion;
   }
 
@@ -956,6 +944,7 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
 async function triggerInstallUpdate(info = latestUpdateInfo): Promise<void> {
   if (updateBusy || !info?.hasUpdate || !info.downloadUrl) return;
   if (twinTailPickerOpen) closeTwinTailPicker();
+  info = preferUpdate(latestUpdateInfo, info);
   latestUpdateInfo = info;
   pendingOffer = undefined;
   engine.whenAwake = undefined;
@@ -1809,7 +1798,7 @@ async function bootstrap(): Promise<void> {
   try {
     const cachedUpd = await invoke<UpdateInfo | null>('get_cached_update_info');
     if (cachedUpd?.hasUpdate) {
-      latestUpdateInfo = cachedUpd;
+      latestUpdateInfo = preferUpdate(latestUpdateInfo, cachedUpd);
       setUpdateHint(`⬆ v${cachedUpd.latestVersion}`, 'ready');
       if (updateToastEl.classList.contains('hidden')) {
         showPendingUpdateToast();

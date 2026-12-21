@@ -1,3 +1,4 @@
+import { preferUpdate, type UpdateInfo } from './updateInfo';
 import { type CompanionSettings, bindCompanionMenu, ordinarySettings, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
 import { FUFU_ID } from './fufuMotion';
 import './style.css';
@@ -41,19 +42,6 @@ interface AppSettings extends CompanionSettings {
   headphoneMode?: 'auto' | 'on' | 'off';
   fpsCap?: number;
   language?: string;
-}
-
-interface UpdateInfo {
-  currentVersion: string;
-  latestVersion: string;
-  hasUpdate: boolean;
-  releaseUrl: string;
-  assetName: string | null;
-  downloadUrl: string | null;
-  assetSha256: string | null;
-  assetSize: number | null;
-  installKind: string;
-  notesSummary: string;
 }
 
 interface UpdateProgressEvent {
@@ -365,21 +353,22 @@ async function triggerManualUpdateCheck(): Promise<void> {
   updateBusy = 'checking';
   renderFooterUpdateState();
   try {
+    // The native worker delivers the result to the pet even if this window closes.
     const info = await invoke<UpdateInfo>('check_for_update');
+    cachedUpdateInfo = preferUpdate(cachedUpdateInfo, info);
+    if (updateBusy !== 'checking') return;
     updateBusy = null;
-    if (info.hasUpdate) {
-      cachedUpdateInfo = info;
+    if (cachedUpdateInfo.hasUpdate) {
       renderFooterUpdateState();
-      await emitTo('main', 'kuro-update-status', { stage: 'manual_available', info });
-      if (info.downloadUrl) closeMenu();
+      if (cachedUpdateInfo.downloadUrl) closeMenu();
     } else {
-      cachedUpdateInfo = info;
       renderFooterUpdateState(info.latestVersion ? `✓ v${info.currentVersion}` : t('toast.no_release'));
       setTimeout(() => {
         renderFooterUpdateState();
       }, 2200);
     }
   } catch {
+    if (updateBusy !== 'checking') return;
     updateBusy = null;
     renderFooterUpdateState(`⚠ ${t('menu.update_retry')}`);
     setTimeout(() => {
@@ -415,7 +404,7 @@ async function bootstrap(): Promise<void> {
       currentAppVersion = ver;
     }
     if (cachedUpd) {
-      cachedUpdateInfo = cachedUpd;
+      cachedUpdateInfo = preferUpdate(cachedUpdateInfo, cachedUpd);
     }
     if (resolvedLoc) {
       systemLocale = resolvedLoc;
@@ -623,7 +612,7 @@ async function bootstrap(): Promise<void> {
     // A separate tray check (even a failed check) cannot end the transfer.
     if (updateBusy === 'installing' && !terminal) return;
     if (ev.payload.info) {
-      cachedUpdateInfo = ev.payload.info;
+      cachedUpdateInfo = preferUpdate(cachedUpdateInfo, ev.payload.info);
     }
     if (['available', 'manual_available'].includes(ev.payload.stage) && cachedUpdateInfo?.hasUpdate) {
       updateBusy = null;
@@ -660,7 +649,7 @@ async function bootstrap(): Promise<void> {
       ]);
       if (revision === settingsRevision) settings = latestSettings;
       if (cachedUpd) {
-        cachedUpdateInfo = cachedUpd;
+        cachedUpdateInfo = preferUpdate(cachedUpdateInfo, cachedUpd);
       }
       if (resolvedLoc) {
         systemLocale = resolvedLoc;

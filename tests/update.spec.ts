@@ -316,7 +316,7 @@ test('an active quota alarm survives the update and returns without replaying th
   expect(await desktop.evaluate(() => localStorage.getItem('kurofufu_installing_version'))).toBeNull();
 });
 
-test('the detached menu routes discovery and confirmed installs through the pet', async ({ desktop }) => {
+test('the detached menu leaves notification to the native worker and forwards only confirmed installs', async ({ desktop }) => {
   await desktop.goto('/menu.html');
   await desktop.evaluate(info => {
     const bridge = Reflect.get(window, '__TAURI_INTERNALS__');
@@ -327,14 +327,50 @@ test('the detached menu routes discovery and confirmed installs through the pet'
   const button = desktop.locator('#btn-check-update');
   await button.click();
   const messages = () => calls(desktop, 'plugin:event|emit_to');
-  expect(await messages()).toContainEqual(expect.objectContaining({
-    args: expect.objectContaining({ event: 'kuro-update-status', payload: { info: release, stage: 'manual_available' } }),
-  }));
+  await expect(button).toContainText('升级 v2.0.0');
+  expect(await messages()).toHaveLength(0);
   await button.evaluate(el => el.click());
   expect(await messages()).toContainEqual(expect.objectContaining({
     args: expect.objectContaining({ event: 'kuro-install-request', payload: release }),
   }));
   expect(await calls(desktop, 'install_update')).toHaveLength(0);
+});
+
+test('late fallback results cannot downgrade a working offer or its minimized plug', async ({ desktop }) => {
+  const good = { ...release, assetPriority: 3 };
+  const missing = { ...release, downloadUrl: null, assetName: null, assetPriority: 0 };
+  const dmg = { ...release, assetName: 'KuroFufu-v2.0.0-macos-arm64.dmg', assetPriority: 1 };
+  const plug = desktop.locator('#update-plug');
+  const install = desktop.locator('#btn-toast-install');
+  await emit(desktop, 'kuro-update-status', { stage: 'manual_available', info: good });
+  await desktop.clock.runFor(1300);
+  for (const info of [missing, dmg]) {
+    await emit(desktop, 'kuro-update-status', { stage: 'available', info });
+    await expect(install).toBeVisible();
+    await expect(plug).toBeVisible();
+  }
+  await desktop.clock.fastForward(15100);
+  await expect(install).toBeHidden();
+  await emit(desktop, 'kuro-update-status', { stage: 'available', info: missing });
+  await plug.hover();
+  await expect(install).toBeVisible();
+  await expect(plug).toBeVisible();
+  await emit(desktop, 'kuro-update-status', { stage: 'available', info: { ...missing, latestVersion: '2.1.0' } });
+  await expect(plug).toBeHidden();
+  await expect(desktop.locator('#btn-toast-open')).toBeVisible();
+});
+
+test('a stale menu snapshot cannot replace the preferred installer', async ({ desktop }) => {
+  await desktop.goto('/menu.html');
+  const button = desktop.locator('#btn-check-update');
+  await expect(button).toContainText('检查更新');
+  await emit(desktop, 'kuro-update-status', offer);
+  await emit(desktop, 'kuro-update-status', { ...offer, info: { ...release, assetName: null, downloadUrl: null } });
+  await expect(button).toContainText('升级 v2.0.0');
+  await button.click();
+  expect(await calls(desktop, 'plugin:event|emit_to')).toContainEqual(expect.objectContaining({
+    args: expect.objectContaining({ event: 'kuro-install-request', payload: release }),
+  }));
 });
 
 test('only a matching installed version produces a one-shot receipt on the next launch', async ({ desktop }) => {

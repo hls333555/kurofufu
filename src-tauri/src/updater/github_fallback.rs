@@ -1,7 +1,8 @@
 //! A public GitHub release page is independent of the REST API quota.
 //! Keep the existing platform transports, asset selection and installers.
 use super::{
-    extract_sha256, find_latest_release, is_newer_version, GhAsset, GhRelease, REPO_RELEASES_PAGE,
+    extract_sha256, find_latest_release, is_newer_version, select_asset, GhAsset, GhRelease,
+    REPO_RELEASES_PAGE,
 };
 use dom_query::Document;
 use std::sync::Mutex;
@@ -11,18 +12,18 @@ const API: &str = "application/vnd.github+json";
 const HTML: &str = "text/html";
 const GITHUB: &str = "https://github.com";
 const RELEASE_PATH: &str = "/hls333555/kurofufu/releases";
+pub(super) const REQUEST_TIMEOUT_SECS: i32 = 20;
+const RETRY_TIMEOUT_SECS: i32 = 5;
 static API_RETRY: Mutex<Option<Instant>> = Mutex::new(None);
 
-pub(super) fn latest(
-    current: &str,
-    fetch: impl Fn(&str, &str) -> Result<String, String>,
-) -> Result<Option<GhRelease>, String> {
-    resolve(current, fetch, &API_RETRY)
+pub(super) fn latest(current: &str, install_kind: &str) -> Result<Option<GhRelease>, String> {
+    resolve(current, install_kind, super::fetch_release_text, &API_RETRY)
 }
 
 fn resolve(
     current: &str,
-    fetch: impl Fn(&str, &str) -> Result<String, String>,
+    install_kind: &str,
+    fetch: impl Fn(&str, &str, i32) -> Result<String, String>,
     retry: &Mutex<Option<Instant>>,
 ) -> Result<Option<GhRelease>, String> {
     // Don't hold a lock during network I/O. A throttled API gets a short
@@ -34,7 +35,7 @@ fn resolve(
     let api_error = if cooling {
         "GitHub API 暂时限流".to_string()
     } else {
-        match find_latest_release(|url| fetch(url, API)) {
+        match find_latest_release(|url| fetch(url, API, REQUEST_TIMEOUT_SECS)) {
             Ok(release) => return Ok(release),
             Err(error) => {
                 if [403, 429].iter().any(|code| {
@@ -47,9 +48,14 @@ fn resolve(
             }
         }
     };
-    page_release(current, |url| fetch(url, HTML))
-        .map(Some)
-        .map_err(|err| format!("GitHub 发布页检查失败：{err}（{api_error}）"))
+    page_release(
+        current,
+        install_kind,
+        |url, timeout| fetch(url, HTML, timeout),
+        std::thread::sleep,
+    )
+    .map(Some)
+    .map_err(|err| format!("GitHub 发布页检查失败：{err}（{api_error}）"))
 }
 
 fn repo_path(url: &str) -> Option<&str> {
@@ -119,18 +125,43 @@ fn page_assets(html: &str, tag: &str) -> Vec<GhAsset> {
 
 fn page_release(
     current: &str,
-    fetch: impl Fn(&str) -> Result<String, String>,
+    install_kind: &str,
+    mut fetch: impl FnMut(&str, i32) -> Result<String, String>,
+    mut sleep: impl FnMut(Duration),
 ) -> Result<GhRelease, String> {
-    let html = fetch(&format!("{REPO_RELEASES_PAGE}/latest"))?;
+    let html = fetch(
+        &format!("{REPO_RELEASES_PAGE}/latest"),
+        REQUEST_TIMEOUT_SECS,
+    )?;
     let tag = page_tag(&html).ok_or("未能确认最新正式版本")?;
-    // If GitHub changes the asset markup, still offer the official tag page.
-    let assets = if is_newer_version(&tag, current) {
-        fetch(&format!("{REPO_RELEASES_PAGE}/expanded_assets/{tag}"))
-            .map(|html| page_assets(&html, &tag))
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let mut assets = Vec::new();
+    if install_kind != "manual" && is_newer_version(&tag, current) {
+        // Pin the tag across attempts. A partial list can contain valid files
+        // for other platforms, so use the installer's own selection rules.
+        let url = format!("{REPO_RELEASES_PAGE}/expanded_assets/{tag}");
+        let mut best = 0;
+        for delay in [0, 1, 2] {
+            let timeout = if delay == 0 {
+                REQUEST_TIMEOUT_SECS
+            } else {
+                sleep(Duration::from_secs(delay));
+                RETRY_TIMEOUT_SECS
+            };
+            if let Ok(html) = fetch(&url, timeout) {
+                let candidates = page_assets(&html, &tag);
+                if let Some(candidate) = select_asset(&candidates, install_kind) {
+                    let rank = super::asset_priority(&candidate.name, install_kind);
+                    if rank > best {
+                        assets = candidates;
+                        best = rank;
+                    }
+                    if best == super::PREFERRED {
+                        break;
+                    }
+                }
+            }
+        }
+    }
     Ok(GhRelease {
         html_url: Some(format!("{REPO_RELEASES_PAGE}/tag/{tag}")),
         tag_name: tag,
@@ -141,7 +172,7 @@ fn page_release(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{select_asset, REPO_API_LATEST};
+    use super::super::REPO_API_LATEST;
     use super::*;
     use std::cell::Cell;
 
@@ -162,7 +193,8 @@ mod tests {
         let retry = Mutex::new(None);
         let release = resolve(
             "1.0.0",
-            |url, accept| {
+            "windows-nsis",
+            |url, accept, _| {
                 assert_eq!((url, accept), (REPO_API_LATEST, API));
                 Ok(r#"{"tag_name":"v2.0.0"}"#.into())
             },
@@ -173,7 +205,8 @@ mod tests {
         assert_eq!(release.tag_name, "v2.0.0");
         assert!(resolve(
             "1.0.0",
-            |url, accept| {
+            "windows-nsis",
+            |url, accept, _| {
                 assert_eq!(accept, API);
                 if url == REPO_API_LATEST {
                     Err("HTTP 404".into())
@@ -195,7 +228,7 @@ mod tests {
         ] {
             let retry = Mutex::new(None);
             let api_calls = Cell::new(0);
-            let fetch = |url: &str, accept: &str| {
+            let fetch = |url: &str, accept: &str, _: i32| {
                 if accept == API {
                     api_calls.set(api_calls.get() + 1);
                     return Err(error.to_owned());
@@ -218,7 +251,9 @@ mod tests {
                 .collect())
             };
             for _ in 0..2 {
-                let release = resolve("1.7.0", fetch, &retry).unwrap().unwrap();
+                let release = resolve("1.7.0", "macos-app", fetch, &retry)
+                    .unwrap()
+                    .unwrap();
                 for (platform, suffix) in [
                     ("windows-nsis", "x64-setup.exe"),
                     ("windows-portable", "x64-setup.exe"),
@@ -239,7 +274,7 @@ mod tests {
             }
             assert_eq!(api_calls.get(), 1);
             *retry.lock().unwrap() = Some(Instant::now());
-            resolve("1.7.0", fetch, &retry).unwrap();
+            resolve("1.7.0", "macos-app", fetch, &retry).unwrap();
             assert_eq!(api_calls.get(), 2);
         }
     }
@@ -249,7 +284,8 @@ mod tests {
         for response in [Ok("<html>".to_string()), Err("timeout".to_string())] {
             let result = resolve(
                 "2.0.0",
-                |url, accept| {
+                "macos-app",
+                |url, accept, _| {
                     if accept == API {
                         return response.clone();
                     }
@@ -289,38 +325,148 @@ mod tests {
         ] {
             assert!(page_assets(&bad, "v2.0.0").is_empty());
         }
-        assert!(resolve("1.0.0", |_, _| Err("offline".into()), &Mutex::new(None)).is_err());
+        assert!(resolve(
+            "1.0.0",
+            "macos-app",
+            |_, _, _| Err("offline".into()),
+            &Mutex::new(None)
+        )
+        .is_err());
+    }
+
+    // Fail if we re-fetch the release page, use a different tag, or issue
+    // any request after the expected success / retry limit.
+    fn check_attempts(kind: &str, responses: Vec<Result<String, String>>) -> GhRelease {
+        let mut requests = Vec::new();
+        let mut delays = Vec::new();
+        let count = responses.len();
+        let mut responses = responses.into_iter();
+        let release = page_release(
+            "1.0.0",
+            kind,
+            |url, timeout| {
+                requests.push(timeout);
+                if requests.len() == 1 {
+                    assert_eq!(url, format!("{REPO_RELEASES_PAGE}/latest"));
+                    return Ok(page(&format!("{RELEASE_PATH}/tag/v2.0.0")));
+                }
+                assert_eq!(url, format!("{REPO_RELEASES_PAGE}/expanded_assets/v2.0.0"));
+                responses.next().expect("unexpected extra request")
+            },
+            |delay| delays.push(delay.as_secs()),
+        )
+        .unwrap();
+        assert_eq!(requests, [20, 20, 5, 5][..=count]);
+        assert_eq!(delays, [1, 2][..count.saturating_sub(1)]);
+        assert_eq!(
+            release.html_url,
+            Some(format!("{REPO_RELEASES_PAGE}/tag/v2.0.0"))
+        );
+        release
     }
 
     #[test]
-    fn missing_asset_markup_keeps_the_official_release_link() {
-        for response in [Ok("page changed".to_string()), Err("timeout".to_string())] {
-            let rel = page_release("1.0.0", |url| {
-                if url.ends_with("/latest") {
-                    Ok(page(&format!("{RELEASE_PATH}/tag/v2.0.0")))
-                } else {
-                    response.clone()
-                }
-            })
-            .unwrap();
-            assert_eq!(
-                rel.html_url,
-                Some(format!("{REPO_RELEASES_PAGE}/tag/v2.0.0"))
-            );
-            assert!(rel.assets.is_empty());
+    fn retries_only_until_a_verified_package_matches_the_local_platform() {
+        for (kind, suffix) in [
+            ("windows-nsis", "2.0.0-x64-setup.exe"),
+            ("windows-portable", "2.0.0-windows-x64.exe"),
+            ("windows-win7", "v2.0.0-win7.zip"),
+            ("macos-app", "v2.0.0-macos-arm64.app.tar.gz"),
+            ("linux-deb-amd64", "v2.0.0-linux-amd64.deb"),
+            ("linux-deb-arm64", "v2.0.0-linux-arm64.deb"),
+        ] {
+            let layout = if kind.starts_with("windows-") && cfg!(feature = "layout-108") {
+                "108key-"
+            } else {
+                ""
+            };
+            let name = format!("KuroFufu-{layout}{suffix}");
+            let valid = row(&name);
+            let other = if kind == "macos-app" {
+                row("KuroFufu-v2.0.0-linux-amd64.deb")
+            } else {
+                row("KuroFufu-v2.0.0-macos-arm64.app.tar.gz")
+            };
+            let bad_hash = valid.replace(&"a".repeat(64), "missing");
+            for attempts in [
+                vec![Ok(valid.clone())],
+                vec![Err("timeout".into()), Ok(valid.clone())],
+                vec![Ok(other), Ok(bad_hash), Ok(valid.clone())],
+            ] {
+                let rel = check_attempts(kind, attempts);
+                assert_eq!(select_asset(&rel.assets, kind).unwrap().name, name);
+            }
         }
+    }
+
+    #[test]
+    fn alternate_packages_survive_errors_but_never_preempt_the_preferred_package() {
+        for (kind, primary, alternate) in [
+            ("macos-app", "macos-arm64.app.tar.gz", "macos-arm64.dmg"),
+            ("linux-deb-amd64", "linux-amd64.deb", "linux-amd64.AppImage"),
+            ("linux-deb-arm64", "linux-arm64.deb", "linux-arm64.AppImage"),
+            ("windows-nsis", "x64-setup.exe", "windows-x64.exe"),
+            ("windows-portable", "windows-x64.exe", "x64-setup.exe"),
+        ] {
+            let layout = if kind.starts_with("windows-") && cfg!(feature = "layout-108") {
+                "108key-"
+            } else {
+                ""
+            };
+            let primary = format!("KuroFufu-v2.0.0-{layout}{primary}");
+            let alternate = format!("KuroFufu-v2.0.0-{alternate}");
+            let rel = check_attempts(
+                kind,
+                vec![
+                    Ok(row(&alternate)),
+                    Err("timeout".into()),
+                    Ok(row(&primary)),
+                ],
+            );
+            assert_eq!(select_asset(&rel.assets, kind).unwrap().name, primary);
+            let rel = check_attempts(
+                kind,
+                vec![
+                    Ok(row(&alternate)),
+                    Ok(String::new()),
+                    Err("timeout".into()),
+                ],
+            );
+            assert_eq!(select_asset(&rel.assets, kind).unwrap().name, alternate);
+        }
+    }
+
+    #[test]
+    fn exhausted_attempts_keep_only_the_official_release_link() {
+        let wrong_tag = row("KuroFufu-v2.0.0-linux-amd64.deb").replace("/v2.", "/v3.");
+        let rel = check_attempts(
+            "linux-deb-amd64",
+            vec![
+                Err("timeout".into()),
+                Ok("page changed".into()),
+                Ok(wrong_tag),
+            ],
+        );
+        assert!(rel.assets.is_empty());
+        assert!(check_attempts("manual", vec![]).assets.is_empty());
     }
 
     #[test]
     #[ignore = "reads the public GitHub release and its asset metadata"]
     fn live_web_fallback() {
+        let first_listing = Cell::new(true);
         let rel = resolve(
             "0.0.0",
-            |url, accept| {
+            "macos-app",
+            |url, accept, timeout| {
                 if accept == API {
                     return Err("HTTP 403".into());
                 }
-                super::super::fetch_release_text(url, accept)
+                // Force a retry, then exercise the real transport and HTML parser.
+                if url.contains("/expanded_assets/") && first_listing.replace(false) {
+                    return Err("simulated timeout".into());
+                }
+                super::super::fetch_release_text(url, accept, timeout)
             },
             &Mutex::new(None),
         )
