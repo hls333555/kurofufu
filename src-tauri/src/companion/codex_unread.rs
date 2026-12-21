@@ -479,6 +479,7 @@ fn reconcile(
     marks: &mut BTreeMap<String, Mark>,
     receipts: Vec<Receipt>,
     sessions: &Path,
+    history: Option<&Connection>,
     now: u64,
 ) {
     let mut next = BTreeMap::new();
@@ -495,35 +496,77 @@ fn reconcile(
             });
         mark.title = receipt.title;
         if mark.shown_at.is_none() {
-            if let Some((stamp, done)) =
-                check_completion(sessions, &receipt.rollout, &receipt.id, &mark)
-            {
-                mark.checked_file = Some(stamp);
-                mark.shown_at = done.then_some(now);
-            }
+            check_completion(
+                sessions,
+                &receipt.rollout,
+                &receipt.id,
+                &mut mark,
+                history,
+                now,
+            );
         }
         next.insert(receipt.id, mark);
     }
     *marks = next;
 }
 
+// Codex can compact old rollouts on disk without changing threads.rollout_path.
+// Verify the exact published turn via the indexed history, never decompress the log.
+fn compressed_turn_completed(
+    history: Option<&Connection>,
+    sessions: &Path,
+    path: &Path,
+    id: &str,
+    turn: &str,
+) -> bool {
+    let Some(history) = history else { return false };
+    if path.extension().is_none_or(|ext| ext != "jsonl")
+        || !fs::canonicalize(path.with_extension("jsonl.zst"))
+            .is_ok_and(|file| file.starts_with(sessions) && file.is_file())
+    {
+        return false;
+    }
+    history
+        .query_row(
+            "SELECT status = 'completed' AND error_json IS NULL FROM thread_turns
+         WHERE thread_id = ?1 AND turn_id = ?2",
+            [id, turn],
+            |row| row.get(0),
+        )
+        .unwrap_or(false)
+}
+
 fn check_completion(
     sessions: &Path,
     path: &Path,
     id: &str,
-    mark: &Mark,
-) -> Option<((u64, SystemTime), bool)> {
-    let rollout = fs::canonicalize(path).ok()?;
-    if !rollout.starts_with(sessions) {
-        return None;
+    mark: &mut Mark,
+    history: Option<&Connection>,
+    now: u64,
+) {
+    let rollout = match fs::canonicalize(path) {
+        Ok(file) if file.starts_with(sessions) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if compressed_turn_completed(history, sessions, path, id, &mark.turn) {
+                mark.shown_at = Some(now);
+            }
+            return;
+        }
+        _ => return,
+    };
+    let Ok(metadata) = rollout.metadata() else {
+        return;
+    };
+    let Ok(modified) = metadata.modified() else {
+        return;
+    };
+    let stamp = (metadata.len(), modified);
+    if mark.checked_file != Some(stamp) {
+        if let Ok(done) = codex_rollouts::completed_turn(&rollout, id, &mark.turn) {
+            mark.checked_file = Some(stamp);
+            mark.shown_at = done.then_some(now);
+        }
     }
-    let metadata = rollout.metadata().ok()?;
-    let stamp = (metadata.len(), metadata.modified().ok()?);
-    if mark.checked_file == Some(stamp) {
-        return None;
-    }
-    let done = codex_rollouts::completed_turn(&rollout, id, &mark.turn).ok()?;
-    Some((stamp, done))
 }
 
 pub(super) fn observe(
@@ -561,7 +604,16 @@ pub(super) fn observe(
                     recovered_published_turns = true;
                 }
                 if let Ok(receipts) = read_receipts(&connection) {
-                    reconcile(&mut marks, receipts, &sessions, timestamp());
+                    if !receipts.is_empty() && history.is_none() {
+                        history = open_read_only(&history_path).ok();
+                    }
+                    reconcile(
+                        &mut marks,
+                        receipts,
+                        &sessions,
+                        history.as_ref(),
+                        timestamp(),
+                    );
                 }
                 let checked = completed_codex_threads().lock().unwrap().clone();
                 let mut dismissed =
@@ -932,6 +984,76 @@ mod tests {
     }
 
     #[test]
+    fn compressed_manual_unread_requires_a_matching_successful_turn() {
+        let dir = std::env::temp_dir().join(format!(
+            "kurofufu-zst-{}-{}",
+            std::process::id(),
+            timestamp()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let sessions = fs::canonicalize(&dir).unwrap();
+        let rollout = sessions.join("old.jsonl");
+        let history = Connection::open_in_memory().unwrap();
+        history.execute_batch(
+            "CREATE TABLE thread_turns(thread_id TEXT, turn_id TEXT, status TEXT, error_json TEXT);
+             INSERT INTO thread_turns VALUES ('old','ok','completed',NULL),
+             ('old','fail','failed',NULL), ('old','partial','completed','{}'),
+             ('other','different','completed',NULL);"
+        ).unwrap();
+        let receipt = |turn: &str| {
+            vec![Receipt {
+                id: "old".into(),
+                revision: "revision".into(),
+                turn: turn.into(),
+                rollout: rollout.clone(),
+                title: "demo".into(),
+            }]
+        };
+        let mut state = Unread::default();
+        reconcile(
+            &mut state.marks,
+            receipt("ok"),
+            &sessions,
+            Some(&history),
+            1,
+        );
+        assert_eq!(state.visible_revision("old"), None);
+        fs::write(rollout.with_extension("jsonl.zst"), b"compressed").unwrap();
+        reconcile(&mut state.marks, receipt("ok"), &sessions, None, 2);
+        assert_eq!(state.visible_revision("old"), None);
+        for turn in ["fail", "partial", "different", "missing"] {
+            reconcile(
+                &mut state.marks,
+                receipt(turn),
+                &sessions,
+                Some(&history),
+                3,
+            );
+            assert_eq!(state.visible_revision("old"), None);
+        }
+        reconcile(
+            &mut state.marks,
+            receipt("ok"),
+            &sessions,
+            Some(&history),
+            4,
+        );
+        assert_eq!(state.visible_revision("old"), Some("revision"));
+        assert!(state.dismiss("old", "revision"));
+        reconcile(
+            &mut state.marks,
+            receipt("ok"),
+            &sessions,
+            Some(&history),
+            5,
+        );
+        assert_eq!(state.visible_revision("old"), None);
+        reconcile(&mut state.marks, vec![], &sessions, Some(&history), 6);
+        assert!(state.marks.is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn manual_unread_brings_back_completed_sessions_once_per_revision() {
         let path = std::env::temp_dir().join(format!(
             "kurofufu-unread-{}-{}",
@@ -985,6 +1107,7 @@ mod tests {
             &mut state.marks,
             read_receipts(&reader).unwrap(),
             &sessions,
+            None,
             10,
         );
         assert_eq!(state.visible_revision("manual"), Some("revision-one"));
@@ -1004,6 +1127,7 @@ mod tests {
             &mut state.marks,
             read_receipts(&reader).unwrap(),
             &sessions,
+            None,
             20,
         );
         assert_eq!(state.visible_revision("manual"), None);
@@ -1018,6 +1142,7 @@ mod tests {
             &mut state.marks,
             read_receipts(&reader).unwrap(),
             &sessions,
+            None,
             30,
         );
         assert_eq!(state.visible_revision("manual"), Some("revision-two"));
@@ -1034,6 +1159,7 @@ mod tests {
             &mut state.marks,
             read_receipts(&reader).unwrap(),
             &sessions,
+            None,
             40,
         );
         assert_eq!(state.visible_revision("manual"), None);
