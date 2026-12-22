@@ -15,7 +15,6 @@ use objc2_foundation::{
 use tauri::menu::{CheckMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-use crate::config::save_settings;
 use crate::AppState;
 
 const DISPLAY_ITEM_PREFIX: &str = "mac_display:";
@@ -393,7 +392,7 @@ pub fn handle_display_menu(app: &AppHandle, item_id: &str) {
             return;
         }
     }
-    let position = window.outer_position().ok();
+    let position = crate::mac_saved_position(&window);
     let state = app.state::<AppState>();
     let updated = {
         let mut settings = state.settings.lock().unwrap();
@@ -402,7 +401,7 @@ pub fn handle_display_menu(app: &AppHandle, item_id: &str) {
             settings.x = Some(position.x);
             settings.y = Some(position.y);
         }
-        save_settings(&settings);
+        state.writer.save();
         settings.clone()
     };
     let _ = refresh_menu(app);

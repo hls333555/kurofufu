@@ -6,10 +6,19 @@ import {
 } from './codexThreadRow';
 import { setActiveLocale, t } from './i18n';
 import './style.css';
+import { windowContentReady } from './windowMotion';
+import { setPanelVisible } from './panelFade';
 
 const list = document.querySelector<HTMLElement>('.codex-popup-list')!;
 const error = document.querySelector<HTMLElement>('.codex-popup-error')!;
 const rows = new Map<string, HTMLButtonElement>();
+document.body.style.transformOrigin = 'center bottom';
+// The main window starts fading the rear cards only once this webview can paint.
+const listMotion = {
+  delay: 20,
+  collapsedScale: 0.96,
+  onEnter: () => { void emitTo('main', 'kuro-codex-popup-opening', null).catch(() => {}); },
+};
 let errorTimer: number | undefined;
 let hoverPoint: [number, number] | null = null;
 let hoveredRow: HTMLButtonElement | null = null;
@@ -70,8 +79,8 @@ function updateNativeHover(): void {
 function showLaunchError(): void {
   window.clearTimeout(errorTimer);
   error.textContent = t('companion.threads_open_error');
-  error.hidden = false;
-  errorTimer = window.setTimeout(() => { error.hidden = true; }, 2600);
+  setPanelVisible(error, true);
+  errorTimer = window.setTimeout(() => setPanelVisible(error, false), 2600);
 }
 
 function render(content: CodexPopupContent | null): void {
@@ -80,7 +89,8 @@ function render(content: CodexPopupContent | null): void {
     setActiveLocale(content.language);
     list.style.setProperty('--pet-width', content.petWidth ? content.petWidth + 'px' : null);
   } else {
-    error.hidden = true;
+    window.clearTimeout(errorTimer);
+    setPanelVisible(error, false, { immediate: true });
     hoverPoint = null;
   }
   const ids = new Set(threads.map(({ id }) => id));
@@ -95,6 +105,7 @@ function render(content: CodexPopupContent | null): void {
     let button = rows.get(thread.id);
     if (!button) {
       button = createCodexThreadRow(showLaunchError);
+      button.dataset.offscreen = '';
       rows.set(thread.id, button);
       visibility.observe(button);
     }
@@ -102,6 +113,7 @@ function render(content: CodexPopupContent | null): void {
     const position = list.children[index] ?? null;
     if (position !== button) list.insertBefore(button, position);
   }
+  windowContentReady(threads.length > 0, listMotion);
   updateNativeHover();
   updateHoveredTitle();
 }

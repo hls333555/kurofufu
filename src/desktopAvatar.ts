@@ -13,6 +13,7 @@ export function avatarPunctuationFlourish(id: string, typingEnergy: number, sinc
 
 export class DesktopAvatarExpression {
   private readonly keys: number[] = [];
+  private moodKeyCount = 0;
   private moodChangedAt = -10000;
   private nextBlinkAt: number | null;
   public heat = 0;
@@ -27,10 +28,12 @@ export class DesktopAvatarExpression {
 
   public keyDown(now: number): void {
     this.keys.push(now);
+    this.moodKeyCount++;
   }
 
   public clearKeys(): void {
     this.keys.length = 0;
+    this.moodKeyCount = 0;
     this.typingEnergy = 0;
   }
 
@@ -38,17 +41,22 @@ export class DesktopAvatarExpression {
     return this.keys.filter((at) => now - at <= withinMs).length;
   }
 
-  public update(dt: number, now: number, happy: boolean, privacy: boolean): void {
+  public update(dt: number, now: number, happy: boolean, privacy: boolean, suppressTypingJoy = false): void {
     while (this.keys.length && now - this.keys[0] > 2800) this.keys.shift();
     this.typingEnergy += (Math.min(1, this.recentKeyCount(now) / 7) - this.typingEnergy) * (1 - Math.exp(-9 * dt));
-    const cps = this.keys.length / 2.8;
+    // Keep the full key history for smart ponytail taps and mash detection.
+    // Only keys since the most recent suppression can contribute to joy.
+    this.moodKeyCount = suppressTypingJoy ? 0 : Math.min(this.moodKeyCount, this.keys.length);
+    const cps = this.moodKeyCount / 2.8;
     const targetHeat = privacy ? 0 : Math.min(1, Math.max(0, (cps - 2.4) / 5.4));
     const rate = targetHeat > this.heat ? 2.2 : 0.65;
-    this.heat += (targetHeat - this.heat) * (1 - Math.exp(-rate * dt));
+    if (suppressTypingJoy) this.heat = 0;
+    else this.heat += (targetHeat - this.heat) * (1 - Math.exp(-rate * dt));
 
     const dwell = now - this.moodChangedAt;
     let nextMood = this.mood;
-    if (this.mood === 0 && this.heat >= 0.40 && dwell >= 1400) nextMood = 1;
+    if (suppressTypingJoy) nextMood = 0;
+    else if (this.mood === 0 && this.heat >= 0.40 && dwell >= 1400) nextMood = 1;
     else if (this.mood === 1 && this.heat >= 0.78 && dwell >= 1800) nextMood = 2;
     else if (this.mood === 1 && this.heat < 0.22 && dwell >= 2200) nextMood = 0;
     else if (this.mood === 2 && this.heat < 0.55 && dwell >= 2200) nextMood = 1;

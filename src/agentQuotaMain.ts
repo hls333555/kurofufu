@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { markQuotaPeriod, periodName, quotaAgentName, remainingLabel, type QuotaTip } from './agentQuota';
 import { getActiveLocale, setActiveLocale, t } from './i18n';
 import './style.css';
+import { windowContentReady } from './windowMotion';
 
 const panel = document.getElementById('agent-quota-tip')!;
 
@@ -27,6 +28,7 @@ function timeUntilReset(ms: number): string {
 function render(content: QuotaTip | null): void {
   window.clearTimeout(countdownTimer);
   panel.hidden = !content;
+  windowContentReady(Boolean(content));
   panel.replaceChildren();
   if (!content) return;
   setActiveLocale(content.language);

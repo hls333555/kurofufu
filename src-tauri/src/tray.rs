@@ -497,7 +497,7 @@ fn apply_language_and_save(app: &AppHandle, raw_lang: &str) {
     let updated = {
         let mut s = state.settings.lock().unwrap();
         s.language = crate::config::normalize_language(raw_lang);
-        crate::config::save_settings(&s);
+        state.writer.save();
         s.clone()
     };
     let _ = app.emit("kuro-settings", updated);
@@ -508,7 +508,7 @@ fn apply_fps_cap_and_save(app: &AppHandle, cap: u16) {
     let updated = {
         let mut s = state.settings.lock().unwrap();
         s.fps_cap = crate::config::normalize_fps_cap(cap);
-        crate::config::save_settings(&s);
+        state.writer.save();
         s.clone()
     };
     let _ = app.emit("kuro-settings", updated);
@@ -599,7 +599,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                                 let mut s = state.settings.lock().unwrap();
                                 if s.obs_hide_pet {
                                     s.obs_hide_pet = false;
-                                    crate::config::save_settings(&s);
+                                    state.writer.save();
                                     Some(s.clone())
                                 } else {
                                     None
@@ -644,7 +644,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     let updated = {
                         let mut s = state.settings.lock().unwrap();
                         s.click_through_locked = !s.click_through_locked;
-                        crate::config::save_settings(&s);
+                        state.writer.save();
                         s.clone()
                     };
                     let _ = app.emit("kuro-settings", updated);
@@ -653,7 +653,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     let updated = {
                         let mut s = state.settings.lock().unwrap();
                         s.show_key_bubbles = !s.show_key_bubbles;
-                        crate::config::save_settings(&s);
+                        state.writer.save();
                         s.clone()
                     };
                     let _ = app.emit("kuro-settings", updated);
@@ -662,7 +662,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     let updated = {
                         let mut s = state.settings.lock().unwrap();
                         s.privacy_password_guard = !s.privacy_password_guard;
-                        crate::config::save_settings(&s);
+                        state.writer.save();
                         s.clone()
                     };
                     let _ = app.emit("kuro-settings", updated);
@@ -672,22 +672,19 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         let mut s = state.settings.lock().unwrap();
                         s.always_on_top = !s.always_on_top;
                         let on_top = s.always_on_top;
-                        crate::config::save_settings(&s);
+                        state.writer.save();
                         (on_top, s.clone())
                     };
                     set_pet_always_on_top(app, on_top);
                     let _ = app.emit("kuro-settings", updated);
                 }
                 "autostart" => {
-                    let mut s = state.settings.lock().unwrap();
-                    let next = !s.autostart;
-                    if crate::config::set_windows_autostart(next).is_ok() {
-                        s.autostart = next;
-                        crate::config::save_settings(&s);
-                        let updated = s.clone();
-                        drop(s);
-                        let _ = app.emit("kuro-settings", updated);
-                    }
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(err) = crate::toggle_autostart(handle).await {
+                            eprintln!("Could not change autostart: {err}");
+                        }
+                    });
                 }
                 "obs_toggle" => {
                     let (enabled, port, updated) = {
@@ -699,7 +696,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         if s.obs_port == 0 {
                             s.obs_port = 27421;
                         }
-                        crate::config::save_settings(&s);
+                        state.writer.save();
                         (s.obs_enabled, s.obs_port, s.clone())
                     };
                     crate::obs::sync_obs_server(app, enabled, port);
@@ -719,7 +716,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                             s.obs_port = 27421;
                         }
                         s.obs_hide_pet = next_hide;
-                        crate::config::save_settings(&s);
+                        state.writer.save();
                         (next_hide, s.obs_port, s.clone())
                     };
                     crate::obs::sync_obs_server(app, updated.obs_enabled, port);
@@ -737,7 +734,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         let changed = !s.obs_enabled;
                         if changed {
                             s.obs_enabled = true;
-                            crate::config::save_settings(&s);
+                            state.writer.save();
                         }
                         (s.obs_port, changed, s.clone())
                     };
@@ -773,8 +770,9 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                 "lang_en-US" => apply_language_and_save(app, "en-US"),
                 "lang_ja-JP" => apply_language_and_save(app, "ja-JP"),
                 "lang_ko-KR" => apply_language_and_save(app, "ko-KR"),
+                #[cfg(windows)]
                 "desktop_shortcut" => {
-                    let _ = crate::config::create_desktop_shortcut();
+                    tauri::async_runtime::spawn(crate::create_desktop_shortcut());
                 }
                 #[cfg(target_os = "macos")]
                 "mac_reset_permissions" => {

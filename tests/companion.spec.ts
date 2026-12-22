@@ -1459,6 +1459,7 @@ test('AI integration options appear only while the mode is enabled', async ({ de
   await expect(scope).toBeHidden();
   await expect(compactions).toBeHidden();
   await mode.click();
+  expect(await calls(desktop, 'toggle_companion')).toHaveLength(1);
   await expect(mode).toHaveAttribute('aria-expanded', 'true');
   await expect(options.getByRole('button', { name: 'AI 状态提示音' })).toBeVisible();
   await expect(scope).toBeVisible();
@@ -1501,6 +1502,64 @@ test('AI integration options appear only while the mode is enabled', async ({ de
   await mode.click();
   await expect(setting).toHaveAttribute('aria-pressed', 'false');
   await expect(compactions).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a pending shutdown does not block other settings or replay the old mode', async ({ desktop }) => {
+  await desktop.goto('/menu.html');
+  await desktop.getByRole('tab', { name: '⚙️ 系统设置', exact: true }).click();
+  const mode = desktop.getByRole('button', { name: integrationModeName });
+  await mode.click();
+  await expect(mode).toHaveAttribute('aria-expanded', 'true');
+  await desktop.evaluate(() => {
+    const bridge = Reflect.get(window, '__TAURI_INTERNALS__');
+    const original = bridge.invoke;
+    const pending = new Promise<void>(resolve => { bridge.finishStop = resolve; });
+    bridge.invoke = async (name: string, args: unknown) => {
+      if (name === 'toggle_companion') await pending;
+      return original(name, args);
+    };
+  });
+  await mode.click();
+  const counts = desktop.locator('#toggle-codex-compactions');
+  await counts.click();
+  await expect(counts).toHaveAttribute('aria-pressed', 'false');
+  const patch = (await calls(desktop, 'update_settings')).at(-1)!.args.patch;
+  expect(patch).not.toHaveProperty('companionEnabled');
+  await desktop.evaluate(() => Reflect.get(window, '__TAURI_INTERNALS__').finishStop());
+  await expect(mode).toHaveAttribute('aria-expanded', 'false');
+  await mode.click();
+  await expect(counts).toBeVisible();
+  await expect(counts).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('editing another setting cannot replay stale ponytail keys or mode', async ({ desktop }) => {
+  await desktop.goto('/menu.html');
+  await desktop.getByRole('tab', { name: '⚙️ 系统设置', exact: true }).click();
+  const off = desktop.locator('[data-twin-tail-mode="off"]');
+  await off.click();
+  await expect(off).toHaveClass(/active/);
+  const args = (await calls(desktop, 'update_settings')).at(-1)!.args;
+  expect(args.tailMode).toBe('off');
+  expect(args.patch).not.toHaveProperty('twinTailKeyIds');
+  await desktop.getByRole('tab').first().click();
+  await desktop.locator('[data-action="toggle-bubbles"]').click();
+  expect((await calls(desktop, 'update_settings')).at(-1)!.args.tailMode).toBeUndefined();
+  await expect(off).toHaveClass(/active/);
+});
+
+test('autostart uses a dedicated toggle without changing unrelated preferences', async ({ desktop }) => {
+  await desktop.goto('/menu.html');
+  const toggle = desktop.locator('[data-action="toggle-autostart"]');
+  const check = desktop.locator('#chk-autostart');
+  await toggle.click();
+  await expect(check).toHaveText('✓');
+  expect(await calls(desktop, 'update_settings')).toHaveLength(0);
+  await desktop.locator('[data-action="toggle-bubbles"]').click();
+  await expect(check).toHaveText('✓');
+  await toggle.click();
+  await expect(check).toHaveText('');
+  await expect(desktop.locator('#chk-bubbles')).toHaveText('');
+  expect(await calls(desktop, 'toggle_autostart')).toHaveLength(2);
 });
 
 test('a failed companion start leaves the switch off and can be retried', async ({ desktop }) => {
@@ -1573,6 +1632,119 @@ test('a session with a new status becomes the header while other open rows stay 
   await emit(desktop, 'kuro-codex-threads', [sessions[3], sessions[0], second, finished]);
   await expect(header).toHaveAttribute('data-id', 'three');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});
+
+for (const [phase, detail] of [['done', 'completionLight'], ['error', 'errorTrouble']] as const) {
+  test(`the toggle still opens the updated list when a session switches to ${phase} during the press`, async ({ desktop }) => {
+    await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+    const sessions = ['a', 'b', 'c'].map(id => ({ id, title: id, status: 'running', effort: 'persistent', fast: true }));
+    await emit(desktop, 'kuro-codex-threads', sessions);
+    const toggle = desktop.locator('.codex-stack-toggle');
+    const number = await toggle.locator('.codex-stack-count').boundingBox();
+    if (!number) throw new Error('Missing session count');
+    await desktop.mouse.move(number.x + number.width / 2, number.y + number.height / 2);
+    await desktop.mouse.down();
+    await emit(desktop, 'kuro-codex-threads', [
+      sessions[0], { ...sessions[1], status: phase === 'done' ? 'completed' : 'failed' }, sessions[2],
+    ]);
+    await emit(desktop, 'kuro-companion', [status(phase)]);
+    await desktop.clock.runFor(500);
+    expect((await pose(desktop))[detail]).toBe(1);
+    await expect(desktop.locator('.codex-stack-latest button')).toHaveAttribute('data-id', 'b');
+    await emit(desktop, 'kuro-input', { kind: 'mouseUp', button: 'left' });
+    await desktop.mouse.up();
+    const openings = await calls(desktop, 'set_codex_popup');
+    expect(openings).toHaveLength(1);
+    expect(openings[0].args.content).toMatchObject({ threads: [sessions[0], sessions[2]] });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await toggle.click();
+    expect((await calls(desktop, 'set_codex_popup')).at(-1)?.args.content).toBeNull();
+  });
+}
+
+test('the toggle owns the hit target when the count changes during a press', async ({ desktop }) => {
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  const chats = Array.from({ length: 10 }, (_, i) => ({ id: String(i), title: String(i), status: 'running' }));
+  await emit(desktop, 'kuro-codex-threads', chats.slice(0, 8));
+  const toggle = desktop.locator('.codex-stack-toggle');
+  const number = toggle.locator('.codex-stack-count');
+  const point = await number.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const hitsToggle = () => toggle.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, point);
+  await desktop.mouse.move(point.x, point.y);
+  expect(await hitsToggle()).toBe(true);
+  await desktop.mouse.down();
+  await emit(desktop, 'kuro-codex-threads', chats);
+  await expect(toggle).toHaveText('10');
+  expect(await hitsToggle()).toBe(true);
+  await desktop.mouse.up();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(await calls(desktop, 'set_codex_popup')).toHaveLength(1);
+  expect(await calls(desktop, 'open_codex_thread')).toEqual([]);
+});
+
+test('pinned presses use the mode color without moving the hit target', async ({ desktop }) => {
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  const toggle = desktop.locator('.codex-stack-toggle');
+  const face = toggle.locator('.codex-toggle-face');
+  const title = desktop.locator('.codex-stack-latest button');
+  for (const [effort, color] of [
+    [undefined, 'rgb(27, 51, 59)'], ['ultra', 'rgb(36, 41, 83)'], ['persistent', 'rgb(52, 36, 72)'],
+  ] as const) {
+    await emit(desktop, 'kuro-codex-threads', [
+      { id: 'one', title: '第一条', status: 'running', effort },
+      { id: 'two', title: '第二条', status: 'running' },
+    ]);
+    await title.hover();
+    await desktop.mouse.down();
+    await expect.poll(() => title.evaluate(el => getComputedStyle(el, '::before').backgroundColor))
+      .toBe('rgba(6, 16, 36, 0.26)');
+    await desktop.mouse.up();
+    await toggle.hover();
+    const box = await toggle.boundingBox();
+    await desktop.mouse.down();
+    await desktop.clock.runFor(100);
+    await expect(face).toHaveCSS('background-color', color);
+    await expect(face).not.toHaveCSS('transform', 'none');
+    expect(await toggle.boundingBox()).toEqual(box);
+    await desktop.mouse.up();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await desktop.clock.runFor(90);
+    await expect(face).toHaveCSS('transform', 'none');
+  }
+  await desktop.emulateMedia({ reducedMotion: 'reduce' });
+  await desktop.mouse.down();
+  await expect(face).toHaveCSS('background-color', 'rgb(52, 36, 72)');
+  await expect(face).toHaveCSS('transform', 'none');
+  await desktop.mouse.up();
+});
+
+test('the left edge stays clickable when the count drops from 7 to 6 during a press', async ({ desktop }) => {
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  const chats = Array.from({ length: 7 }, (_, i) => ({ id: String(i), title: String(i), status: 'running' }));
+  await emit(desktop, 'kuro-codex-threads', chats);
+  const toggle = desktop.locator('.codex-stack-toggle');
+  await expect(toggle).toHaveText('7');
+  const rect = await toggle.boundingBox();
+  if (!rect) throw new Error('Missing session toggle');
+  const digit = await toggle.locator('.codex-stack-count').evaluateHandle(el => el.firstChild!);
+  await desktop.mouse.move(rect.x + 1, rect.y + rect.height / 2);
+  await desktop.mouse.down();
+  await emit(desktop, 'kuro-codex-threads', chats.slice(1));
+  await expect(toggle).toHaveText('6');
+  expect(await toggle.boundingBox()).toEqual(rect);
+  expect(await digit.evaluate(node => node.isConnected && node.textContent === '6')).toBe(true);
+  await desktop.mouse.up();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(desktop.locator('.codex-stack-latest button')).toHaveAttribute('data-id', '1');
+  const openings = await calls(desktop, 'set_codex_popup');
+  expect(openings).toHaveLength(1);
+  expect(openings[0].args.content).toMatchObject({ threads: chats.slice(2) });
+  expect(await calls(desktop, 'open_codex_thread')).toEqual([]);
 });
 
 test('a completion takes the header and a manual unread mark yields it', async ({ desktop }) => {
@@ -1710,7 +1882,7 @@ test('the Codex stack opens the upper list and preserves order and expansion aft
     const style = getComputedStyle(row, '::before');
     return { background: style.backgroundColor, inset: style.inset };
   });
-  expect(await cardHover()).toEqual({ background: 'rgb(41, 67, 73)', inset: '0px' });
+  await expect.poll(cardHover).toEqual({ background: 'rgb(35, 55, 63)', inset: '0px' });
   await desktop.clock.runFor(410);
   await expect(stack.getByRole('tooltip')).toHaveText(longTitle + '0');
 
@@ -1731,7 +1903,7 @@ test('the Codex stack opens the upper list and preserves order and expansion aft
   await expect(stack.getByRole('tooltip')).toBeHidden();
   await emit(desktop, 'kuro-codex-popup-title', threads[1].id);
   await expect(stack.getByRole('tooltip')).toHaveText(longTitle + '1');
-  await expect(stack.getByRole('tooltip')).toHaveCSS('background-color', 'rgb(32, 47, 57)');
+  await expect(stack.getByRole('tooltip')).toHaveCSS('background-color', 'rgb(28, 42, 51)');
   await emit(desktop, 'kuro-codex-popup-title', null);
   await expect(stack.getByRole('tooltip')).toBeHidden();
   await expect(latest).toHaveAttribute('data-status', 'running');
@@ -1743,7 +1915,7 @@ test('the Codex stack opens the upper list and preserves order and expansion aft
   await expect(latest.locator('.codex-stack-title')).toHaveCSS('color', 'rgb(77, 221, 152)');
   await expect(latest.locator('.codex-stack-title')).toHaveCSS('animation-name', 'none');
   await latest.click();
-  expect(await cardHover()).toEqual({ background: 'rgba(0, 0, 0, 0)', inset: '0px' });
+  await expect.poll(cardHover).toEqual({ background: 'rgba(0, 0, 0, 0)', inset: '0px' });
   expect(await calls(desktop, 'open_codex_thread')).toEqual([{ command: 'open_codex_thread', args: { id: threads[0].id } }]);
   await emit(desktop, 'kuro-codex-threads', [...threads.slice(1)].reverse());
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -1775,6 +1947,40 @@ test('the Codex stack opens the upper list and preserves order and expansion aft
   await expect(stack.getByRole('tooltip')).toBeHidden();
 });
 
+test('the full title follows the hovered session mode even for identical titles', async ({ desktop }) => {
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  const title = '核对桌宠会话标题和不同模式下的悬停样式是否保持一致';
+  const ultra = { id: 'u', title, status: 'running', effort: 'ultra', fast: true };
+  const persistent = { ...ultra, id: 'p', effort: 'persistent' };
+  const normal = { id: 'n', title, status: 'running' };
+  const tip = desktop.locator('.codex-stack-tooltip');
+  await emit(desktop, 'kuro-codex-threads', [ultra, persistent, normal]);
+  await desktop.locator('.codex-stack-latest button').hover();
+  await desktop.clock.runFor(400);
+  await expect(tip).toHaveText(title);
+  await expect(tip).toHaveCSS('border-top-color', 'rgb(64, 73, 112)');
+  await expect(tip).toHaveCSS('background-image', 'none');
+  await expect(tip).toHaveCSS('background-color', 'rgb(32, 38, 64)');
+  await desktop.locator('.codex-stack-toggle').click();
+  await emit(desktop, 'kuro-codex-popup-title', persistent.id);
+  await expect(tip).toHaveCSS('border-top-color', 'rgb(83, 67, 102)');
+  await expect(tip).toHaveCSS('background-image', 'none');
+  await expect(tip).toHaveCSS('background-color', 'rgb(44, 35, 59)');
+  await emit(desktop, 'kuro-codex-threads', [ultra, { ...persistent, effort: 'ultra' }, normal]);
+  await expect(tip).toHaveAttribute('data-effort', 'ultra');
+  await expect(tip).toHaveCSS('background-color', 'rgb(32, 38, 64)');
+  await emit(desktop, 'kuro-codex-popup-title', normal.id);
+  await expect(tip).toHaveCSS('background-image', 'none');
+  await expect(tip).toHaveCSS('background-color', 'rgb(28, 42, 51)');
+  await emit(desktop, 'kuro-codex-threads', [{ ...ultra, status: 'completed' }, persistent, normal]);
+  await desktop.locator('.codex-stack-latest button').hover();
+  await desktop.clock.runFor(400);
+  await expect(tip).toHaveCSS('background-image', 'none');
+  await emit(desktop, 'kuro-privacy', true);
+  await expect(tip).toBeHidden();
+  await expect(tip).toHaveText('');
+});
+
 test('expanded session titles are single-line and only truncated rows send a tooltip', async ({ desktop }) => {
   await desktop.goto('/codex-threads.html');
   await desktop.setViewportSize({ width: 294, height: 90 });
@@ -1791,7 +1997,8 @@ test('expanded session titles are single-line and only truncated rows send a too
   await expect(longRow).not.toHaveAttribute('title', /.+/);
   await expect(shortRow).not.toHaveAttribute('title', /.+/);
 
-  const tooltipEvents = () => calls(desktop, 'plugin:event|emit_to');
+  const tooltipEvents = async () => (await calls(desktop, 'plugin:event|emit_to'))
+    .filter(call => call.args.event === 'kuro-codex-popup-title');
   await shortRow.hover();
   await desktop.clock.runFor(430);
   expect(await tooltipEvents()).toHaveLength(0);
@@ -1855,25 +2062,96 @@ test('Codex mode effects follow the running thread and Fast stays independent', 
   expect(fastEffects.flat().some(frame => 'color' in frame || 'backgroundColor' in frame)).toBe(false);
   await expect(row.locator('.codex-title-sweep')).toBeHidden();
   await expect(row.locator('.codex-compaction-count')).toHaveText('3');
+  await update({ effort: 'persistent' });
+  const icon = row.locator('.codex-mode-icon');
+  await expect(icon).toHaveAccessibleName('Persistent');
+  await expect(icon.locator('svg')).toBeVisible();
+  await expect(icon.locator('svg')).toHaveCSS('width', '17px');
+  await expect(icon.locator('svg')).toHaveCSS('filter', /drop-shadow.*4px/);
+  const aspect = await icon.locator('path').first().evaluate(el => {
+    const box = (el as SVGPathElement).getBBox();
+    const stroke = parseFloat(getComputedStyle(el).strokeWidth);
+    return (box.width + stroke) / (box.height + stroke);
+  });
+  expect(aspect).toBeCloseTo(30 / 13.5, 2);
+  await expect(icon.locator('.codex-fast')).toBeHidden();
+  const loop = icon.locator('.codex-loop-track');
+  await expect(loop).toHaveCSS('animation-duration', '2.8s');
+  const checkLoop = async (samples: number) => {
+    const timings = await icon.evaluate(el => el.getAnimations({ subtree: true }).map(a => ({
+      duration: Number(a.effect!.getTiming().duration),
+      keys: [...new Set((a.effect as KeyframeEffect).getKeyframes()
+        .flatMap(frame => Object.keys(frame)))],
+    })));
+    expect(timings).toHaveLength(2);
+    expect(timings.map(t => t.duration).sort((a, b) => a - b))
+      .toEqual([expect.closeTo(16000 / 120, 1), expect.closeTo(samples * 1000 / 120, 1)]);
+    for (const { keys } of timings) {
+      expect(keys).toContain('transform');
+      expect(keys).not.toContain('strokeDashoffset');
+      expect(keys).not.toContain('filter');
+    }
+  };
+  await checkLoop(336);
+  const titleX = (await row.locator('.codex-stack-title').boundingBox())!.x;
   await update({ effort: 'persistent', fast: true });
+  await expect(icon).toHaveAccessibleName('Persistent + Fast');
+  expect((await row.locator('.codex-stack-title').boundingBox())!.x).toBe(titleX);
+  const lightning = icon.locator('.codex-fast');
+  await expect(lightning).toBeHidden();
+  await expect(icon.locator('path').first()).toHaveCSS('stroke', /url\(.*#codex-loop-/);
+  await checkLoop(224);
   expect(await effects()).toContain('codex-stars');
   expect(await effects()).not.toContain('codex-dust');
   await expect(bg).toHaveCSS('mask-image', 'none');
-  await expect(row.locator('.codex-fast')).toBeVisible();
   await header.locator('.codex-stack-toggle').click();
   expect((await calls(desktop, 'set_codex_popup')).at(-1)?.args.content).toMatchObject({ threads: [second, third] });
   await update({ fast: true });
   await expect(bg).toBeHidden();
+  await expect(icon.locator('svg')).toBeHidden();
+  await expect(loop).toBeHidden();
+  await expect(icon).toHaveAccessibleName('Fast');
+  await expect(lightning).toHaveCSS('height', '17px');
   await expect(row.locator('.codex-fast')).toBeVisible();
   await expect(row.locator('.codex-title-sweep')).toBeVisible();
   const sweep = row.locator('.codex-title-sweep-band');
   expect(await sweep.evaluate(el => el.getAnimations()[0].effect!.getTiming().duration))
     .toBeCloseTo(1850 / 1.5, 1);
   await update({ status: 'completed', effort: 'persistent', fast: true });
+  await expect(icon).toBeHidden();
   await expect(row.locator('.codex-fast')).toBeHidden();
   await expect(bg).toBeHidden();
   await expect(row.locator('.codex-thread-badge')).toHaveText('✓');
   await expect(stack.locator('.agent-quota')).toBeVisible();
+});
+
+test('Persistent highlights advance one cell at a time and stay aligned across wraps', async ({ desktop }) => {
+  await desktop.goto('/codex-threads.html');
+  await desktop.setViewportSize({ width: 294, height: 134 });
+  const threads = [false, true, true].map((fast, i) => ({
+    id: String(i), title: '测试', status: 'running', effort: 'persistent', fast,
+  }));
+  await emit(desktop, 'kuro-codex-popup', { language: 'zh-CN', threads });
+  const tracks = desktop.locator('.codex-loop-track');
+  await expect(tracks).toHaveCount(3);
+  const images = await tracks.evaluateAll(els => els.map(el => getComputedStyle(el, '::before').backgroundImage));
+  expect(images[0]).toContain('data:image/svg+xml');
+  expect(images[1]).toEqual(images[2]);
+  expect(images[0]).not.toEqual(images[1]);
+  for (const [index, count] of [336, 224].entries()) {
+    const mismatch = await tracks.nth(index).evaluate((el, total) => {
+      const animations = el.getAnimations({ subtree: true });
+      for (const a of animations) a.pause();
+      for (const i of [...Array.from({ length: total + 1 }, (_, i) => i), total * 1000 - 1, total * 1000]) {
+        for (const a of animations) a.currentTime = i * 1000 / 120;
+        const x = new DOMMatrix(getComputedStyle(el, '::before').transform).m41;
+        const y = new DOMMatrix(getComputedStyle(el).transform).m42;
+        if (x !== -(i % 16) * 17 || y !== -Math.floor((i % total) / 16) * 17) return { i, x, y };
+      }
+      return null;
+    }, count);
+    expect(mismatch).toBeNull();
+  }
 });
 
 test('Codex mode effects in the popup clear on error and respect reduced motion', async ({ desktop }) => {
@@ -1886,7 +2164,9 @@ test('Codex mode effects in the popup clear on error and respect reduced motion'
   ] });
   await update('running');
   const rows = desktop.locator('.codex-stack-thread');
-  await expect(rows.locator('.codex-fast:visible')).toHaveCount(2);
+  await expect(rows.locator('.codex-fast:visible')).toHaveCount(1);
+  await expect(rows.locator('.codex-mode-icon svg:visible')).toHaveCount(1);
+  await expect(rows.first().locator('.codex-mode-icon')).toHaveAccessibleName('Persistent + Fast');
   const bg = rows.first().locator('.codex-mode-bg');
   await expect(rows.locator('.codex-mode-bg:visible')).toHaveCount(0);
   await expect(rows.locator('.codex-title-sweep:visible')).toHaveCount(3);
@@ -1898,11 +2178,16 @@ test('Codex mode effects in the popup clear on error and respect reduced motion'
   expect(ink[2]).toBe('none');
   await update('failed');
   await expect(bg).toBeHidden();
+  await expect(rows.first().locator('.codex-mode-icon')).toBeHidden();
   await expect(rows.first().locator('.codex-thread-badge')).toHaveText('!');
   await expect(rows.locator('.codex-fast:visible')).toHaveCount(1);
   await desktop.emulateMedia({ reducedMotion: 'reduce' });
   await update('running');
   await expect(rows.locator('.codex-title-sweep:visible')).toHaveCount(0);
+  await expect(rows.first().locator('.codex-mode-icon svg')).toBeVisible();
+  await expect(rows.first().locator('.codex-loop-light')).toBeHidden();
+  await expect(rows.first().locator('.codex-fast')).toBeHidden();
+  await expect(rows.first().locator('.codex-mode-icon path').first()).toHaveCSS('stroke', /url\(.*#codex-loop-/);
   await expect(bg).toBeHidden();
   expect(await rows.first().evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
   await rows.nth(1).click();
@@ -1918,7 +2203,10 @@ test('Fast uses 1.5x title sweep speed for every running mode without changing t
       id: 'mode-' + i, title: '检查会话联动 ' + i, status: 'running', effort, fast,
     }));
     await emit(desktop, 'kuro-codex-popup', { threads, language: 'zh-CN' });
-    await expect(rows.locator('.codex-fast:visible')).toHaveCount(fast ? 3 : 0);
+    await expect(rows.locator('.codex-fast:visible')).toHaveCount(fast ? 2 : 0);
+    if (!fast) await expect(rows.nth(2).locator('.codex-mode-icon path').first()).toHaveCSS('stroke', 'rgb(200, 151, 255)');
+    await expect(rows.nth(2).locator('.codex-mode-icon svg')).toBeVisible();
+    await expect(rows.nth(2).locator('.codex-mode-icon')).toHaveAccessibleName(fast ? 'Persistent + Fast' : 'Persistent');
     const periods = await rows.evaluateAll(els => els.map(el =>
       [...el.querySelectorAll('.codex-title-sweep-band, .codex-title-highlight')].map(node =>
         node.getAnimations()[0]?.effect?.getTiming().duration)));
@@ -2211,7 +2499,7 @@ test('a late menu snapshot and unrelated settings cannot re-grant quota', async 
   await expect(desktop.locator('#toggle-agent-quota')).toHaveAttribute('aria-pressed', 'false');
   await desktop.locator('#toggle-codex-compactions').click();
   const patch = (await calls(desktop, 'update_settings')).at(-1)!.args.patch;
-  for (const field of ['showAgentQuota', 'allowCodexQuotaHttp', 'codexQuotaPromptDismissed', 'quotaSaveError']) {
+  for (const field of ['companionEnabled', 'twinTailKeyMode', 'twinTailKeyIds', 'showAgentQuota', 'allowCodexQuotaHttp', 'codexQuotaPromptDismissed', 'quotaSaveError']) {
     expect(patch).not.toHaveProperty(field);
   }
   await expect(desktop.locator('#toggle-agent-quota')).toHaveAttribute('aria-pressed', 'false');
@@ -2277,8 +2565,8 @@ test('quota prompt grants access and the native layout tracks actual data with t
   });
   expect(gap).toBeGreaterThan(6);
   await desktop.locator('#quota-accept').click();
-  expect((await native())?.promptHeight).toBe(0);
   await expect(prompt).toBeHidden();
+  expect((await native())?.promptHeight).toBe(0);
   await expect(panel).toHaveCSS('height', '44px');
   expect(await native()).toMatchObject({ quotaVisible: false });
   await desktop.locator('.codex-stack-toggle').click();
@@ -2381,7 +2669,14 @@ test('standalone quota survives the last session leaving and responds to hover w
   await expect(header).toBeHidden();
   await expect(panel).toHaveCSS('height', '28px');
   await bar.hover();
+  await desktop.clock.runFor(120);
+  await desktop.mouse.move(0, 100);
   await desktop.clock.runFor(300);
+  expect(await calls(desktop, 'set_agent_quota_tip')).toHaveLength(0);
+  await bar.hover();
+  await desktop.clock.runFor(149);
+  expect(await calls(desktop, 'set_agent_quota_tip')).toHaveLength(0);
+  await desktop.clock.runFor(1);
   expect((await calls(desktop, 'set_agent_quota_tip')).at(-1)?.args.content).toMatchObject({
     quota: { windows: [{ minutes: 300 }, { minutes: 10080 }] },
   });
@@ -2488,13 +2783,13 @@ test('agent quota switches windows and dismisses details on provider, visibility
   await expect(desktop.locator('.codex-stack-panel')).toHaveCSS('height', '60px');
   await desktop.locator('.codex-stack-toggle').click();
   await bar.hover();
-  await desktop.clock.runFor(300);
+  await desktop.clock.runFor(150);
   expect(await tip()).toMatchObject({ quota: { provider: 'codex', windows: [five, week] } });
   await expect(desktop.locator('.codex-stack-toggle')).toHaveAttribute('aria-expanded', 'true');
   const fills = bar.locator('.quota-track > span');
   await desktop.evaluate(windows => { window.desktopTest.quota = { provider: 'codex', windows }; },
     [{ ...five, remaining: 20.1 }, { ...week, remaining: 20 }]);
-  await desktop.clock.fastForward(9699);
+  await desktop.clock.fastForward(10_000 - 150 - 1);
   expect(await calls(desktop, 'get_agent_quota')).toHaveLength(1);
   await desktop.clock.runFor(1);
   expect(await calls(desktop, 'get_agent_quota')).toHaveLength(2);
@@ -2729,6 +3024,14 @@ test('the quota divider follows the painted header, including native hover and m
     { ...thread, ...patch }, { id: 'second', title: '后台会话', status: 'running', effort: 'persistent' },
   ]);
   const header = desktop.locator('.codex-stack-latest button');
+  const toggle = desktop.locator('.codex-stack-toggle');
+  const face = toggle.locator('.codex-toggle-face');
+  const checkToggleHover = async () => {
+    await expect(face).toHaveCSS('background-color', 'rgb(55, 82, 90)');
+    await expect(face).toHaveCSS('box-shadow', 'none');
+    expect(await toggle.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
+    await expect.poll(() => header.evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+  };
   const quota = desktop.locator('.agent-quota');
   const divider = () => quota.evaluate(el => getComputedStyle(el, '::before').opacity);
   await show({});
@@ -2737,6 +3040,9 @@ test('the quota divider follows the painted header, including native hover and m
   await expect.poll(divider).toBe('1');
   await header.hover();
   await expect.poll(divider).toBe('0');
+  await toggle.hover();
+  await checkToggleHover();
+  await expect.poll(divider).toBe('1');
   await quota.hover();
   await expect.poll(divider).toBe('1');
 
@@ -2749,8 +3055,11 @@ test('the quota divider follows the painted header, including native hover and m
     });
     await emit(desktop, 'kuro-cursor', { codexHeaderPoint: point, relX: .5, relY: 0, overFufu: false });
   };
-  await cursor(desktop.locator('.codex-stack-toggle'));
+  await cursor(header);
   expect(await divider()).toBe('0');
+  await cursor(toggle);
+  await checkToggleHover();
+  expect(await divider()).toBe('1');
   await cursor(header);
   expect(await divider()).toBe('0');
   await header.click();
@@ -2759,6 +3068,12 @@ test('the quota divider follows the painted header, including native hover and m
   expect(await divider()).toBe('1');
   for (const effort of ['ultra', 'persistent']) {
     await show({ effort });
+    await cursor(toggle);
+    await expect(face).toHaveCSS('background-color', effort === 'ultra' ? 'rgb(66, 72, 135)' : 'rgb(100, 72, 132)');
+    await expect(face).toHaveCSS('box-shadow', 'none');
+    expect(await toggle.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
+    await cursor(quota);
+    await expect(face).toHaveCSS('background-color', effort === 'ultra' ? 'rgba(15, 23, 49, 0.3)' : 'rgba(23, 15, 41, 0.3)');
     expect(await divider()).toBe('0');
     expect(await quota.boundingBox()).toEqual(layout);
   }

@@ -1095,7 +1095,10 @@ export class FufuRenderer2D {
       const terminal = terminalBounds(desk, pose.running.lines.length);
       look = local({ x: terminal.x + 32, y: terminal.y + 32 });
     }
-    this.eyeTracking.update(dt, look ? { x: (look.x - eyeMid.x) * scale, y: (look.y - eyeMid.y) * scale } : null);
+    // Let the gaze settle toward its lowered resting position when tracking ends.
+    const restY = q && !q.task ? .10 * q.droop : 0;
+    this.eyeTracking.update(dt, look ? { x: (look.x - eyeMid.x) * scale, y: (look.y - eyeMid.y) * scale } : null,
+      restY, !!q && !q.task && !pose.happy && (q.petLid > 0 || q.mashLid > 0));
     if (link && (update?.frame.exclusive || update?.notice)) Object.assign(this.eyeTracking.offset, link.gaze);
     const hairTaps = [pose.leftPonytail, pose.rightPonytail];
     const hairTargets = hairTaps.map((tap) => tapPoint(tap?.id));
@@ -1225,7 +1228,10 @@ export class FufuRenderer2D {
       }) : null;
       const shoulderPoint = SHOULDERS[index];
       const shoulder = attached((shoulderPoint.x - 418) * ART_SCALE, (shoulderPoint.y - 742) * ART_SCALE);
-      const rest = avatarRestHand(shoulder, side, pose.happy, pose.now, scale);
+      let rest = avatarRestHand(shoulder, side, pose.happy, pose.now, scale);
+      if (q && pose.petRelease) {
+        rest = mix(rest, avatarRestHand(shoulder, side, true, pose.now, scale), pose.petRelease);
+      }
       rest.x -= side * (pose.sleep * 11 + annoyed * 4) / scale;
       if (q && !q.task) {
         rest.y += .048 * q.droop - q.rise * .125 - q.surprise * .007;
@@ -1679,7 +1685,7 @@ export class FufuRenderer2D {
       pose.eyeClose, pose.eyeSmile, pose.blush, pose.smile, pose.mouthOpen, pose.annoyed, pose.starEyes,
       pose.dizzy?.expression ?? 0, pose.dizzy?.eyeRotation ?? 0, pose.sweat?.strength ?? 0, pose.sweat?.dropOpacity ?? 0,
       pose.sweat?.focus ?? 0,
-      pose.completionLight ?? 0, pose.errorFace ?? 0,
+      pose.completionLight ?? 0, pose.errorFace ?? 0, q?.petLid ?? 0, q?.mashLid ?? 0,
     ];
     if (q?.loss || q?.worry || q?.look) {
       expression.push(q.fatigue, q.loss, q.look, q.worry, q.surprise, q.sigh, q.nod, q.rally, q.breath, q.droop, Number(q.task),
@@ -1749,18 +1755,19 @@ export class FufuRenderer2D {
       : mix(this.eyeTracking.offset, { x: -0.24, y: -0.11 }, light);
     if (q) {
       gaze.x += .018 * q.worry;
-      gaze.y += (q.task || pose.lookPointer || pose.lookKey ? 0 : .10 * q.droop) - .017 * q.worry;
+      gaze.y -= .017 * q.worry;
     }
     const starEyes = Math.max(pose.starEyes, light);
+    const angryEye = q?.mashLid ? 0 : squeeze;
     for (const [index, eye] of eyes.entries()) {
       ctx.save();
       ctx.translate(eye.x, eye.y);
       const side = index === 0 ? -1 : 1;
       ctx.scale(86 * eye.width, 94 * (1 + .028 * (q?.surprise ?? 0)));
-      if (squeeze < 1 && dizzy < 1 && sweat < 1 && trouble < 1) {
+      if (angryEye < 1 && dizzy < 1 && sweat < 1 && trouble < 1) {
         ctx.save();
-        ctx.globalAlpha *= (1 - squeeze) * (1 - dizzy) * (1 - sweat) * (1 - trouble);
-        drawFufuEye(ctx, this.art, side, gaze, Math.max(pose.eyeClose, squeeze * 0.72), pose.eyeSmile, starEyes, q);
+        ctx.globalAlpha *= (1 - angryEye) * (1 - dizzy) * (1 - sweat) * (1 - trouble);
+        drawFufuEye(ctx, this.art, side, gaze, Math.max(pose.eyeClose, angryEye * 0.72), pose.eyeSmile, starEyes, q);
         ctx.restore();
       }
       if (trouble > 0) {
@@ -1804,9 +1811,9 @@ export class FufuRenderer2D {
         ctx.stroke(DIZZY_SPIRAL);
         ctx.restore();
       }
-      if (squeeze > 0) {
+      if (angryEye > 0) {
         ctx.scale(index === 0 ? 1 : -1, 1);
-        ctx.globalAlpha *= squeeze;
+        ctx.globalAlpha *= angryEye;
         ctx.fillStyle = '#34282c';
         ctx.beginPath();
         ctx.moveTo(-0.56, -0.19);
@@ -1864,7 +1871,7 @@ export class FufuRenderer2D {
     if (squeeze < 1 && dizzy < 1) {
       ctx.save();
       ctx.globalAlpha *= (1 - squeeze) * (1 - dizzy) * (1 - sweat) * (1 - trouble);
-      if (q?.loss) drawTiredMouth(ctx, q, pose.smile, pose.mouthOpen);
+      if (q?.loss || q?.mashLid) drawTiredMouth(ctx, q, pose.smile, pose.mouthOpen);
       else drawFufuMouth(ctx, pose.smile, pose.mouthOpen);
       ctx.restore();
     }
@@ -1904,6 +1911,7 @@ export class FufuRenderer2D {
     if (squeeze > 0) {
       ctx.globalAlpha *= squeeze;
       ctx.lineCap = 'round';
+      if (q?.mashLid) ctx.scale(.56 + .44 * squeeze, .55 + .45 * squeeze);
       ctx.strokeStyle = '#82494d';
       ctx.lineWidth = 0.049;
       ctx.beginPath();

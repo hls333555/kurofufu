@@ -13,16 +13,38 @@
   border-color: #8966bd;
 }
 
-.codex-stack-panel[data-effort="persistent"] { border-color: #9d77d4; }
-.codex-stack-panel[data-effort="ultra"] { border-color: #5e60b2; }
-.codex-stack-panel:is([data-effort="ultra"], [data-effort="persistent"]) {
-  --codex-highlight: #c9d8ff23;
+.codex-stack-panel[data-effort="ultra"] {
+  border-color: #727fd3;
+  --codex-highlight: #d7dcff12;
+  --toggle-base: #0f17314d;
+  --toggle-hover: #424887;
+  --toggle-down: #242953;
+  --toggle-text: #e2e6fc;
+  --toggle-arrow: #c0c7f3;
+  --toggle-ink: #eef3ff;
 }
 
-.codex-stack-panel[data-effort="ultra"] .codex-stack-toggle,
-.codex-stack-panel[data-effort="persistent"] .codex-stack-toggle {
-  color: white;
-  background: #15162b70;
+.codex-stack-panel[data-effort="persistent"] {
+  border-color: #a77cd3;
+  --codex-highlight: #eddbff12;
+  --toggle-base: #170f294d;
+  --toggle-hover: #644884;
+  --toggle-down: #342448;
+  --toggle-text: #efe5f8;
+  --toggle-arrow: #d4c1e8;
+  --toggle-ink: #fbf0ff;
+}
+
+/* Echo the header palette without moving particles under multiline text. */
+.codex-stack-tooltip[data-effort="ultra"] {
+  background: #202640;
+  border-color: #404970;
+  color: #e0e5fa;
+}
+.codex-stack-tooltip[data-effort="persistent"] {
+  background: #2c233b;
+  border-color: #534366;
+  color: #ece2f7;
 }
 
 .codex-stack-header .codex-stack-thread[data-effort][data-status="running"] .codex-stack-title {
@@ -70,18 +92,59 @@
   mask-image: var(--band);
 }
 
-.codex-fast, .codex-mode-bg { display: none; pointer-events: none; }
-.codex-stack-thread[data-status][data-fast] {
+.codex-mode-icon, .codex-mode-icon svg, .codex-fast, .codex-mode-bg {
+  display: none;
+  pointer-events: none;
+}
+.codex-stack-thread[data-status]:is([data-fast], [data-effort="persistent"]) {
   grid-template-columns: var(--codex-header-icon, 23px) 17px minmax(0, 1fr);
   column-gap: min(3px, calc(var(--pet-width, 100vw) * .02));
 }
-.codex-stack-thread[data-fast] .codex-fast {
+.codex-stack-thread:is([data-fast], [data-effort="persistent"]) .codex-mode-icon {
+  display: grid;
+  place-items: center;
+}
+.codex-mode-icon > * { grid-area: 1 / 1; }
+.codex-stack-thread[data-effort="persistent"] .codex-mode-icon svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  color: #c897ff;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+.codex-loop-light { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .codex-stack-thread[data-effort="persistent"] .codex-loop-light {
+    z-index: 1;
+    display: block;
+    width: 17px;
+    height: 17px;
+    overflow: hidden;
+  }
+  .codex-loop-track { display: block; }
+  .codex-loop-track::before {
+    content: "";
+    display: block;
+    height: 100%;
+    background-size: 100% 100%;
+  }
+}
+
+.codex-stack-thread[data-fast]:not([data-effort="persistent"]) .codex-fast {
   display: block;
   width: 17px;
   height: 17px;
   position: relative;
   filter: drop-shadow(0 0 4px #739efa);
   animation: codex-fast-pulse 1.6s ease-in-out infinite;
+}
+.codex-stack-thread[data-effort="persistent"][data-fast] .codex-mode-icon svg {
+  color: #739efa;
+  stroke: var(--loop-gradient);
 }
 /* Crossfade pre-painted bolt faces instead of repainting currentColor every frame. */
 .codex-fast::before, .codex-fast::after {
@@ -95,7 +158,7 @@
   background: #e1f2ff;
   opacity: 0;
 }
-.codex-stack-thread[data-fast] .codex-fast::after {
+.codex-stack-thread[data-fast]:not([data-effort="persistent"]) .codex-fast::after {
   animation: codex-fast-flash 1.6s ease-in-out infinite;
 }
 @keyframes codex-fast-flash {
@@ -225,8 +288,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .codex-stack-thread[data-fast] .codex-fast,
-  .codex-stack-thread[data-fast] .codex-fast::after,
+  .codex-stack-thread[data-fast]:not([data-effort="persistent"]) .codex-fast,
+  .codex-stack-thread[data-fast]:not([data-effort="persistent"]) .codex-fast::after,
   .codex-ultra-dust::before, .codex-ultra-dust::after,
   .codex-stack-thread[data-effort] .codex-mode-bg::before,
   .codex-stack-thread[data-effort] .codex-mode-bg > span:first-child::before,

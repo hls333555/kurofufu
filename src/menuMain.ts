@@ -1,7 +1,8 @@
 import { preferUpdate, type UpdateInfo } from './updateInfo';
-import { type CompanionSettings, bindCompanionMenu, ordinarySettings, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
+import { type CompanionSettings, bindCompanionMenu, saveMenuSettings, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
 import { FUFU_ID } from './fufuMotion';
 import './style.css';
+import { windowContentReady } from './windowMotion';
 import { invoke } from '@tauri-apps/api/core';
 import { mcp as mcpAvailable } from './features.json';
 import { emitTo, listen } from '@tauri-apps/api/event';
@@ -260,7 +261,7 @@ async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
     syncUI();
   }
   try {
-    const updated = await invoke<AppSettings>('update_settings', { patch: ordinarySettings(next) });
+    const updated = await saveMenuSettings<AppSettings>(next, patch);
     if (revision !== settingsRevision) return;
     settings = updated;
     syncUI();
@@ -422,6 +423,7 @@ async function bootstrap(): Promise<void> {
   }
   syncUI();
   switchTab(activeTab);
+  windowContentReady();
 
   if (inTauri) {
     void watchCompanionStartError();

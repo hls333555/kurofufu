@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import './codexModes.css';
+import { prepareInfinity } from './codexInfinity';
 import appIconUrl from './assets/agents/codex-app.png';
 import { t } from './i18n';
 
@@ -64,11 +65,13 @@ export function createCodexThreadRow(onLaunchError: () => void): HTMLButtonEleme
   const dust = document.createElement('span');
   dust.className = 'codex-ultra-dust';
   background.append(document.createElement('span'), dust);
+  const mode = document.createElement('span');
+  mode.className = 'codex-mode-icon';
+  mode.setAttribute('role', 'img');
   const fast = document.createElement('span');
   fast.className = 'codex-fast';
-  fast.setAttribute('role', 'img');
-  fast.setAttribute('aria-label', 'Fast');
-  row.append(background, iconWrap, fast, title);
+  mode.append(fast);
+  row.append(background, iconWrap, mode, title);
   let pressedId: string | undefined;
   row.addEventListener('pointerdown', (event) => {
     if (event.button === 0) pressedId = row.dataset.id;
@@ -95,7 +98,12 @@ export function updateCodexThreadRow(row: HTMLButtonElement, thread: CodexThread
   const effort = status === 'running' ? thread.effort : undefined;
   if (effort === 'ultra' || effort === 'persistent') row.dataset.effort = effort;
   else delete row.dataset.effort;
-  row.toggleAttribute('data-fast', status === 'running' && thread.fast === true);
+  const fast = status === 'running' && thread.fast === true;
+  row.toggleAttribute('data-fast', fast);
+  const mode = row.querySelector<HTMLElement>('.codex-mode-icon')!;
+  if (effort === 'persistent') prepareInfinity(mode, fast);
+  const name = effort === 'persistent' ? (fast ? 'Persistent + Fast' : 'Persistent') : fast ? 'Fast' : null;
+  if (mode.ariaLabel !== name) mode.ariaLabel = name;
   const label = row.querySelector('.codex-stack-title')!;
   if (label.textContent !== thread.title) {
     label.textContent = thread.title;

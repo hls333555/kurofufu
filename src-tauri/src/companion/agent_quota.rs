@@ -36,12 +36,40 @@ pub(super) trait QuotaProvider {
 // Invalidate without blocking the settings/UI thread on an in-flight request.
 static GENERATION: AtomicUsize = AtomicUsize::new(0);
 static LAST_ERROR: Mutex<Option<Failure>> = Mutex::new(None);
+static REVOKING: AtomicUsize = AtomicUsize::new(0);
+
+// A slow settings write must never extend the time in which a
+// fresh query can start. Count overlapping revocations until each is applied.
+pub(crate) fn pause_for_revocation() -> impl Drop {
+    struct Pending;
+    impl Drop for Pending {
+        fn drop(&mut self) {
+            REVOKING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    REVOKING.fetch_add(1, Ordering::SeqCst);
+    invalidate();
+    Pending
+}
 
 pub(crate) fn invalidate() {
     GENERATION.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut error) = LAST_ERROR.lock() {
         *error = None;
     }
+}
+
+#[cfg(test)]
+#[test]
+fn overlapping_quota_revocations_keep_queries_paused() {
+    let before = GENERATION.load(Ordering::SeqCst);
+    let decline = pause_for_revocation();
+    let revoke = pause_for_revocation();
+    assert_ne!(GENERATION.load(Ordering::SeqCst), before);
+    drop(decline);
+    assert_eq!(REVOKING.load(Ordering::SeqCst), 1);
+    drop(revoke);
+    assert_eq!(REVOKING.load(Ordering::SeqCst), 0);
 }
 
 #[tauri::command]
@@ -55,6 +83,7 @@ fn allowed(window: &WebviewWindow, generation: usize) -> bool {
     }
     let state = window.state::<crate::AppState>();
     state.settings.lock().is_ok_and(|s| s.codex_quota_enabled())
+        && REVOKING.load(Ordering::SeqCst) == 0
         && get_codex_hook_verified()
         && generation == GENERATION.load(Ordering::SeqCst)
 }

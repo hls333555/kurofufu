@@ -103,9 +103,13 @@ const offer = { stage: 'available', info: release };
 const reading = { status: 'reading', source: 'Codex', ttlMs: 90000, revision: 1 };
 
 test('an invisible banner and a falling plug cannot start a download', async ({ desktop }) => {
-  // CSS and the simulated frame clock advance independently.
-  const pause = await desktop.addStyleTag({ content: '#update-toast { animation-play-state: paused }' });
   await emit(desktop, 'kuro-update-status', offer);
+  const banner = desktop.locator('#update-toast');
+  await banner.evaluate(el => {
+    const animation = el.getAnimations()[0];
+    animation.pause();
+    animation.currentTime = 0;
+  });
   await desktop.clock.runFor(80);
   const button = desktop.locator('#btn-toast-install');
   const box = await button.boundingBox();
@@ -116,7 +120,7 @@ test('an invisible banner and a falling plug cannot start a download', async ({ 
   await desktop.clock.runFor(750);
   await expect(desktop.locator('#update-plug')).toBeHidden();
   expect((await calls(desktop, 'set_update_plug')).some(call => call.args.bounds)).toBe(false);
-  await pause.evaluate(el => el.remove());
+  await banner.evaluate(el => el.getAnimations()[0].play());
   await desktop.clock.runFor(500);
   await expect(desktop.locator('#update-plug')).toBeVisible();
   expect((await calls(desktop, 'set_update_plug')).some(call => call.args.bounds)).toBe(true);
@@ -224,7 +228,7 @@ test('update prompts sit above the native list and leave its expanded state alon
   await desktop.locator('#btn-toast-install').click();
   await expect(desktop.locator('.codex-stack-toggle')).toHaveAttribute('aria-expanded', 'true');
   await desktop.clock.runFor(450);
-  expect((await panel.boundingBox())!.y).toBe(1);
+  await expect.poll(async () => (await panel.boundingBox())!.y).toBe(1);
 });
 
 test('sleep and password privacy defer an automatic offer without waking Fufu', async ({ desktop }) => {

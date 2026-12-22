@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { FufuMotion, type FufuButton } from '../src/fufuMotion';
 import { QuotaMotion, type QuotaContext } from '../src/quotaMotion';
 import { calls, emit, pose, test } from './desktopFixture';
 
@@ -9,10 +10,56 @@ function sample(five: number | null, week: number | null, epoch = 1) {
   return { provider: 'codex', epoch, windows };
 }
 
+test('low quota suppresses fast typing joy and tail acceleration without losing real taps', () => {
+  const motion = new QuotaMotion();
+  const context: QuotaContext = { motion, manual: true, reaction: undefined, task: false };
+  const fufu = new FufuMotion();
+  const custom = new Set<string>();
+  const held = new Set<FufuButton>();
+  let now = 0;
+  const frame = () => {
+    now += 20;
+    return fufu.update(.02, now, 0, held, false, undefined, 0, 0, 1, context);
+  };
+  // Ten keys per second triggers joy, below the separate angry key-mashing threshold.
+  const type = (count: number) => Array.from({ length: count }, () => {
+    fufu.keyDown(65, 'a', -.4, now, 'smart', custom, false);
+    frame();
+    frame();
+    frame();
+    const down = frame();
+    fufu.keyUp(65, now);
+    frame();
+    return down;
+  });
+  motion.receive(sample(80, 21));
+  expect(type(55).at(-1)?.celebrating).toBe(true);
+  motion.receive(sample(80, 20));
+  const tired = type(55).slice(10);
+  for (const p of tired) {
+    expect(p).toMatchObject({ celebrating: false, left: { id: 'a' },
+      quota: { fatigue: 1, alarm: 1, hair: 1 } });
+    expect(p.eyeSmile).toBeLessThan(.01);
+    expect(p.mouthOpen).toBeLessThan(.01);
+    expect(Math.abs(p.rightWag)).toBeLessThanOrEqual(.039);
+  }
+  const crossings = tired.slice(1).filter((p, i) => p.leftWag * tired[i].leftWag < 0);
+  expect(crossings.length).toBeLessThanOrEqual(3);
+  expect(fufu.keyDown(13, 'enter', .8, now, 'smart', custom, false)).toBe('rightPonytail');
+  fufu.keyUp(13, now);
+  // Clearing the warning must not replay the suppressed keystrokes.
+  motion.receive(null);
+  for (let i = 0; i < 150; i++) expect(frame().eyeSmile).toBeLessThan(.01);
+  expect(type(55).at(-1)?.celebrating).toBe(true);
+
+  motion.receive(sample(12, 90));
+  expect(type(50).at(-1)).toMatchObject({ celebrating: false, quota: { fatigue: 1, hair: 1 } });
+});
+
 test('quota edges require fresh readings for all depleted periods, including after gaps', () => {
   const motion = new QuotaMotion();
   const context: QuotaContext = { motion, manual: false, reaction: undefined, task: false };
-  const frame = (now: number) => motion.frame(now, context, 0, false, false);
+  const frame = (now: number) => motion.frame(now, context, 0, 0, false, 0);
   motion.receive(sample(20.1, 30));
   expect(frame(0)).toBeUndefined();
   motion.receive(sample(20, 30));
@@ -34,11 +81,68 @@ test('quota edges require fresh readings for all depleted periods, including aft
   expect(frame(9200)).toBeUndefined();
 });
 
+test('a pending result and a deferred battery never blank the low quota face', () => {
+  const motion = new QuotaMotion();
+  const context: QuotaContext = { motion, reaction: 'result', manual: false, task: false };
+  motion.receive(sample(22, 60));
+  motion.receive(sample(20, 60));
+  expect(motion.frame(0, context, 0, 0, false, 0)).toMatchObject({ fatigue: 1, hair: 1, alarm: 1, battery: 0 });
+  expect(motion.frame(500, context, 0, 0, false, 1)).toMatchObject({ fatigue: 0, hair: 0 });
+  expect(motion.frame(2900, context, 0, 0, false, .15)).toMatchObject({ fatigue: .85, hair: .85 });
+  context.reaction = undefined;
+  motion.frame(3100, context, 0, 0, false, 0);
+  expect(motion.frame(3450, context, 0, 0, false, 0)).toMatchObject({ fatigue: 1, hair: 1, alarm: 1, battery: 1 });
+  motion.receive(sample(90, 60));
+  motion.frame(4000, context, 0, 1, false, 0);
+  expect(motion.frame(4400, context, 0, 0, false, 0)).toMatchObject({ fatigue: 0, alarm: 0, hair: 0 });
+  expect(motion.frame(5500, context, 0, 0, false, 0)).toMatchObject({ cheer: 1, rebound: 1 });
+});
+
+test('low quota halves the rate and amplitude of mash anger only', () => {
+  const sampleWag = (kind: 'typing' | 'wake', remaining: number) => {
+    const motion = new QuotaMotion();
+    const context: QuotaContext = { motion, reaction: undefined, manual: false, task: false };
+    motion.receive(sample(null, remaining));
+    const fufu = new FufuMotion();
+    fufu.showGrumpy(0, kind);
+    const frames = Array.from({ length: 126 }, (_, i) =>
+      fufu.update(.02, i * 20, 0, new Set(), false, undefined, 0, 0, 1, context));
+    expect(frames[40].annoyed).toBe(1);
+    expect(frames.at(-1)?.annoyed).toBe(0);
+    const peak = frames.slice(18, 88).map(p => p.leftWag);
+    const crossings = peak.flatMap((v, i) => v * peak[i - 1] < 0 ? [i] : []);
+    const halfPeriod = (crossings.at(-1)! - crossings[0]) / (crossings.length - 1);
+    return { span: Math.max(...peak) - Math.min(...peak), halfPeriod };
+  };
+  const normal = sampleWag('typing', 21);
+  const tired = sampleWag('typing', 20);
+  expect(tired.span / normal.span).toBeCloseTo(.5, 1);
+  expect(tired.halfPeriod / normal.halfPeriod).toBeCloseTo(2, 1);
+  expect(sampleWag('wake', 20)).toEqual(sampleWag('wake', 21));
+});
+
+test('low quota returns as anger fades, including after a startled wake-up', () => {
+  const motion = new QuotaMotion();
+  const context: QuotaContext = { motion, reaction: undefined, manual: false, task: false };
+  motion.receive(sample(20, 60));
+  for (const kind of ['wake', 'typing'] as const) {
+    const fufu = new FufuMotion();
+    const frame = (now: number) => fufu.update(.02, now, 0, new Set(), false, undefined, 0, 0, 1, context);
+    fufu.showGrumpy(0, kind);
+    if (kind === 'wake') expect(frame(330).quota?.fatigue).toBe(0);
+    expect(frame(500).quota?.fatigue).toBe(0);
+    const fading = frame(2070);
+    expect(fading.annoyed).toBeCloseTo(.5);
+    expect(fading.quota!.fatigue).toBeGreaterThan(.4);
+    expect(frame(2380).quota).toMatchObject({ fatigue: 1, hair: 1, alarm: 1 });
+  }
+});
+
 test('quota gestures wait for higher priorities, discard stale edges and never resume after interruption', () => {
   const motion = new QuotaMotion();
   const context: QuotaContext = { motion, manual: false, reaction: undefined, task: false };
   const frame = (t: number, reaction?: QuotaContext['reaction'], expressive = false) =>
-    motion.frame(t, { ...context, reaction }, 0, expressive, false);
+    motion.frame(t, { ...context, reaction }, 0, Number(expressive), false, reaction ? 1 : 0);
   motion.receive(sample(null, 21));
   motion.receive(sample(null, 20));
   expect(frame(0, 'sweat')).toMatchObject({ alarm: 1, hair: 1, fatigue: 0, battery: 0 });
@@ -70,6 +174,31 @@ async function update(page: Page, next: ReturnType<typeof sample>, untilPoll = 1
   await page.evaluate(data => { window.desktopTest.quota = data; }, next);
   await page.clock.fastForward(untilPoll);
 }
+
+test('low weekly quota ignores sweeps until a new gesture after recovery', async ({ desktop }) => {
+  await enable(desktop, sample(80, 16));
+  // Move just before the next quota poll, then finish the gesture after it.
+  await desktop.clock.fastForward(8300);
+  async function sweep(start: number, end: number) {
+    for (let step = start; step < end; step++) {
+      await emit(desktop, 'kuro-cursor', {
+        relX: .48 + Math.cos(step * Math.PI / 7) * .49, relY: .12, overFufu: false,
+      });
+      await desktop.clock.runFor(40);
+    }
+  }
+  await sweep(0, 41);
+  expect((await pose(desktop)).dizzy).toBeUndefined();
+  await update(desktop, sample(80, 85), 60);
+  await sweep(41, 50);
+  expect((await pose(desktop)).dizzy).toBeUndefined();
+  await desktop.clock.runFor(720);
+  expect((await pose(desktop)).quota).toMatchObject({ transition: 'refill', cheer: 1 });
+  await desktop.clock.runFor(1800);
+  await sweep(0, 43);
+  await desktop.clock.runFor(195);
+  expect((await pose(desktop)).dizzy).toMatchObject({ expression: 1, strength: 0 });
+});
 
 test('quota cache without a deadline fails closed and the 20 percent edge is unambiguous', async ({ desktop }) => {
   await enable(desktop, sample(20.04, 20));
@@ -185,6 +314,165 @@ for (const [phase, detail] of [['done', 'completionLight'], ['error', 'errorTrou
     expect(resumed[detail]).toBeUndefined();
     expect(resumed.reading).toMatchObject({ kind: 'file', reach: 1 });
     expect(resumed.quota).toMatchObject({ transition: 'low', battery: 1 });
+  });
+}
+
+test('a scheduled doze cannot snap the eyes shut as mash anger recedes', () => {
+  const motion = new QuotaMotion();
+  const context: QuotaContext = { motion, reaction: undefined, manual: false, task: false };
+  const fufu = new FufuMotion();
+  motion.receive(sample(null, 17));
+  fufu.showGrumpy(7150, 'typing');
+  for (let now = 7150; now <= 9710; now += 20) {
+    const p = fufu.update(.02, now, 0, new Set(), false, undefined, 0, 0, 1, context);
+    expect(p.quota!.mashLid).toBe(p.annoyed);
+    if (now > 9520) {
+      expect(p.eyeClose).toBeLessThan(.15);
+      expect(p.quota!.fatigue).toBe(1);
+    }
+  }
+});
+
+test('a timed low quota doze never cuts into the end of a petting smile', () => {
+  const motion = new QuotaMotion();
+  const context: QuotaContext = { motion, reaction: undefined, manual: false, task: false };
+  const fufu = new FufuMotion();
+  motion.receive(sample(20, null));
+  // End the 420 ms opening right when the idle doze normally closes both eyes.
+  for (let now = 8800; now <= 9750; now += 20) {
+    const p = fufu.update(.02, now, now <= 9100 ? 1 : 0, new Set(), false, undefined, 0, 0, 1, context);
+    if (now >= 9540) {
+      expect(p.quota?.petLid).toBe(0);
+      expect(p.eyeClose).toBeLessThan(.15);
+    }
+  }
+});
+
+test('a new gaze target can interrupt the low quota return mid-stroke', () => {
+  const motion = new QuotaMotion();
+  const context: QuotaContext = { motion, manual: false, reaction: undefined, task: false };
+  const fufu = new FufuMotion();
+  const frame = (now: number, movedAt: number) => fufu.update(.02, now, now <= 200 ? 1 : 0,
+    new Set(), false, { x: 300, y: 50, movedAt }, 0, 0, 1, context);
+  motion.receive(sample(16, 60));
+  for (let now = 0; now <= 360; now += 20) frame(now, 180);
+  expect(frame(380, 180).lookPointer).toBeNull();
+  const tracked = frame(400, 390);
+  expect(tracked.quota!.petLid).toBeGreaterThan(0);
+  expect(tracked.lookPointer?.movedAt).toBe(390);
+});
+
+test('low quota eyes drop with the head and only follow new pointer movement after petting', async ({ desktop }) => {
+  await enable(desktop, sample(null, 16));
+  await desktop.evaluate(async () => {
+    const modulePath = '/src/fufuMotion.ts';
+    const proto = (await import(modulePath)).FufuEyeTracking.prototype;
+    const update = proto.update;
+    proto.update = function (...args: unknown[]) {
+      update.apply(this, args);
+      Reflect.set(window, 'gazeY', this.offset.y);
+    };
+  });
+  for (const relX of [.4, .52, .4, .52, .4, .52]) {
+    await emit(desktop, 'kuro-cursor', { relX, relY: .37, overFufu: true });
+    await desktop.clock.runFor(45);
+  }
+  await emit(desktop, 'kuro-cursor', { relX: .53, relY: .18, overFufu: false });
+  const frames = [];
+  for (let i = 0; i < 50; i++) {
+    await desktop.clock.runFor(32);
+    const p = await desktop.evaluate(() => ({
+      pose: window.lastDesktopPose!, gazeY: Reflect.get(window, 'gazeY') as number,
+    }));
+    if (!p.pose.happy) frames.push(p);
+  }
+  expect(frames.some(({ pose }) => pose.quota!.droop > .3 && pose.quota!.droop < .7)).toBe(true);
+  for (const { pose, gazeY } of frames) {
+    expect(pose.lookPointer).toBeNull();
+    expect(gazeY).toBeCloseTo(.10 * pose.quota!.droop, 2);
+  }
+  await emit(desktop, 'kuro-cursor', { relX: .64, relY: .13, overFufu: false });
+  await desktop.clock.runFor(100);
+  expect((await pose(desktop)).lookPointer).not.toBeNull();
+  expect(await desktop.evaluate(() => Reflect.get(window, 'gazeY'))).toBeLessThan(0);
+});
+
+test('low quota blends out of petting without showing the neutral face', async ({ desktop }) => {
+  await enable(desktop, sample(20, 80));
+  for (const relX of [.4, .52, .4, .52, .4, .52]) {
+    await emit(desktop, 'kuro-cursor', { relX, relY: .37, overFufu: true });
+    await desktop.clock.runFor(45);
+  }
+  await desktop.clock.runFor(250);
+  expect(await pose(desktop)).toMatchObject({ happy: true, quota: { fatigue: 0, hair: 0 } });
+  await emit(desktop, 'kuro-cursor', { relX: .8, relY: .37, overFufu: false });
+  const samples = [];
+  for (let i = 0; i < 36; i++) {
+    await desktop.clock.runFor(32);
+    const p = await pose(desktop);
+    if (!p.happy) samples.push(p);
+  }
+  expect(samples.length).toBeGreaterThan(8);
+  // A smooth eye alone is not enough if the head has almost finished
+  // dropping while the iris is still hidden.
+  const opening = samples.filter(p => p.quota!.petLid > 0);
+  expect(opening.length).toBeGreaterThan(6);
+  for (const p of opening) {
+    const { droop, petLid } = p.quota!;
+    expect(Math.abs(droop - (1 - petLid))).toBeLessThan(.18);
+    expect(Math.abs(droop - (1 - p.mouthOpen / .9))).toBeLessThan(.12);
+  }
+  expect(samples.filter(p => p.quota!.fatigue > 0 && p.quota!.fatigue < 1).length).toBeGreaterThan(3);
+  expect(samples.some(p => p.petRelease! > .15 && p.petRelease! < .85)).toBe(true);
+  for (const p of samples) {
+    expect(p.eyeSmile + p.quota!.fatigue).toBeGreaterThan(.85);
+    expect(p.mouthOpen + p.quota!.loss).toBeGreaterThan(.75);
+    expect(p.quota!.alarm).toBe(1);
+  }
+  expect(samples.at(-1)?.quota).toMatchObject({ fatigue: 1, loss: 1, hair: 1, battery: 0, petLid: 0 });
+
+  // Measure the painted eye, not only the expression weights. The old crossfade
+  // went straight from a closed arch to a mostly open iris in one or two frames.
+  const heights = await desktop.evaluate(async frames => {
+    const modulePath = '/src/fufuFace.ts';
+    const { drawFufuEye, getFufuAtlas } = await import(modulePath);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 160;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    ctx.translate(80, 80);
+    ctx.scale(100, 100);
+    return [-1, 1].map(side => frames.map(p => {
+      ctx.clearRect(-.8, -.8, 1.6, 1.6);
+      drawFufuEye(ctx, getFufuAtlas(), side, { x: 0, y: 0 }, p.eyeClose, p.eyeSmile, 0, p.quota);
+      const column = ctx.getImageData(80, 0, 1, 160).data;
+      let height = 0;
+      for (let i = 3; i < column.length; i += 4) height += column[i] / 255;
+      return height;
+    }));
+  }, samples);
+  for (const eye of heights) {
+    const range = eye.at(-1)! - eye[0];
+    expect(range).toBeGreaterThan(20);
+    const steps = eye.slice(1).map((height, i) => (height - eye[i]) / range);
+    expect(Math.max(...steps)).toBeLessThan(.35);
+    expect(Math.min(...steps)).toBeGreaterThan(-.10);
+  }
+});
+
+for (const phase of ['done', 'error'] as const) {
+  test(`low quota returns during the visible ${phase} fade, before the result expires`, async ({ desktop }) => {
+    await enable(desktop, sample(80, 16));
+    await emit(desktop, 'kuro-companion', [
+      { status: phase, source: 'Codex', revision: 2, ttlMs: 7000, sessionKey: 2 },
+    ]);
+    await desktop.clock.runFor(500);
+    expect((await pose(desktop)).quota).toMatchObject({ alarm: 1, fatigue: 0 });
+    await desktop.clock.runFor(2300);
+    const p = await pose(desktop);
+    expect(p.errorTrouble ?? p.completionLight).toBeGreaterThan(0);
+    expect(p.quota!.fatigue).toBeGreaterThan(.45);
+    await desktop.clock.runFor(400);
+    expect((await pose(desktop)).quota).toMatchObject({ fatigue: 1, hair: 1, battery: 0 });
   });
 }
 

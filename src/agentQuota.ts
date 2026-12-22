@@ -25,6 +25,8 @@ export interface QuotaTip {
 }
 
 const QUOTA_POLL_MS = 10_000;
+// Ignore a quick pass across the bar without delaying a deliberate hover.
+const QUOTA_HOVER_MS = 150;
 const names = new Map([['codex', 'Codex']]);
 
 export function supportsAgentQuota(provider?: string): boolean {
@@ -213,7 +215,7 @@ export class AgentQuotaBar {
       this.hoverTimer = window.setTimeout(() => {
         this.tipVisible = true;
         this.sendTip();
-      }, 250);
+      }, QUOTA_HOVER_MS);
     }
   }
 

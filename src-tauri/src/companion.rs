@@ -806,17 +806,20 @@ fn track_codex_activity(
             .as_ref()
             .zip(event.turn_id.as_ref())
             .is_some_and(|(previous, incoming)| previous != incoming);
+        let same_turn = event.turn_id.is_some() && previous.turn_id == event.turn_id;
         if (!previous.restored && event.ts < previous.ts)
             || (other_turn && !event.starts_work)
-            || (!previous.running && event.tool_event && !event.starts_work)
+            || (!previous.running && event.tool_event && (!event.starts_work || same_turn))
         {
             return None;
         }
     }
-    let turn_id = event
-        .turn_id
-        .clone()
-        .or_else(|| previous.and_then(|previous| previous.turn_id.clone()));
+    // A new prompt without an ID must not inherit the previous turn's result.
+    let turn_id = event.turn_id.clone().or_else(|| {
+        previous
+            .filter(|p| !event.starts_work || (p.running && event.tool_event))
+            .and_then(|p| p.turn_id.clone())
+    });
     let changed = if running || event.status == Status::Error {
         completed.remove(&event.session).is_some()
     } else if event.status == Status::Done && previous.is_some_and(|previous| previous.running) {
@@ -1198,8 +1201,7 @@ fn sync(app: &AppHandle, enabled: bool) -> io::Result<()> {
         listener.set_nonblocking(true)?;
         let app = app.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let (failed_tx, failed_rx) =
-            std::sync::mpsc::channel::<(String, codex_unread::PublishedFailure)>();
+        let (outcome_tx, outcome_rx) = std::sync::mpsc::channel::<codex_unread::ObservedOutcome>();
         let worker = thread::Builder::new()
             .name("companion-hook".into())
             .spawn(move || {
@@ -1229,17 +1231,10 @@ fn sync(app: &AppHandle, enabled: bool) -> io::Result<()> {
                             }
                         }
                     }
-                    for (session, failure) in failed_rx.try_iter() {
-                        let event = Event {
-                            source: Source::Codex,
-                            session,
-                            status: Status::Error,
-                            tool_event: false,
-                            starts_work: false,
-                            turn_id: Some(failure.turn),
-                            write_completed: false,
-                            reading_kind: None,
-                            ts: timestamp(),
+                    for outcome in outcome_rx.try_iter() {
+                        // Hooks and startup recovery are applied on this same worker.
+                        let Some(event) = outcome.into_event(&CODEX_ACTIVITY.lock().unwrap()) else {
+                            continue;
                         };
                         revision += 1;
                         if apply_hook(event, Instant::now(), revision) {
@@ -1326,7 +1321,7 @@ fn sync(app: &AppHandle, enabled: bool) -> io::Result<()> {
             let (stop, rx) = std::sync::mpsc::channel();
             thread::Builder::new()
                 .name("codex-local-state".into())
-                .spawn(move || codex_unread::observe(&home, rx, failed_tx))
+                .spawn(move || codex_unread::observe(&home, rx, outcome_tx))
                 .ok()
                 .map(|worker| (stop, worker))
         });
@@ -1391,12 +1386,18 @@ pub(crate) fn get_companion_start_error() -> Option<StartError> {
 }
 
 #[tauri::command]
-pub(crate) fn get_companion_state() -> Value {
-    json!({
-        "privacy": crate::input_hook::password_privacy_active(),
-        "statuses": snapshot(),
-        "threads": codex_threads(),
+pub(crate) async fn get_companion_state() -> Result<Value, String> {
+    // A cold snapshot can read several MiB of session_index.jsonl or wait for
+    // the observer's title cache. Never take those locks on the event loop.
+    tauri::async_runtime::spawn_blocking(|| {
+        json!({
+            "privacy": crate::input_hook::password_privacy_active(),
+            "statuses": snapshot(),
+            "threads": codex_threads(),
+        })
     })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -1735,10 +1736,15 @@ mod tests {
         assert_eq!(deliver("Stop", "turn-1", 4), None);
         assert_eq!(deliver("Stop", "turn-2", 5), Some(true));
         assert_eq!(deliver("PostToolUse", "turn-2", 6), None);
+        assert_eq!(deliver("PreToolUse", "turn-2", 6), None);
         assert_eq!(deliver("Stop", "turn-2", 7), Some(false));
         assert_eq!(deliver("PreToolUse", "turn-3", 8), Some(true));
         assert_eq!(deliver("Interrupt", "turn-3", 9), Some(false));
         assert!(codex_thread_statuses(&activity, &completed, 9).is_empty());
+        let prompt = codex_hook("UserPromptSubmit", "chat", "", 10);
+        track_codex_activity(&mut activity, &mut completed, &prompt);
+        assert!(activity["chat"].turn_id.is_none());
+        assert!(activity["chat"].running);
     }
 
     #[test]

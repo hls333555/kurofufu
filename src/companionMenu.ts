@@ -80,10 +80,16 @@ export interface CompanionSettings {
   quotaSaveError?: QuotaAction;
 }
 
-// Only an explicit quota action may write consent, even from a stale menu.
-export function ordinarySettings<T extends CompanionSettings>(settings: T) {
-  const { showAgentQuota, allowCodexQuotaHttp, codexQuotaPromptDismissed, quotaSaveError, ...rest } = settings;
-  return rest;
+// Ordinary edits must not replay a stale mode or quota decision while a
+// previous request is still finishing in the background.
+export function saveMenuSettings<T extends CompanionSettings & { autostart: boolean; twinTailKeyMode: string; twinTailKeyIds: string[] }>(
+  settings: T, patch: Partial<T>,
+): Promise<T> {
+  if (patch.companionEnabled !== undefined) return invoke<T>('toggle_companion');
+  if (patch.autostart !== undefined) return invoke<T>('toggle_autostart');
+  const { companionEnabled, showAgentQuota, allowCodexQuotaHttp, codexQuotaPromptDismissed, quotaSaveError,
+    twinTailKeyMode, twinTailKeyIds, ...rest } = settings;
+  return invoke<T>('update_settings', { patch: rest, tailMode: patch.twinTailKeyMode });
 }
 
 export function syncCompanionMenu(settings: CompanionSettings): void {

@@ -294,7 +294,7 @@ test('an idle desktop pet falls asleep and wakes on input', async ({ desktop }) 
   expect((await pose(desktop)).sleep, 'a key press wakes the sleeping pet').toBeLessThan(0.1);
 });
 
-test('low quota yields the face and tail motion to pointer dizziness and petting', async ({ desktop }) => {
+test('low quota skips pointer dizziness but keeps gaze, mouse movement and petting', async ({ desktop }) => {
   await desktop.evaluate(() => {
     window.desktopTest.quota = { epoch: 1, provider: 'codex', windows: [
       { minutes: 300, remaining: 20, resetsAt: Math.floor(Date.now() / 1000) + 3600 },
@@ -304,11 +304,15 @@ test('low quota yields the face and tail motion to pointer dizziness and petting
   await desktop.clock.runFor(200);
   expect((await pose(desktop)).quota?.fatigue).toBe(1);
   await sweepGaze(desktop, 6);
-  await desktop.clock.runFor(195);
-  const dizzy = await pose(desktop);
-  expect(dizzy.dizzy).toMatchObject({ expression: 1, strength: 0 });
-  expect(dizzy.quota).toMatchObject({ alarm: 1, fatigue: 0, hair: 0, droop: 0 });
-  await desktop.clock.runFor(3300);
+  const tracked = await pose(desktop);
+  expect(tracked.lookPointer).not.toBeNull();
+  expect(tracked.dizzy).toBeUndefined();
+  expect(tracked.quota).toMatchObject({ alarm: 1, fatigue: 1, hair: 1 });
+  await movePointer(desktop, [.35, .65, .35, .65]);
+  expect((await pose(desktop)).mouseReach).toBeGreaterThan(.8);
+  await sweepGaze(desktop, 6, 280, .49, true);
+  expect((await pose(desktop)).dizzy).toBeUndefined();
+  expect((await pose(desktop)).quota).toMatchObject({ fatigue: 1, hair: 1 });
   for (const relX of [.4, .52, .4, .52, .4, .52]) {
     await emit(desktop, 'kuro-cursor', { relX, relY: .37, overFufu: true });
     await desktop.clock.runFor(45);

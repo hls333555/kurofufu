@@ -10,7 +10,7 @@ use tauri::{
 const LABEL: &str = "codex-threads";
 const ROW_HEIGHT: f64 = 44.0;
 const MAX_HEIGHT: f64 = 134.0;
-static CREATING: AtomicBool = AtomicBool::new(false);
+static CREATION: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
 static POPUP: Mutex<Option<PopupContent>> = Mutex::new(None);
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -199,8 +199,10 @@ pub(crate) async fn set_agent_quota_tip(
         tip.set_ignore_cursor_events(true)
             .map_err(|err| err.to_string())?;
     }
-    let _ = app.emit_to(TIP_LABEL, "kuro-agent-quota-tip", get_agent_quota_tip());
     position_tip(&app);
+    if let Some(content) = get_agent_quota_tip() {
+        let _ = app.emit_to(TIP_LABEL, "kuro-agent-quota-tip", content);
+    }
     Ok(())
 }
 
@@ -236,11 +238,9 @@ fn position_tip(app: &AppHandle) {
         let _ = tip.set_size(size);
         let _ = tip.set_position(PhysicalPosition::new(x, y));
         let _ = tip.set_always_on_top(top);
-        if !tip.is_visible().unwrap_or(false) {
-            let _ = tip.show();
-        }
+        crate::window_motion::show(&tip);
     } else {
-        let _ = tip.hide();
+        crate::window_motion::hide(&tip);
     }
 }
 
@@ -270,12 +270,57 @@ pub(crate) fn reposition(app: &AppHandle) {
         let _ = popup.set_size(size);
         let _ = popup.set_position(PhysicalPosition::new(x, y));
         let _ = popup.set_always_on_top(always_on_top);
-        if !popup.is_visible().unwrap_or(false) {
-            let _ = popup.show();
-        }
-    } else if popup.is_visible().unwrap_or(false) {
-        let _ = popup.hide();
+        crate::window_motion::show(&popup);
+    } else {
+        crate::window_motion::hide(&popup);
     }
+}
+
+// Build off the UI thread. A click during preloading must wait for the same
+// window, not try to position or send rows to a window that doesn't exist yet.
+async fn ensure_popup(app: &AppHandle) -> Result<(), String> {
+    let _guard = CREATION.lock().await;
+    if app.get_webview_window(LABEL).is_none() {
+        #[cfg(windows)]
+        let transparent = !crate::win_needs_win7_ulw();
+        #[cfg(not(windows))]
+        let transparent = true;
+        let builder =
+            WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("codex-threads.html".into()))
+                .title("KuroFufu · Codex")
+                .decorations(false)
+                .resizable(false)
+                .skip_taskbar(true)
+                .transparent(transparent)
+                .shadow(false)
+                .focused(false)
+                .accept_first_mouse(true)
+                .visible(false)
+                .additional_browser_args(WEBVIEW_BROWSER_ARGS);
+        // Keep the empty list responsive to show events without running it at foreground speed.
+        #[cfg(target_os = "macos")]
+        let builder = builder
+            .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Throttle);
+        let created = builder.build().map_err(|err| err.to_string())?;
+        #[cfg(target_os = "macos")]
+        crate::macos_window::track_codex_popup_hover(&created);
+        let handle = app.clone();
+        created.on_window_event(move |event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                close_codex_popup(handle.clone());
+            }
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn prepare_codex_popup(window: WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("The Codex list is controlled by the desktop pet".into());
+    }
+    ensure_popup(window.app_handle()).await
 }
 
 #[tauri::command]
@@ -291,45 +336,33 @@ pub(crate) async fn set_codex_popup(
         .as_ref()
         .is_some_and(|content| !content.threads.is_empty());
     *POPUP.lock().unwrap() = content.filter(|_| show);
-    if show
-        && app.get_webview_window(LABEL).is_none()
-        && CREATING
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-    {
-        #[cfg(windows)]
-        let transparent = !crate::win_needs_win7_ulw();
-        #[cfg(not(windows))]
-        let transparent = true;
-        let result =
-            WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("codex-threads.html".into()))
-                .title("KuroFufu · Codex")
-                .decorations(false)
-                .resizable(false)
-                .skip_taskbar(true)
-                .transparent(transparent)
-                .shadow(false)
-                .focused(false)
-                .accept_first_mouse(true)
-                .visible(false)
-                .additional_browser_args(WEBVIEW_BROWSER_ARGS)
-                .build();
-        CREATING.store(false, Ordering::Release);
-        let created = result.map_err(|err| err.to_string())?;
-        #[cfg(target_os = "macos")]
-        crate::macos_window::track_codex_popup_hover(&created);
-        let handle = app.clone();
-        created.on_window_event(move |event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                close_codex_popup(handle.clone());
-            }
-        });
+    if show {
+        ensure_popup(&app).await?;
     }
-    reposition(&app);
-    let content = POPUP.lock().unwrap().clone();
-    let _ = app.emit_to(LABEL, "kuro-codex-popup", content);
-    Ok(())
+    // Each geometry getter otherwise makes its own synchronous trip to the
+    // event loop. Position, show and send the latest rows in one UI task.
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        reposition(&handle);
+        if let Some(content) = get_codex_popup() {
+            let _ = handle.emit_to(LABEL, "kuro-codex-popup", content);
+        }
+    })
+    .map_err(|err| err.to_string())
+}
+
+// Keep the rendered rows for the exit. A temporary hide (for example via
+// the tray) must preserve the contents for the next show.
+pub(crate) fn clear_hidden_content(window: &WebviewWindow) {
+    match window.label() {
+        LABEL if POPUP.lock().unwrap().is_none() => {
+            let _ = window.emit_to(LABEL, "kuro-codex-popup", ());
+        }
+        TIP_LABEL if TIP.lock().unwrap().is_none() => {
+            let _ = window.emit_to(TIP_LABEL, "kuro-agent-quota-tip", ());
+        }
+        _ => {}
+    }
 }
 
 #[tauri::command]

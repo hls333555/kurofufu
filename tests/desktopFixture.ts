@@ -16,7 +16,7 @@ declare global {
       failQuotaSave?: boolean;
       mask: FufuHeadHitRegion['mask'] | null;
       transform: FufuHeadHitRegion['transform'] | null;
-      emit(event: string, payload: Payload): void;
+      emit(event: string, payload: Payload, target?: string): void;
       patchSettings(patch: Record<string, unknown>): void;
       setCompanionPortBusy(busy: boolean): void;
       provideAppIcon(): void;
@@ -47,7 +47,9 @@ export const test = base.extend<{
       Math.random = () => 0.75;
       Object.defineProperty(navigator, 'platform', { value: platform });
       const callbacks: ((event: { id: number; event: string; payload: Payload }) => void)[] = [];
-      const listeners = new Map<string, number[]>();
+      const label = location.pathname.split('/').pop()?.replace(/\.html$/, '') || 'main';
+      const windowLabel = label === 'index' ? 'main' : label;
+      const listeners = new Map<string, { id: number; label?: string }[]>();
       const settings = {
         scale: 1, alwaysOnTop: true, clickThroughLocked: false, showKeyBubbles: true,
         autostart: false, fufuBreed: 'miku-fufu', mcpEnabled: false, mcpPort: 27420,
@@ -63,8 +65,13 @@ export const test = base.extend<{
       const icon = new Promise<string>((resolve) => { finishIcon = resolve; });
       window.desktopTest = {
         calls: [], quota: null, clipboardText: '', mask: null, transform: null,
-        emit(event, payload) {
-          for (const id of listeners.get(event) ?? []) callbacks[id]({ id, event, payload });
+        emit(event, payload, target) {
+          // Tauri's Any listeners also receive events addressed to a different window.
+          for (const listener of listeners.get(event) ?? []) {
+            if (target && listener.label && listener.label !== target) continue;
+            const { id } = listener;
+            callbacks[id]({ id, event, payload });
+          }
         },
         patchSettings(patch) {
           Object.assign(settings, patch);
@@ -86,14 +93,15 @@ export const test = base.extend<{
         async writeText(text: string) { window.desktopTest.clipboardText = text; },
       } });
       Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {
-        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        metadata: { currentWindow: { label: windowLabel }, currentWebview: { label: windowLabel } },
         transformCallback(callback: (typeof callbacks)[number]) { return callbacks.push(callback) - 1; },
         async invoke(command: string, args: Record<string, unknown> = {}) {
           switch (command) {
             case 'plugin:event|listen': {
               const event = args.event as string;
               const id = args.handler as number;
-              listeners.set(event, [...(listeners.get(event) ?? []), id]);
+              const target = args.target as { label?: string };
+              listeners.set(event, [...(listeners.get(event) ?? []), { id, label: target?.label }]);
               return id;
             }
             case 'get_settings': return { ...settings };
@@ -132,14 +140,26 @@ export const test = base.extend<{
               });
               return;
             }
-            case 'update_settings': {
+            case 'toggle_autostart': {
               window.desktopTest.calls.push({ command, args });
-              const patch = { ...(args.patch as Record<string, unknown>) };
+              window.desktopTest.patchSettings({ autostart: !settings.autostart });
+              return { ...settings };
+            }
+            case 'toggle_companion': {
+              window.desktopTest.calls.push({ command, args });
+              const patch = { companionEnabled: !settings.companionEnabled };
               if (patch.companionEnabled && (companionPortBusy || companionStartError)) {
                 patch.companionEnabled = !companionPortBusy;
                 companionStartError = companionPortBusy ? addressInUse : null;
                 window.desktopTest.emit('kuro-companion-start-error', companionStartError);
               }
+              window.desktopTest.patchSettings(patch);
+              return { ...settings };
+            }
+            case 'update_settings': {
+              window.desktopTest.calls.push({ command, args });
+              const { autostart, ...patch } = args.patch as Record<string, unknown>;
+              if (args.tailMode !== undefined) patch.twinTailKeyMode = args.tailMode;
               window.desktopTest.patchSettings(patch);
               return { ...settings };
             }
@@ -165,8 +185,10 @@ export const test = base.extend<{
             case 'set_update_plug':
             case 'set_codex_stack_bounds':
             case 'set_agent_quota_tip':
+            case 'prepare_codex_popup':
             case 'set_codex_popup':
             case 'close_codex_popup':
+            case 'finish_window_hide':
             case 'plugin:event|emit_to':
               window.desktopTest.calls.push({ command, args });
               return true;

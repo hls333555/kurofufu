@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Webview
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW};
 use windows_sys::Win32::UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME;
 
-use crate::config::{save_settings, AppSettings};
+use crate::config::AppSettings;
 use crate::{win7_layered, win_needs_win7_ulw, window_dimensions, AppState};
 
 const DISPLAY_ITEM_PREFIX: &str = "win_display:";
@@ -174,20 +174,45 @@ pub fn resize_pinned(
 
 pub fn reset_position(app: &AppHandle, window: &WebviewWindow) -> bool {
     let state = app.state::<AppState>();
-    let mut settings = state.settings.lock().unwrap();
-    let Some(target) = placement(
-        &connected_displays(window),
-        settings.windows_display_id.as_deref(),
-        &settings,
-    ) else {
+    reset_with(
+        &state.settings,
+        |snapshot| {
+            let target = placement(
+                &connected_displays(window),
+                snapshot.windows_display_id.as_deref(),
+                snapshot,
+            )?;
+            apply(window, target).ok()?;
+            Some(target.position)
+        },
+        || state.writer.save(),
+    )
+}
+
+fn reset_with(
+    live: &std::sync::Mutex<AppSettings>,
+    move_window: impl FnOnce(&AppSettings) -> Option<PhysicalPosition<i32>>,
+    save: impl FnOnce(),
+) -> bool {
+    // Monitor enumeration and SetWindowPos can dispatch position/resize
+    // callbacks, including popup layout, which also needs settings.
+    let snapshot = live.lock().unwrap().clone();
+    let Some(position) = move_window(&snapshot) else {
         return false;
     };
-    if apply(window, target).is_err() {
-        return false;
+    let mut settings = live.lock().unwrap();
+    if settings.windows_display_id != snapshot.windows_display_id
+        || settings.scale != snapshot.scale
+        || settings.keyboard_layout != snapshot.keyboard_layout
+        || settings.session_card_height() != snapshot.session_card_height()
+        || (settings.x, settings.y) != (snapshot.x, snapshot.y)
+    {
+        // A newer placement won. Do not overwrite it or run fallback placement.
+        return true;
     }
-    settings.x = Some(target.position.x);
-    settings.y = Some(target.position.y);
-    save_settings(&settings);
+    settings.x = Some(position.x);
+    settings.y = Some(position.y);
+    save();
     true
 }
 
@@ -215,7 +240,7 @@ pub fn remember_dragged_position(app: &AppHandle, position: PhysicalPosition<i32
             if unpinned || settings.x != Some(position.x) || settings.y != Some(position.y) {
                 settings.x = Some(position.x);
                 settings.y = Some(position.y);
-                save_settings(&settings);
+                state.writer.save();
             }
             unpinned.then(|| settings.clone())
         };
@@ -361,7 +386,7 @@ pub fn handle_menu(app: &AppHandle, item_id: &str) {
             settings.x = Some(position.x);
             settings.y = Some(position.y);
         }
-        save_settings(&settings);
+        state.writer.save();
         settings.clone()
     };
     let _ = refresh_menu(app, &displays);
@@ -371,6 +396,34 @@ pub fn handle_menu(app: &AppHandle, item_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_allows_reentrant_layout_and_preserves_a_newer_position() {
+        let live = std::sync::Mutex::new(AppSettings::default());
+        let mut saved = false;
+        assert!(reset_with(
+            &live,
+            |_| {
+                let _settings = live
+                    .try_lock()
+                    .expect("layout must be able to read settings");
+                Some(PhysicalPosition::new(-150, 70))
+            },
+            || saved = true
+        ));
+        assert!(saved);
+        assert_eq!(live.lock().unwrap().x, Some(-150));
+        assert!(reset_with(
+            &live,
+            |_| {
+                live.try_lock().unwrap().x = Some(40);
+                Some(PhysicalPosition::new(100, 60))
+            },
+            || panic!("stale placement must not be saved")
+        ));
+        assert_eq!(live.lock().unwrap().x, Some(40));
+        assert!(!reset_with(&live, |_| None, || panic!("failed move")));
+    }
 
     fn display(id: &str, x: i32, primary: bool, scale_factor: f64) -> Display {
         Display {

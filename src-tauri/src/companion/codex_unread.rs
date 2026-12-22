@@ -569,10 +569,131 @@ fn check_completion(
     }
 }
 
+pub(super) struct ObservedOutcome {
+    session: String,
+    turn: String,
+    status: Status,
+    // Only history repairs need a matching, still-running Hook snapshot.
+    observed_at: Option<u64>,
+}
+
+impl ObservedOutcome {
+    pub(super) fn into_event(
+        self,
+        activity: &BTreeMap<String, super::CodexActivity>,
+    ) -> Option<super::Event> {
+        if let Some(ts) = self.observed_at {
+            let active = activity.get(&self.session)?;
+            if !active.running
+                || active.ts != ts
+                || active.turn_id.as_ref().is_some_and(|id| id != &self.turn)
+            {
+                return None;
+            }
+        }
+        Some(super::Event {
+            source: super::Source::Codex,
+            session: self.session,
+            status: self.status,
+            tool_event: false,
+            starts_work: false,
+            turn_id: Some(self.turn),
+            write_completed: false,
+            reading_kind: None,
+            ts: self.observed_at.unwrap_or_else(timestamp),
+        })
+    }
+}
+
+// Stop/Interrupt can be lost during a client restart or login change. Look up
+// only active Hook turns, without holding the activity lock during SQLite I/O.
+fn history_outcome(
+    state: &Connection,
+    history: &Connection,
+    session: &str,
+    turn: Option<&str>,
+    ts: u64,
+) -> rusqlite::Result<Option<ObservedOutcome>> {
+    let row = |row: &rusqlite::Row<'_>| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, bool>(2)?,
+        ))
+    };
+    let result = if let Some(turn) = turn {
+        history
+            .prepare_cached(
+                "SELECT turn_id, status, error_json IS NULL FROM thread_turns
+             WHERE thread_id = ?1 AND turn_id = ?2",
+            )?
+            .query_row([session, turn], row)
+            .optional()?
+    } else {
+        // With no turn ID, require the latest turn to enclose the event.
+        // Timestamps are in whole seconds. A same-second ending is ambiguous.
+        history
+            .prepare_cached(
+                "SELECT turn_id, status, error_json IS NULL FROM
+             (SELECT turn_id, status, error_json, started_at, completed_at FROM thread_turns
+              WHERE thread_id = ?1 ORDER BY rollout_ordinal DESC LIMIT 1)
+             WHERE started_at <= ?2 AND completed_at > ?2",
+            )?
+            .query_row(rusqlite::params![session, (ts / 1000) as i64], row)
+            .optional()?
+    };
+    let Some((turn, status, no_error)) = result else {
+        return Ok(None);
+    };
+    if !valid_codex_id(&turn) {
+        return Ok(None);
+    }
+    let status = match status.as_str() {
+        "interrupted" => Status::Idle,
+        "completed" if no_error => {
+            // A read or manually marked receipt already has its own list policy.
+            // Do not mint a fresh green check for a stale, acknowledged turn.
+            let unread = state
+                .prepare_cached(
+                    "SELECT first_unread_turn IS NOT NULL AND first_unread_turn != ''
+                     FROM thread_read_receipts WHERE thread_id = ?1 AND last_published_turn = ?2",
+                )?
+                .query_row([session, &turn], |r| r.get::<_, bool>(0))
+                .optional()?;
+            match unread {
+                Some(true) => Status::Done,
+                Some(false) => Status::Idle,
+                None => {
+                    // Publication can trail completion. Wait for this turn's receipt,
+                    // but never award a green check to a superseded turn.
+                    let latest: String = history
+                        .prepare_cached(
+                            "SELECT turn_id FROM thread_turns WHERE thread_id = ?1
+                         ORDER BY rollout_ordinal DESC LIMIT 1",
+                        )?
+                        .query_row([session], |r| r.get(0))?;
+                    if latest == turn {
+                        return Ok(None);
+                    }
+                    Status::Idle
+                }
+            }
+        }
+        // Published failures use the existing persistent error path.
+        _ => return Ok(None),
+    };
+    Ok(Some(ObservedOutcome {
+        session: session.to_owned(),
+        turn,
+        status,
+        observed_at: Some(ts),
+    }))
+}
+
 pub(super) fn observe(
     home: &Path,
     stop: mpsc::Receiver<()>,
-    live_failures: mpsc::Sender<(String, PublishedFailure)>,
+    outcomes: mpsc::Sender<ObservedOutcome>,
 ) {
     while !super::get_codex_hook_verified() {
         if stop.recv_timeout(POLL_INTERVAL) != Err(mpsc::RecvTimeoutError::Timeout) {
@@ -597,7 +718,12 @@ pub(super) fn observe(
                     if recovered_published_turns {
                         for id in newly_failed {
                             if let Some(failure) = &checked_turns[&id].failure {
-                                let _ = live_failures.send((id, failure.clone()));
+                                let _ = outcomes.send(ObservedOutcome {
+                                    session: id,
+                                    turn: failure.turn.clone(),
+                                    status: Status::Error,
+                                    observed_at: None,
+                                });
                             }
                         }
                     }
@@ -661,8 +787,22 @@ pub(super) fn observe(
             if !ids.is_empty() && history.is_none() {
                 history = open_read_only(&history_path).ok();
             }
-            if let Some(connection) = &mut history {
-                if compactions.refresh(connection, &ids).is_err() {
+            if let Some(log) = &mut history {
+                let active: Vec<_> = super::CODEX_ACTIVITY
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(id, entry)| entry.running && !entry.restored && ids.contains(*id))
+                    .map(|(id, entry)| (id.clone(), entry.turn_id.clone(), entry.ts))
+                    .collect();
+                for (id, turn, ts) in active {
+                    if let Ok(Some(end)) =
+                        history_outcome(&connection, log, &id, turn.as_deref(), ts)
+                    {
+                        let _ = outcomes.send(end);
+                    }
+                }
+                if compactions.refresh(log, &ids).is_err() {
                     history = None;
                     compactions = CompactionCounts::default();
                 }
@@ -734,6 +874,94 @@ mod tests {
     use super::*;
     use rusqlite::params;
     use std::io::Write;
+
+    #[test]
+    fn missed_stop_reconciles_the_same_live_turn_without_overwriting_a_retry() {
+        use super::super::{
+            codex_thread_statuses, normalize, track_codex_activity, CodexThreadStatus,
+        };
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE thread_turns(thread_id TEXT, turn_id TEXT, status TEXT, error_json TEXT,
+                 started_at INTEGER, completed_at INTEGER, rollout_ordinal INTEGER, PRIMARY KEY(thread_id, turn_id));
+             CREATE TABLE thread_read_receipts(thread_id TEXT, last_published_turn TEXT, first_unread_turn TEXT);
+             INSERT INTO thread_turns VALUES ('chat','old','completed',NULL,10,20,1),
+             ('chat','latest','completed',NULL,30,40,2), ('chat','cancel','interrupted',NULL,5,9,0),
+             ('other','latest','inProgress',NULL,30,NULL,2), ('failed','latest','failed','{}',30,40,2);
+             INSERT INTO thread_read_receipts VALUES ('chat','latest',NULL);"
+        ).unwrap();
+        let lookup = |session, turn, at| history_outcome(&db, &db, session, turn, at).unwrap();
+        assert!(lookup("other", Some("latest"), 32000).is_none());
+        assert!(lookup("failed", Some("latest"), 32000).is_none());
+        assert!(lookup("chat", Some("missing"), 32000).is_none());
+        assert_eq!(
+            lookup("chat", Some("cancel"), 8000).unwrap().status,
+            Status::Idle
+        );
+        assert_eq!(
+            lookup("chat", Some("old"), 12000).unwrap().status,
+            Status::Idle
+        );
+        db.execute(
+            "UPDATE thread_read_receipts SET last_published_turn='old'",
+            [],
+        )
+        .unwrap();
+        assert!(lookup("chat", Some("latest"), 32000).is_none());
+        db.execute(
+            "UPDATE thread_read_receipts SET last_published_turn='latest'",
+            [],
+        )
+        .unwrap();
+        assert!(lookup("chat", None, 40001).is_none());
+        assert!(lookup("chat", None, 29000).is_none());
+        assert_eq!(lookup("chat", None, 32000).unwrap().status, Status::Idle);
+
+        let hook = |turn, ts| {
+            normalize(
+                serde_json::json!({
+                    "session_id": "chat", "turn_id": turn, "ts": ts
+                }),
+                Some("codex"),
+                Some("UserPromptSubmit"),
+            )
+            .unwrap()
+        };
+        let mut active = BTreeMap::new();
+        let mut completed = BTreeMap::new();
+        track_codex_activity(&mut active, &mut completed, &hook("latest", 32000));
+        let read = lookup("chat", Some("latest"), 32000)
+            .unwrap()
+            .into_event(&active)
+            .unwrap();
+        assert_eq!(read.status, Status::Idle);
+        track_codex_activity(&mut active, &mut completed, &read);
+        assert!(codex_thread_statuses(&active, &completed, 41000).is_empty());
+        assert!(lookup("chat", Some("latest"), 32000)
+            .unwrap()
+            .into_event(&active)
+            .is_none());
+
+        db.execute(
+            "UPDATE thread_read_receipts SET first_unread_turn='latest'",
+            [],
+        )
+        .unwrap();
+        let auto = lookup("chat", Some("latest"), 32000).unwrap();
+        assert_eq!(auto.status, Status::Done);
+        track_codex_activity(&mut active, &mut completed, &hook("retry", 42000));
+        assert!(auto.into_event(&active).is_none());
+        assert_eq!(
+            codex_thread_statuses(&active, &completed, 43000)["chat"].1,
+            CodexThreadStatus::Running
+        );
+        db.execute("UPDATE thread_read_receipts SET first_unread_turn=''", [])
+            .unwrap();
+        assert_eq!(
+            lookup("chat", Some("latest"), 32000).unwrap().status,
+            Status::Idle
+        );
+    }
 
     #[test]
     fn compaction_counts_restore_history_and_refresh_only_the_affected_chat() {

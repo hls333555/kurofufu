@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>KuroFufu Menu</title>
   </head>
-  <body class="menu-window-body">
+  <!-- WebKit can paint the default markup before the menu module loads.
+       windowContentReady reveals the menu after settings and locale are applied. -->
+  <body class="menu-window-body" style="opacity: 0" inert>
     <div id="context-menu" class="context-menu floating-side-menu tab-menu-layout">
       <div class="menu-header-row">
         <div class="menu-header" id="menu-header">KuroFufu</div>

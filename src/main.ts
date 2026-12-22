@@ -2,8 +2,10 @@ import { preferUpdate, type UpdateInfo } from './updateInfo';
 import { FUFU_ID } from './fufuMotion';
 import { mcp as mcpAvailable } from './features.json';
 import './style.css';
+import { windowContentReady } from './windowMotion';
+import { setPanelVisible } from './panelFade';
 import { AgentCompanion, type CompanionStatus } from './agentCompanion';
-import { type CompanionSettings, bindCompanionMenu, ordinarySettings, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
+import { type CompanionSettings, bindCompanionMenu, saveMenuSettings, syncCompanionMenu, watchCompanionStartError } from './companionMenu';
 import { CodexThreadStack } from './codexThreadStack';
 import { CODEX_POPUP_TITLE_EVENT, type CodexThread } from './codexThreadRow';
 import { invoke } from '@tauri-apps/api/core';
@@ -519,9 +521,10 @@ function syncTwinTailPickerSelection(): void {
 
 function closeContextMenu(): void {
   if (!menuEl.classList.contains('hidden')) {
-    menuEl.classList.add('hidden');
-    syncWindowInteractiveState();
-    syncWin7OverlayFn?.(false);
+    setPanelVisible(menuEl, false, { useClass: true, immediate: privacyActive, onHidden: () => {
+      syncWindowInteractiveState();
+      syncWin7OverlayFn?.(false);
+    } });
   }
   void invoke('close_context_menu');
 }
@@ -529,13 +532,13 @@ function closeContextMenu(): void {
 function openContextMenu(clientX: number, clientY: number): void {
   // Always pop the dedicated non-overlapping side menu window beside the fufu so it NEVER blocks the pet!
   if (!menuEl.classList.contains('hidden')) {
-    menuEl.classList.add('hidden');
+    setPanelVisible(menuEl, false, { useClass: true, immediate: true });
     syncWindowInteractiveState();
     syncWin7OverlayFn?.(false);
   }
   void invoke('open_context_menu').catch(() => {
     // Defensive fallback to inline menu if side-window creation ever fails on an unsupported WM
-    menuEl.classList.remove('hidden');
+    setPanelVisible(menuEl, true, { useClass: true });
     const mw = menuEl.offsetWidth || 236;
     const mh = menuEl.offsetHeight || 360;
     const left = Math.max(8, Math.min(window.innerWidth - mw - 8, clientX));
@@ -560,7 +563,7 @@ async function openTwinTailPicker(): Promise<void> {
     pauseOffer();
     syncAgentSessionVisibility();
     closeContextMenu();
-    twinTailPickerBarEl.classList.remove('hidden');
+    setPanelVisible(twinTailPickerBarEl, true, { useClass: true });
     syncMenuUI();
     requestAnimationFrame(() => syncWin7OverlayFn?.(true));
   } catch (error) {
@@ -577,7 +580,9 @@ function closeTwinTailPicker(): void {
   syncAgentSessionVisibility();
   twinTailPickerStatusOverride = null;
   twinTailPickerSelection.clear();
-  twinTailPickerBarEl.classList.add('hidden');
+  setPanelVisible(twinTailPickerBarEl, false, {
+    useClass: true, immediate: privacyActive, onHidden: () => syncWin7OverlayFn?.(false),
+  });
   canvas.classList.remove('twin-tail-key-hover');
   engine.setTwinTailPickerActive(false);
   syncTwinTailPickerBounds();
@@ -663,7 +668,7 @@ async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
     settings = next;
     syncMenuUI();
   }
-  const updated = await invoke<AppSettings>('update_settings', { patch: ordinarySettings(next) });
+  const updated = await saveMenuSettings<AppSettings>(next, patch);
   if (revision !== settingsRevision) return;
   settings = updated;
   syncMenuUI();
@@ -812,12 +817,14 @@ function hideUpdateToast(restorePendingUpdate = false): void {
   if (restorePendingUpdate && (prevKind === 'transient' || prevKind === 'companion-error') && showPendingUpdateToast()) {
     return;
   }
-  if (!updateToastEl.classList.contains('hidden')) {
-    updateToastEl.classList.add('hidden');
-    syncAgentSessionVisibility();
-    void invoke('set_update_banner_open', { open: false });
-    syncWin7OverlayFn?.(false);
-  }
+  setPanelVisible(updateToastEl, false, {
+    useClass: true, immediate: privacyActive || twinTailPickerOpen,
+    onHidden: () => {
+      syncAgentSessionVisibility();
+      void invoke('set_update_banner_open', { open: false });
+      syncWin7OverlayFn?.(false);
+    },
+  });
 }
 
 function showUpdateToast(
@@ -836,14 +843,13 @@ function showUpdateToast(
     toastAutoHideTimer = null;
   }
   currentToastKind = options.kind ?? 'transient';
-  updateToastEl.classList.remove('leaving');
   updateToastEl.dataset.kind = currentToastKind;
   updateToastTextEl.textContent = text;
   btnToastInstallEl.classList.toggle('hidden', !options.showInstall);
   btnToastInstallEl.disabled = Boolean(options.busy);
   btnToastUnlockEl.classList.toggle('hidden', !options.showUnlock);
   btnToastOpenEl.classList.toggle('hidden', !options.showOpen);
-  updateToastEl.classList.remove('hidden');
+  setPanelVisible(updateToastEl, true, { useClass: true, delay: currentToastKind === 'update' ? 300 : 0 });
   syncAgentSessionVisibility();
   void invoke('set_update_banner_open', { open: true });
   requestAnimationFrame(() => syncWin7OverlayFn?.(false));
@@ -954,11 +960,7 @@ async function triggerInstallUpdate(info = latestUpdateInfo): Promise<void> {
   hidePlug();
   if (supportsCable(info)) {
     engine.startUpdate();
-    if (currentToastKind === 'update') {
-      window.clearTimeout(toastAutoHideTimer ?? undefined);
-      updateToastEl.classList.add('leaving');
-      toastAutoHideTimer = window.setTimeout(() => hideUpdateToast(), 380);
-    } else hideUpdateToast();
+    hideUpdateToast();
     syncAgentSessionVisibility();
   } else {
     showUpdateToast(t('menu.checking_short'), { busy: true, kind: 'download' });
@@ -1022,6 +1024,7 @@ async function bootstrap(): Promise<void> {
   });
   engine.setFufuAppearance(FUFU_SKIN.id, FUFU_SKIN);
   engine.start();
+  windowContentReady();
 
   // Hide Windows-only desktop shortcut button on macOS
   if (/Mac/i.test(navigator.platform) || /Macintosh/i.test(navigator.userAgent)) {
@@ -1271,6 +1274,7 @@ async function bootstrap(): Promise<void> {
   });
   let codexThreadsReceived = false;
   await listen('kuro-codex-popup-close', () => codexStack.setExpanded(false));
+  await listen('kuro-codex-popup-opening', () => codexStack.popupOpening());
   await listen<string | null>(CODEX_POPUP_TITLE_EVENT, ({ payload }) => codexStack.setPopupTitle(payload));
   await listen<CodexThread[]>('kuro-codex-threads', ({ payload }) => {
     codexThreadsReceived = true;

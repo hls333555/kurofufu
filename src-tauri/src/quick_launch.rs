@@ -1,5 +1,5 @@
 use crate::{AppState, config::try_save_settings};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -73,6 +73,17 @@ pub(crate) fn set_head_hit_region(
 mod tests {
     use super::{HeadAlphaMask, HeadHitRegion};
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn worker_reads_a_real_application_icon_and_rejects_missing_bundles() {
+        tauri::async_runtime::block_on(async {
+            let png = super::load_application_icon("/System/Library/CoreServices/Finder.app".into())
+                .await.unwrap();
+            assert!(png.starts_with("iVBORw0KGgo"));
+            assert!(super::load_application_icon("/missing/kuro-test.app".into()).await.is_err());
+        });
+    }
+
     #[test]
     fn moved_and_rotated_head_keeps_its_transparent_corner() {
         let mut head = HeadHitRegion {
@@ -90,18 +101,19 @@ mod tests {
     }
 }
 
-fn save_app(app: &AppHandle, path: Option<String>) -> Result<(), String> {
+async fn save_app(app: &AppHandle, path: Option<String>) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let updated = {
-        let mut settings = state.settings.lock().unwrap();
-        let mut updated = settings.clone();
-        updated.quick_launch_app = path;
-        try_save_settings(&updated).map_err(|err| err.to_string())?;
-        *settings = updated.clone();
-        updated
-    };
-    let _ = app.emit("kuro-settings", updated);
-    Ok(())
+    state
+        .writer
+        .checked(move |live| {
+            let mut updated = live.lock().unwrap().clone();
+            updated.quick_launch_app = path;
+            try_save_settings(&updated).map_err(|err| err.to_string())?;
+            live.lock().unwrap().quick_launch_app = updated.quick_launch_app;
+            Ok(())
+        })
+        .await?;
+    crate::publish_settings(app, false).await.map(|_| ())
 }
 
 #[cfg(target_os = "macos")]
@@ -143,21 +155,31 @@ fn application_icon(path: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub(crate) async fn get_quick_launch_icon(window: WebviewWindow, expected_app: String) -> Result<String, String> {
+pub(crate) async fn get_quick_launch_icon(
+    window: WebviewWindow,
+    expected_app: String,
+) -> Result<String, String> {
     let path = selected_app(&window, expected_app)?;
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let icon = {
-        let (send, mut receive) = tauri::async_runtime::channel(1);
-        window.run_on_main_thread(move || {
-            #[cfg(target_os = "linux")]
-            use linux::application_icon;
-            let _ = send.try_send(application_icon(&path));
-        }).map_err(|err| err.to_string())?;
-        receive.recv().await.flatten()
-    };
+    #[cfg(target_os = "linux")]
+    return linux::load_application_icon(&window, path).await;
+    #[cfg(not(target_os = "linux"))]
+    load_application_icon(path).await
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn load_application_icon(path: String) -> Result<String, String> {
+    // Keep the AppKit objects local to one worker and its autorelease pool.
+    // Only the encoded PNG leaves it. No file checks on the UI thread.
+    #[cfg(target_os = "macos")]
+    let icon = tauri::async_runtime::spawn_blocking(move || {
+        objc2::rc::autoreleasepool(|_| application_icon(&path))
+    })
+    .await
+    .map_err(|err| err.to_string())?;
     #[cfg(windows)]
     let icon = tauri::async_runtime::spawn_blocking(move || windows::application_icon(&path))
-        .await.map_err(|err| err.to_string())?;
+        .await
+        .map_err(|err| err.to_string())?;
     icon.ok_or_else(|| "Application icon is unavailable".into())
 }
 
@@ -194,10 +216,13 @@ pub(crate) async fn choose_app(app: AppHandle, title: String) -> Result<(), Stri
         }).map_err(|err| err.to_string())?;
 
         if let Some(path) = receive.recv().await.ok_or("Application picker closed")? {
-            if !is_application(std::path::Path::new(&path)) {
+            let path = tauri::async_runtime::spawn_blocking(move || {
+                is_application(std::path::Path::new(&path)).then_some(path)
+            }).await.map_err(|e| e.to_string())?;
+            let Some(path) = path else {
                 return Err("Select a macOS application bundle".into());
-            }
-            save_app(&app, Some(path))?;
+            };
+            save_app(&app, Some(path)).await?;
         }
         Ok(())
     }
@@ -210,7 +235,7 @@ pub(crate) async fn choose_app(app: AppHandle, title: String) -> Result<(), Stri
         let path = tauri::async_runtime::spawn_blocking(move || windows::choose_app(owner, &title))
             .await.map_err(|err| err.to_string())??;
         if let Some(path) = path {
-            save_app(&app, Some(path))?;
+            save_app(&app, Some(path)).await?;
         }
         Ok(())
     }
@@ -222,15 +247,15 @@ pub(crate) async fn choose_app(app: AppHandle, title: String) -> Result<(), Stri
             let _ = send.try_send(linux::choose_app(&owner, &title));
         }).map_err(|err| err.to_string())?;
         if let Some(path) = receive.recv().await.ok_or("Application picker closed")?? {
-            save_app(&app, Some(path))?;
+            save_app(&app, Some(path)).await?;
         }
         Ok(())
     }
 }
 
 #[tauri::command]
-pub(crate) fn clear_app(app: AppHandle) -> Result<(), String> {
-    save_app(&app, None)
+pub(crate) async fn clear_app(app: AppHandle) -> Result<(), String> {
+    save_app(&app, None).await
 }
 
 #[tauri::command]

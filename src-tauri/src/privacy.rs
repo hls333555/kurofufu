@@ -210,6 +210,7 @@ mod win_impl {
 #[cfg(target_os = "macos")]
 mod mac_impl {
     use objc2::MainThreadMarker;
+    use objc2_app_kit::NSWorkspace;
     use std::ffi::c_void;
     use std::sync::mpsc;
     use tauri::AppHandle;
@@ -224,9 +225,7 @@ mod mac_impl {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         fn AXIsProcessTrusted() -> bool;
-        fn AXUIElementCreateSystemWide() -> *mut c_void;
         fn AXUIElementCreateApplication(pid: i32) -> *mut c_void;
-        fn AXUIElementGetPid(element: *const c_void, pid: *mut i32) -> i32;
         fn AXUIElementCopyAttributeValue(
             element: *mut c_void,
             attribute: *const c_void,
@@ -275,26 +274,19 @@ mod mac_impl {
     }
 
     fn focused_application_pid(_main_thread: MainThreadMarker) -> Option<i32> {
-        unsafe {
-            let system = AXUIElementCreateSystemWide();
-            if system.is_null() {
-                return None;
-            }
-            // Even AXFocusedApplication can resolve the local focused WebKit element.
-            let application = copy_attribute(system, "AXFocusedApplication");
-            CFRelease(system);
-            if application.is_null() {
-                return None;
-            }
-            let mut pid = 0;
-            let result = AXUIElementGetPid(application, &mut pid);
-            CFRelease(application);
-            (result == 0).then_some(pid)
-        }
+        // System-wide AX focus discovery can synchronously enter our own WebKit
+        // view and stall the first popup close. Only ask AppKit for the PID here.
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map(|application| application.processIdentifier())
+    }
+
+    fn can_query_focus(pid: i32) -> bool {
+        pid > 0 && pid as u32 != std::process::id() && MainThreadMarker::new().is_none()
     }
 
     unsafe fn external_focused_element(pid: i32) -> *mut c_void {
-        if pid <= 0 || pid as u32 == std::process::id() {
+        if !can_query_focus(pid) {
             return std::ptr::null_mut();
         }
         let application = AXUIElementCreateApplication(pid);
@@ -336,8 +328,7 @@ mod mac_impl {
                 return false;
             }
         }
-        // Only system-wide discovery runs on the UI thread. External AX requests
-        // can block on another application, so the watcher performs those itself.
+        // Keep all AX messaging on the watcher and restricted to other apps.
         let (send, receive) = mpsc::sync_channel(1);
         if app
             .run_on_main_thread(move || {
@@ -361,6 +352,8 @@ mod mac_impl {
             assert!(MainThreadMarker::new().is_none());
             assert!(external_focused_element(std::process::id() as i32).is_null());
             assert!(external_focused_element(0).is_null());
+            assert!(external_focused_element(-1).is_null());
+            assert!(can_query_focus(1));
         })
         .join()
         .unwrap();

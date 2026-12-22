@@ -13,8 +13,10 @@ mod mcp;
 mod obs;
 mod privacy;
 mod quick_launch;
+mod settings_writer;
 mod tray;
 mod updater;
+mod window_motion;
 #[cfg(windows)]
 mod win7_layered;
 #[cfg(windows)]
@@ -77,6 +79,28 @@ pub fn window_dimensions(layout: &str, scale: f64, card_height: u8) -> (f64, f64
     )
 }
 
+// macOS restores the bare pet first. Persist its top even while a session
+// card is visible, so rebuilding the card cannot lift the pet a second time.
+#[cfg(target_os = "macos")]
+fn mac_saved_top(bottom: i32, layout: &str, scale: f64, sf: f64, shift: Option<(i32, i32)>) -> i32 {
+    let bottom = shift.filter(|(last, _)| *last == bottom).map_or(bottom, |(_, original)| original);
+    let (_, bare_height) = window_dimensions(layout, scale, 0);
+    bottom - (bare_height * sf).round() as i32
+}
+
+#[cfg(target_os = "macos")]
+fn mac_saved_position(win: &tauri::WebviewWindow) -> Option<PhysicalPosition<i32>> {
+    let mut pos = win.outer_position().ok()?;
+    let bottom = pos.y + win.outer_size().ok()?.height as i32;
+    let sf = win.scale_factor().ok()?;
+    let state = win.state::<AppState>();
+    let shift = *state.prompt_lift.lock().unwrap();
+    let s = state.settings.lock().unwrap();
+    pos.y = mac_saved_top(bottom, &s.keyboard_layout, s.scale, sf, shift);
+    Some(pos)
+}
+
+#[cfg(not(target_os = "macos"))]
 fn saved_pet_y(window: &tauri::WebviewWindow, x: i32, y: i32, settings: &AppSettings) -> i32 {
     if settings.session_card_height() == 0 {
         return y;
@@ -241,12 +265,19 @@ fn resize_window_anchored_bottom_right(
         if new_x != pos.x || new_y != pos.y {
             let _ = win.set_position(PhysicalPosition::new(new_x, new_y));
         }
+        // Callers persist the returned coordinates for the next launch.
+        #[cfg(target_os = "macos")]
+        let new_y = mac_saved_top(new_y + new_ph, layout, scale, sf,
+            *win.state::<AppState>().prompt_lift.lock().unwrap());
         return Some((new_x, new_y));
     }
     None
 }
 
 pub fn is_pet_visible(app: &AppHandle) -> bool {
+    if window_motion::pet_hiding() {
+        return false;
+    }
     #[cfg(windows)]
     if win_needs_win7_ulw() {
         return win7_layered::is_visible();
@@ -287,17 +318,15 @@ pub fn set_pet_visible(app: &AppHandle, visible: bool) {
 
     if let Some(win) = app.get_webview_window("main") {
         if visible {
-            let _ = win.show();
+            window_motion::show(&win);
             #[cfg(windows)]
             if on_top {
                 win_gentle_reassert_topmost(&win);
             }
         } else {
-            let _ = win.hide();
+            window_motion::hide(&win);
         }
-        if let Ok(visible) = win.is_visible() {
-            tray::sync_visibility_checkmark(visible);
-        }
+        tray::sync_visibility_checkmark(is_pet_visible(app));
     }
     codex_popup::reposition(app);
 }
@@ -331,6 +360,8 @@ pub fn run_mcp_stdio() -> bool {
 }
 
 pub struct AppState {
+    writer: settings_writer::SettingsWriter,
+    tail_mode_revision: Arc<AtomicU64>,
     pub settings: Arc<Mutex<AppSettings>>,
     pub menu_open: Arc<AtomicBool>,
     twin_tail_picker_bounds: Arc<Mutex<Option<TwinTailPickerBounds>>>,
@@ -447,8 +478,36 @@ fn get_game_active() -> bool {
     game_detect::is_game_active()
 }
 
+// Report the latest state on the event loop. A drag or another edit may
+// have completed while the background job was waiting for disk or a worker.
+async fn publish_settings(app: &AppHandle, resize: bool) -> Result<AppSettings, String> {
+    let (send, mut receive) = tauri::async_runtime::channel(1);
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let updated = handle.state::<AppState>().settings.lock().unwrap().clone();
+        if resize {
+            if let Some(win) = handle.get_webview_window("main") {
+                resize_window_anchored_bottom_right(
+                    &win,
+                    &updated.keyboard_layout,
+                    updated.scale,
+                    updated.session_card_height(),
+                );
+                reposition_context_menu_if_open(&handle);
+            }
+        }
+        let result = handle
+            .emit("kuro-settings", &updated)
+            .map(|_| updated)
+            .map_err(|e| e.to_string());
+        let _ = send.try_send(result);
+    })
+    .map_err(|e| e.to_string())?;
+    receive.recv().await.ok_or("Window closed")?
+}
+
 #[tauri::command]
-fn set_quota_access(
+async fn set_quota_access(
     app: AppHandle,
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
@@ -457,27 +516,93 @@ fn set_quota_access(
     if !matches!(window.label(), "main" | "menu") {
         return Err("Unexpected window".into());
     }
-    let (updated, resize) = {
-        let mut settings = state.settings.lock().unwrap();
-        let before = settings.session_card_height();
-        let enabled = settings.codex_quota_enabled();
-        settings.change_quota(action, try_save_settings);
-        if enabled != settings.codex_quota_enabled() {
-            companion::agent_quota::invalidate();
-        }
-        (settings.clone(), before != settings.session_card_height())
-    };
-    if resize {
-        if let Some(win) = app.get_webview_window("main") {
-            resize_window_anchored_bottom_right(&win, &updated.keyboard_layout, updated.scale, updated.session_card_height());
-            reposition_context_menu_if_open(&app);
-        }
-    }
-    app.emit("kuro-settings", updated).map_err(|e| e.to_string())
+    let pending = matches!(
+        action,
+        config::QuotaAction::Disable | config::QuotaAction::Decline
+    )
+    .then(companion::agent_quota::pause_for_revocation);
+    let resize = state
+        .writer
+        .checked(move |live| {
+            let _pending = pending;
+            let mut next = live.lock().unwrap().clone();
+            next.change_quota(action, try_save_settings);
+            let mut settings = live.lock().unwrap();
+            let before = settings.session_card_height();
+            let enabled = settings.codex_quota_enabled();
+            settings.preserve_quota(&next);
+            if enabled != settings.codex_quota_enabled() {
+                companion::agent_quota::invalidate();
+            }
+            Ok(before != settings.session_card_height())
+        })
+        .await?;
+    publish_settings(&app, resize).await.map(|_| ())
 }
 
 #[tauri::command]
-fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSettings) -> AppSettings {
+async fn toggle_companion(app: AppHandle) -> Result<AppSettings, String> {
+    // A restart must wait for the previous observer and listener to finish,
+    // including publication of the empty list. Never join them on the UI thread.
+    static TRANSITION: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+    let _transition = TRANSITION.lock().await;
+    // Two clicks while the first shutdown is pending must still toggle twice.
+    let state = app.state::<AppState>();
+    let enabled = !state.settings.lock().unwrap().companion_enabled;
+    let handle = app.clone();
+    let service = tauri::async_runtime::spawn_blocking(move || companion::sync_setting(&handle, enabled));
+    // Confirm startup only once bound. Hide and save a disabled mode right
+    // away, even when the observer is still finishing a large history scan.
+    let (active, stopping) = if enabled {
+        (service.await.map_err(|e| e.to_string())?, None)
+    } else {
+        (false, Some(service))
+    };
+    let resize = {
+        let mut s = state.settings.lock().unwrap();
+        let before = s.session_card_height();
+        let quota = s.codex_quota_enabled();
+        s.companion_enabled = active;
+        if quota != s.codex_quota_enabled() {
+            companion::agent_quota::invalidate();
+        }
+        state.writer.save();
+        before != s.session_card_height()
+    };
+    let result = publish_settings(&app, resize).await;
+    if let Some(stop) = stopping {
+        stop.await.map_err(|e| e.to_string())?;
+    }
+    result
+}
+
+#[tauri::command]
+async fn toggle_autostart(app: AppHandle) -> Result<AppSettings, String> {
+    let state = app.state::<AppState>();
+    let result = state
+        .writer
+        .checked(|live| {
+            let next = !live.lock().unwrap().autostart;
+            set_windows_autostart(next)?;
+            let snapshot = {
+                let mut s = live.lock().unwrap();
+                s.autostart = next;
+                s.clone()
+            };
+            try_save_settings(&snapshot).map_err(|e| e.to_string())
+        })
+        .await;
+    let current = publish_settings(&app, false).await?;
+    result.map(|_| current)
+}
+
+#[tauri::command]
+fn update_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut patch: AppSettings,
+    tail_mode: Option<String>,
+) -> AppSettings {
     patch.scale = patch.scale.clamp(0.20, 1.50);
     patch.lock_appearance();
     if patch.mcp_port == 0 {
@@ -491,35 +616,29 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
     }
     patch.keyboard_layout = normalize_keyboard_layout(&patch.keyboard_layout);
     patch.keyboard_orientation = normalize_keyboard_orientation(&patch.keyboard_orientation);
-    patch.twin_tail_key_mode = normalize_twin_tail_key_mode(&patch.twin_tail_key_mode);
-    patch.twin_tail_key_ids = normalize_twin_tail_key_ids(&patch.twin_tail_key_ids);
     patch.collar_color = config::normalize_collar_color(&patch.collar_color);
     patch.headphone_mode = config::normalize_headphone_mode(&patch.headphone_mode);
     patch.fps_cap = config::normalize_fps_cap(patch.fps_cap);
     patch.language = config::normalize_language(&patch.language);
 
-    let (prev_autostart, prev_scale, prev_layout, prev_obs_hide, prev_card_height) = {
+    let (prev_scale, prev_layout, prev_obs_hide, prev_card_height) = {
         let s = state.settings.lock().unwrap();
+        patch.companion_enabled = s.companion_enabled;
         patch.session_header_visible = s.session_header_visible;
         patch.quota_bar_visible = s.quota_bar_visible;
         patch.quota_prompt_height = s.quota_prompt_height;
         patch.update_height = s.update_height;
         patch.preserve_quota(&s);
         (
-            s.autostart,
             s.scale,
             s.keyboard_layout.clone(),
             s.obs_enabled && s.obs_hide_pet,
             s.session_card_height(),
         )
     };
-    if patch.autostart != prev_autostart {
-        let _ = set_windows_autostart(patch.autostart);
-    }
 
     state.mcp_enabled.store(patch.mcp_is_enabled(), Ordering::Relaxed);
     obs::sync_obs_server(&app, patch.obs_enabled, patch.obs_port);
-    patch.companion_enabled = companion::sync_setting(&app, patch.companion_enabled);
 
     let next_obs_hide = patch.obs_enabled && patch.obs_hide_pet;
     if next_obs_hide != prev_obs_hide && !state.paused_guard.load(Ordering::Relaxed) {
@@ -544,8 +663,17 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
 
     {
         let mut s = state.settings.lock().unwrap();
+        patch.companion_enabled = s.companion_enabled;
         patch.preserve_quota(&s);
+        patch.autostart = s.autostart;
         patch.quick_launch_app.clone_from(&s.quick_launch_app);
+        patch.twin_tail_key_ids.clone_from(&s.twin_tail_key_ids);
+        patch.twin_tail_key_mode = if let Some(mode) = tail_mode {
+            state.tail_mode_revision.fetch_add(1, Ordering::Release);
+            normalize_twin_tail_key_mode(&mode)
+        } else {
+            s.twin_tail_key_mode.clone()
+        };
         #[cfg(target_os = "macos")]
         {
             // Display placement is changed by the native menu and window drag, not by web settings.
@@ -558,16 +686,17 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
         #[cfg(windows)]
         {
             patch.windows_display_id = s.windows_display_id.clone();
-            if !size_changed {
-                patch.x = s.x;
-                patch.y = s.y;
-            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        if !size_changed {
+            patch.x = s.x;
+            patch.y = s.y;
         }
         if s.codex_quota_enabled() != patch.codex_quota_enabled() {
             companion::agent_quota::invalidate();
         }
         *s = patch.clone();
-        save_settings(&s);
+        state.writer.save();
     }
     let _ = app.emit("kuro-settings", patch.clone());
     if size_changed {
@@ -785,7 +914,7 @@ async fn open_context_menu(app: AppHandle) -> Result<(), String> {
                             if win_is_menu_still_focused(&w) {
                                 return;
                             }
-                            let _ = w.hide();
+                            window_motion::hide(&w);
                         }
                         state.menu_open.store(false, Ordering::Relaxed);
                         schedule_side_menu_idle_destroy(app_ev.clone());
@@ -794,7 +923,7 @@ async fn open_context_menu(app: AppHandle) -> Result<(), String> {
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     if let Some(w) = app_ev.get_webview_window("menu") {
-                        let _ = w.hide();
+                        window_motion::hide(&w);
                     }
                     app_ev
                         .state::<AppState>()
@@ -815,7 +944,7 @@ async fn open_context_menu(app: AppHandle) -> Result<(), String> {
     let _ = menu_win.set_size(Size::Logical(LogicalSize::new(lw, lh)));
     let _ = menu_win.set_position(PhysicalPosition::new(mx, my));
     let _ = menu_win.set_always_on_top(true);
-    let _ = menu_win.show();
+    window_motion::show(&menu_win);
     let _ = menu_win.set_focus();
     let _ = app.emit("kuro-menu-opened", ());
     Ok(())
@@ -824,7 +953,7 @@ async fn open_context_menu(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn close_context_menu(app: AppHandle) {
     if let Some(menu_win) = app.get_webview_window("menu") {
-        let _ = menu_win.hide();
+        window_motion::hide(&menu_win);
     }
     app.state::<AppState>()
         .menu_open
@@ -895,23 +1024,44 @@ fn set_codex_stack_bounds(
     codex_popup::reposition(&app);
 }
 
+// The tray remains interactive while a custom key selection is queued or
+// being written. Keep the keys, but respect a newer explicit mode choice.
+fn persist_tail_selection(
+    live: &Mutex<AppSettings>,
+    revision: &AtomicU64,
+    requested: u64,
+    key_ids: &[String],
+    write: impl FnOnce(&AppSettings) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let mut updated = live.lock().unwrap().clone();
+    if revision.load(Ordering::Acquire) == requested {
+        updated.twin_tail_key_mode = "custom".into();
+    }
+    updated.twin_tail_key_ids = normalize_twin_tail_key_ids(key_ids);
+    write(&updated).map_err(|error| format!("保存自定义尾巴按键失败: {error}"))?;
+    let mut settings = live.lock().unwrap();
+    if revision.load(Ordering::Acquire) == requested {
+        settings.twin_tail_key_mode = updated.twin_tail_key_mode;
+    }
+    settings.twin_tail_key_ids = updated.twin_tail_key_ids;
+    Ok(())
+}
+
 #[tauri::command]
-fn save_twin_tail_picker_selection(
+async fn save_twin_tail_picker_selection(
     app: AppHandle,
     state: State<'_, AppState>,
     key_ids: Vec<String>,
 ) -> Result<AppSettings, String> {
-    let updated = {
-        let mut settings = state.settings.lock().unwrap();
-        let mut updated = settings.clone();
-        updated.twin_tail_key_mode = "custom".to_string();
-        updated.twin_tail_key_ids = normalize_twin_tail_key_ids(&key_ids);
-        try_save_settings(&updated).map_err(|error| format!("保存自定义尾巴按键失败: {error}"))?;
-        *settings = updated.clone();
-        updated
-    };
-    let _ = app.emit("kuro-settings", updated.clone());
-    Ok(updated)
+    let revision = state.tail_mode_revision.clone();
+    let requested = revision.load(Ordering::Acquire);
+    state
+        .writer
+        .checked(move |live| {
+            persist_tail_selection(live, &revision, requested, &key_ids, try_save_settings)
+        })
+        .await?;
+    publish_settings(&app, false).await
 }
 
 #[tauri::command]
@@ -1156,7 +1306,7 @@ fn save_window_pos(app: AppHandle) {
         let Some(win) = handle.get_webview_window("main") else {
             return;
         };
-        let Ok(position) = win.outer_position() else {
+        let Some(position) = mac_saved_position(&win) else {
             return;
         };
         let state = handle.state::<AppState>();
@@ -1171,7 +1321,7 @@ fn save_window_pos(app: AppHandle) {
             }
             settings.x = Some(position.x);
             settings.y = Some(position.y);
-            save_settings(&settings);
+            state.writer.save();
             unpinned.then(|| settings.clone())
         };
         if let Some(settings) = unpinned {
@@ -1189,7 +1339,7 @@ fn save_window_pos(app: AppHandle, state: State<'_, AppState>) {
             let mut s = state.settings.lock().unwrap();
             s.x = Some(pos.x);
             s.y = Some(pos.y);
-            save_settings(&s);
+            state.writer.save();
         }
     }
 }
@@ -1200,8 +1350,10 @@ fn reset_position(app: AppHandle) {
 }
 
 #[tauri::command]
-fn create_desktop_shortcut() -> Result<String, String> {
-    config::create_desktop_shortcut()
+async fn create_desktop_shortcut() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(config::create_desktop_shortcut)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -1214,11 +1366,9 @@ pub fn reload_and_emit_all(app: &AppHandle) {
     let fufus = all_fufus();
     let state = app.state::<AppState>();
 
-    let (disk_settings, size_changed, top_changed, display_changed) = {
-        let mut s = state.settings.lock().unwrap();
-        let mut disk_settings = load_settings();
+    let changes = state.writer.reload(load_settings, |s, mut disk_settings| {
         if s.quota_save_error.is_some() {
-            disk_settings.preserve_quota(&s);
+            disk_settings.preserve_quota(s);
         }
         disk_settings.session_header_visible = s.session_header_visible;
         disk_settings.quota_bar_visible = s.quota_bar_visible;
@@ -1239,6 +1389,10 @@ pub fn reload_and_emit_all(app: &AppHandle) {
         let display_changed = false;
         *s = disk_settings.clone();
         (disk_settings, sc, tc, display_changed)
+    });
+    let Some((disk_settings, size_changed, top_changed, display_changed)) = changes else {
+        let _ = app.emit("kuro-fufus", fufus);
+        return;
     };
     state
         .mcp_enabled
@@ -1317,7 +1471,7 @@ pub fn apply_scale_and_save(app: &AppHandle, scale: f64) {
             s.x = Some(nx);
             s.y = Some(ny);
         }
-        save_settings(&s);
+        state.writer.save();
         s.clone()
     };
     let _ = app.emit("kuro-settings", updated);
@@ -1340,7 +1494,7 @@ pub fn apply_keyboard_layout_and_save(app: &AppHandle, layout: &str) {
             s.x = Some(nx);
             s.y = Some(ny);
         }
-        save_settings(&s);
+        state.writer.save();
         s.clone()
     };
     let _ = app.emit("kuro-settings", updated);
@@ -1352,7 +1506,7 @@ pub fn apply_keyboard_orientation_and_save(app: &AppHandle, orientation: &str) {
     let updated = {
         let mut s = state.settings.lock().unwrap();
         s.keyboard_orientation = normalized;
-        save_settings(&s);
+        state.writer.save();
         s.clone()
     };
     let _ = app.emit("kuro-settings", updated);
@@ -1364,7 +1518,8 @@ pub fn apply_twin_tail_key_mode_and_save(app: &AppHandle, mode: &str) {
     let updated = {
         let mut s = state.settings.lock().unwrap();
         s.twin_tail_key_mode = normalized;
-        save_settings(&s);
+        state.tail_mode_revision.fetch_add(1, Ordering::Release);
+        state.writer.save();
         s.clone()
     };
     let _ = app.emit("kuro-settings", updated);
@@ -1378,12 +1533,13 @@ pub fn reset_window_position(app: &AppHandle) {
             return;
         };
         let state = handle.state::<AppState>();
-        let mut settings = state.settings.lock().unwrap();
-        if macos_window::place(&win, settings.display_id.as_deref()) {
-            if let Ok(position) = win.outer_position() {
+        let preferred = state.settings.lock().unwrap().display_id.clone();
+        if macos_window::place(&win, preferred.as_deref()) {
+            if let Some(position) = mac_saved_position(&win) {
+                let mut settings = state.settings.lock().unwrap();
                 settings.x = Some(position.x);
                 settings.y = Some(position.y);
-                save_settings(&settings);
+                state.writer.save();
             }
         }
     });
@@ -1428,7 +1584,7 @@ pub fn reset_window_position(app: &AppHandle) {
         let mut s = state.settings.lock().unwrap();
         s.x = Some(target_x);
         s.y = Some(target_y);
-        save_settings(&s);
+        state.writer.save();
     }
 }
 
@@ -1872,8 +2028,37 @@ fn twin_tail_picker_captures_cursor(
 }
 
 #[cfg(test)]
-mod twin_tail_picker_hit_tests {
-    use super::{twin_tail_picker_captures_cursor, TwinTailPickerBounds};
+mod twin_tail_picker_tests {
+    use super::*;
+
+    #[test]
+    fn saving_keys_keeps_a_later_tray_mode_even_if_it_changes_during_io() {
+        let live = Mutex::new(AppSettings::default());
+        let revision = AtomicU64::new(0);
+        let keys = vec!["A".to_string()];
+        persist_tail_selection(&live, &revision, 0, &keys, |pending| {
+            assert_eq!(pending.twin_tail_key_mode, "custom");
+            let mut s = live.try_lock().expect("saving must release settings");
+            s.twin_tail_key_mode = "off".into();
+            revision.fetch_add(1, Ordering::Release);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(live.lock().unwrap().twin_tail_key_mode, "off");
+        assert_eq!(live.lock().unwrap().twin_tail_key_ids, ["a"]);
+        persist_tail_selection(&live, &revision, 0, &keys, |pending| {
+            assert_eq!(pending.twin_tail_key_mode, "off");
+            Ok(())
+        })
+        .unwrap();
+        assert!(persist_tail_selection(&live, &revision, 1, &[], |_| {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        })
+        .is_err());
+        assert_eq!(live.lock().unwrap().twin_tail_key_ids, ["a"]);
+        persist_tail_selection(&live, &revision, 1, &keys, |_| Ok(())).unwrap();
+        assert_eq!(live.lock().unwrap().twin_tail_key_mode, "custom");
+    }
 
     #[test]
     fn captures_picker_controls_and_keyboard_only_while_open() {
@@ -1885,9 +2070,15 @@ mod twin_tail_picker_hit_tests {
         assert!(twin_tail_picker_captures_cursor(bounds, 0.87, 0.05, false));
         assert!(twin_tail_picker_captures_cursor(bounds, 0.5, 0.8, true));
         assert!(twin_tail_picker_captures_cursor(bounds, 0.9775, 0.12, true));
-        assert!(twin_tail_picker_captures_cursor(bounds, 0.9775, 0.12, false));
-        assert!(twin_tail_picker_captures_cursor(bounds, 0.9775, 0.152, false));
-        assert!(!twin_tail_picker_captures_cursor(bounds, 0.961, 0.081, true));
+        assert!(twin_tail_picker_captures_cursor(
+            bounds, 0.9775, 0.12, false
+        ));
+        assert!(twin_tail_picker_captures_cursor(
+            bounds, 0.9775, 0.152, false
+        ));
+        assert!(!twin_tail_picker_captures_cursor(
+            bounds, 0.961, 0.081, true
+        ));
         assert!(!twin_tail_picker_captures_cursor(bounds, 0.955, 0.12, true));
         assert!(!twin_tail_picker_captures_cursor(bounds, 0.5, 0.8, false));
         assert!(!twin_tail_picker_captures_cursor(bounds, 0.99, 0.05, true));
@@ -2552,6 +2743,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(AppState {
+            writer: settings_writer::SettingsWriter::start(settings_arc.clone()),
+            tail_mode_revision: Arc::new(AtomicU64::new(0)),
             settings: settings_arc,
             menu_open,
             twin_tail_picker_bounds: Arc::new(Mutex::new(None)),
@@ -2581,7 +2774,7 @@ pub fn run() {
             if companion_start_failed {
                 let mut settings = settings_for_setup.lock().unwrap();
                 settings.companion_enabled = false;
-                save_settings(&settings);
+                handle.state::<AppState>().writer.save();
                 s.companion_enabled = false;
             }
 
@@ -2668,7 +2861,7 @@ pub fn run() {
                     macos_window::configure_fullscreen(&win, s.always_on_top);
                     match (s.display_id.as_deref(), s.x, s.y) {
                         (None, Some(x), Some(y)) => {
-                            let _ = win.set_position(PhysicalPosition::new(x, saved_pet_y(&win, x, y, &s)));
+                            let _ = win.set_position(PhysicalPosition::new(x, y));
                         }
                         (preferred, _, _) => {
                             macos_window::place(&win, preferred);
@@ -2773,9 +2966,11 @@ pub fn run() {
             companion::agent_quota::get_agent_quota,
             companion::agent_quota::get_agent_quota_error,
             codex_popup::set_agent_quota_tip,
+            window_motion::finish_window_hide,
             codex_popup::get_agent_quota_tip,
             companion::get_companion_setup,
             companion::open_codex_thread,
+            codex_popup::prepare_codex_popup,
             codex_popup::set_codex_popup,
             codex_popup::get_codex_popup,
             codex_popup::close_codex_popup,
@@ -2786,6 +2981,8 @@ pub fn run() {
             get_obs_url,
             get_app_version,
             update_settings,
+            toggle_companion,
+            toggle_autostart,
             set_quota_access,
             quick_launch::choose_app,
             quick_launch::clear_app,
@@ -2818,8 +3015,13 @@ pub fn run() {
             open_release_page,
             quit_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running KuroFufu");
+        .build(tauri::generate_context!())
+        .expect("error while running KuroFufu")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<AppState>().writer.flush();
+            }
+        });
 }
 
 #[cfg(all(test, windows))]
@@ -2962,6 +3164,26 @@ mod windows_zorder_tests {
 #[cfg(test)]
 mod side_menu_layout_tests {
     use super::{compute_side_menu_pos, window_dimensions};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_position_survives_restarts_with_different_card_heights() {
+        for layout in ["65", "108"] {
+            for scale in [0.2, 0.66, 1.0, 1.5] {
+                for sf in [1.0, 2.0] {
+                    let height = |card| (window_dimensions(layout, scale, card).1 * sf).round() as i32;
+                    for card in [0, 28, 44, 60, 190] {
+                        let top = 2770 - height(card);
+                        let saved = super::mac_saved_top(top + height(card), layout, scale, sf, None);
+                        assert_eq!(saved + height(0), 2770);
+                    }
+                }
+            }
+        }
+        let shift = Some((2860, 2770));
+        assert_eq!(super::mac_saved_top(2860, "65", 0.66, 2.0, shift), 2190);
+        assert_eq!(super::mac_saved_top(2870, "65", 0.66, 2.0, shift), 2290);
+    }
 
     #[test]
     fn smaller_avatar_reserves_room_for_a_full_height_session_card() {

@@ -447,6 +447,8 @@ export class KuroFufuEngine {
 
   public setAgentQuota(sample: AgentQuota | null): void {
     this.quotaMotion.receive(this.privacyMode ? null : sample);
+    // Discard unfinished sweeps, but let a gesture already playing fade out.
+    if (this.quotaMotion.isLow) this.pointerGaze = null;
   }
 
   private prioritizeCompanionInput(now = performance.now()): void {
@@ -1192,7 +1194,7 @@ export class KuroFufuEngine {
       && this.lastActivityAt === this.companionTypedAt && now - this.companionTypedAt >= 650
       && this.hasCompletedWritingLine();
     const active = this.updateMotion.moving || this.companionResult === 'error' || this.companionDizzyAt !== null || this.pointerDizzyAt !== null
-      || this.companionSweatAt !== null || this.fufuMotion?.hasHeldInput
+      || this.companionSweatAt !== null || this.fufuMotion?.hasHeldInput || this.fufuMotion?.transitioningLowPet
       || (!reviewingFinishedCode && now - this.lastActivityAt < IDLE_RENDER_AFTER_MS);
 
     if (this.sleepAmount > 0.96) {
@@ -2715,25 +2717,16 @@ export class KuroFufuEngine {
       if (this.mouseRightDown) held.add('right');
       if (this.mouseMiddleDown) held.add('middle');
       const is108 = this.keyboardLayout === '108';
-      const tailWagScale = this.companionResult === 'error' ? COMPANION_ERROR_TAIL_WAG_SCALE : 1;
       const companion = this.companion[0];
       const now = performance.now();
       const update = this.updateMotion.active ? this.updateMotion.sample(now,
         this.privacyMode || this.twinTailPickerActive,
         this.isResultProtected?.() ?? false) : undefined;
-      const pose = this.fufuMotion.update(this.lastDt, now, this.petEnergy, held, is108, {
+      const pose = this.fufuMotion.beginFrame(this.lastDt, now, this.petEnergy, held, is108, {
         x: this.cursorRelX * this.logicalW,
         y: this.cursorRelY * this.logicalH,
         movedAt: this.lastCursorEyeAt,
-      }, this.sleepAmount, Math.min(1, this.curiousAmount), tailWagScale, {
-        motion: this.quotaMotion,
-        reaction: this.companionResult || update?.exclusive ? 'result'
-          : this.companionDizzyAt !== null || this.pointerDizzyAt !== null ? 'dizzy'
-          : this.companionSweatAt !== null ? 'sweat' : undefined,
-        manual: this.twinTailPickerActive || now - this.companionInputAt < 2400,
-        task: companion?.status === 'reading' || companion?.status === 'working' || companion?.status === 'running'
-          || this.readingLift > 0 || this.companionWritingOpacity > 0 || this.companionRunOpacity > 0,
-      });
+      }, this.sleepAmount, Math.min(1, this.curiousAmount), this.quotaMotion.isLow);
       if (update) pose.update = update;
       const companionFaceAvailable = !update?.exclusive && !this.privacyMode && this.petEnergy < 0.25 && pose.sleep < 0.25
         && !pose.happy && !pose.mouseHeld && !pose.starEyes && !pose.annoyed;
@@ -2854,12 +2847,6 @@ export class KuroFufuEngine {
           sway: strength * Math.sin(angle),
           nod: strength * Math.cos(angle),
         };
-        const steady = this.companionDizzyRest ??= { ...pose };
-        if (strength > 0) {
-          for (const part of ['shift', 'bob', 'tilt', 'bobAmount', 'leftWag', 'rightWag', 'handSway'] as const) {
-            pose[part] += (steady[part] - pose[part]) * strength;
-          }
-        }
       } else if (companionFaceAvailable && this.pointerDizzyAt !== null && !pose.sweat && resultElapsed === null) {
         const elapsed = pose.now - this.pointerDizzyAt;
         const release = 1 - smoothstep(POINTER_DIZZY_DURATION_MS - POINTER_DIZZY_FADE_MS, POINTER_DIZZY_DURATION_MS, elapsed);
@@ -2896,6 +2883,25 @@ export class KuroFufuEngine {
           pose.eyeClose *= 1 - strength;
           pose.mouthOpen += (FUFU_STAR_MOUTH_OPEN - pose.mouthOpen) * strength;
           pose.blush = Math.max(pose.blush, 0.32 * strength);
+        }
+      }
+      const tailWagScale = 1 - (1 - COMPANION_ERROR_TAIL_WAG_SCALE) * (pose.errorTrouble ?? 0);
+      this.fufuMotion.finishFrame(pose, this.lastDt, tailWagScale, {
+        motion: this.quotaMotion,
+        reaction: this.companionResult || update?.exclusive ? 'result'
+          : this.companionDizzyAt !== null || this.pointerDizzyAt !== null ? 'dizzy'
+          : this.companionSweatAt !== null ? 'sweat' : undefined,
+        manual: this.twinTailPickerActive || now - this.companionInputAt < 2400,
+        task: companion?.status === 'reading' || companion?.status === 'working' || companion?.status === 'running'
+          || this.readingLift > 0 || this.companionWritingOpacity > 0 || this.companionRunOpacity > 0,
+      });
+      if (pose.dizzy && this.companionDizzyAt !== null) {
+        const { strength } = pose.dizzy;
+        const steady = this.companionDizzyRest ??= { ...pose };
+        if (strength > 0) {
+          for (const part of ['shift', 'bob', 'tilt', 'bobAmount', 'leftWag', 'rightWag', 'handSway'] as const) {
+            pose[part] += (steady[part] - pose[part]) * strength;
+          }
         }
       }
       const contactKeys = this.fufuMotion.contactKeys(pose);
@@ -2947,7 +2953,7 @@ export class KuroFufuEngine {
         this.drawKeyBubbles(ctx, faceBottom, panelLeft);
         this.drawMouseBadges(ctx);
       }, this.onFufuHeadRendered !== null, writing ? this.onCompanionWritingRendered : null);
-      if (this.trackPointerDizzy && pointerGaze && companionFaceAvailable && !this.twinTailPickerActive
+      if (this.trackPointerDizzy && !this.quotaMotion.isLow && pointerGaze && companionFaceAvailable && !this.twinTailPickerActive
           && resultElapsed === null && !pose.sweat && this.companionDizzyAt === null
           && pose.now >= this.pointerDizzyReadyAt && pose.now - this.lastCursorEyeAt <= POINTER_GAZE_RECENT_MS) {
         this.recordPointerGaze(pointerGaze, pose.now);

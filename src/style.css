@@ -435,7 +435,6 @@ html.win7-ulw-mode #collar-row {
   flex-direction: column;
   gap: 8px;
   z-index: 9999;
-  animation: toastPop 0.18s ease-out;
 }
 
 .twin-tail-picker-bar.hidden {
@@ -669,7 +668,6 @@ html.win7-ulw-mode #collar-row {
   font-size: 11.5px;
   line-height: 1.2;
   z-index: 9998;
-  animation: toastPop 0.2s ease-out;
 }
 
 #update-plug {
@@ -695,18 +693,6 @@ html.win7-ulw-mode #collar-row {
 }
 .update-toast[data-kind="update"] {
   min-width: min(246px, calc(100vw - 20px));
-  animation: updateOffer .36s cubic-bezier(.65, 0, .35, 1) .3s backwards;
-}
-.update-toast[data-kind="update"].leaving {
-  pointer-events: none;
-  animation: updateLeave .34s cubic-bezier(.65, 0, .35, 1) .04s forwards;
-}
-@keyframes updateOffer {
-  from { opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 4px) scale(.965); }
-  to { visibility: visible; pointer-events: auto; }
-}
-@keyframes updateLeave {
-  to { opacity: 0; transform: translate(-50%, 4px) scale(.965); }
 }
 .update-toast[data-kind="update"] .update-toast-text { font-weight: 630; margin-right: auto; }
 .update-toast[data-kind="installed"] { height: 36px; padding-inline: 16px; }
@@ -828,17 +814,6 @@ html.win7-ulw-mode #collar-row {
     width: 15px;
     height: 15px;
     font-size: 12px;
-  }
-}
-
-@keyframes toastPop {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -6px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
   }
 }
 
@@ -1182,18 +1157,48 @@ html.win7-ulw-mode .floating-side-menu {
 }
 
 .codex-stack::after { inset: var(--codex-layer-offset) min(8px, 2vw) auto; opacity: .78; }
-.codex-stack[data-expanded="true"]::before,
-.codex-stack[data-expanded="true"]::after,
+/* The rear cards tuck into the header. As for the popup, opacity leads
+   scale by 15% on entry and trails it by 15% on exit. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep only the rear cards composited so the header and rounded edges
+     don't flicker when the transition starts. */
+  .codex-stack::before, .codex-stack::after {
+    transform-origin: center bottom;
+    will-change: opacity, transform;
+    transition: opacity 93.5ms cubic-bezier(.3,.2,.7,.8) 40ms,
+                transform 93.5ms cubic-bezier(.3,.2,.7,.8) 56.5ms;
+  }
+  .codex-stack[data-rear-hidden]::before, .codex-stack[data-rear-hidden]::after {
+    transition: opacity 68ms cubic-bezier(.3,.2,.7,.8) 12ms,
+                transform 68ms cubic-bezier(.3,.2,.7,.8);
+  }
+  .codex-stack[data-rear-hidden]::before {
+    transform: translateY(calc(-2 * var(--codex-layer-offset))) scale(.92);
+  }
+  .codex-stack[data-rear-hidden]::after {
+    transform: translateY(calc(-1 * var(--codex-layer-offset))) scale(.96);
+  }
+}
+.codex-stack[data-rear-hidden]::before,
+.codex-stack[data-rear-hidden]::after { opacity: 0 !important; }
+
 .codex-stack:not([data-depth="3"])::before,
 .codex-stack[data-depth="0"]::after,
 .codex-stack[data-depth="1"]::after,
 .codex-stack-header[hidden] { display: none; }
 
 .codex-stack-panel {
+  --codex-highlight: #23373f;
+  --toggle-base: #d3fffd11;
+  --toggle-hover: #37525a;
+  --toggle-down: #1b333b;
+  --toggle-text: #c0d6d9;
+  --toggle-arrow: #a2c1c4;
+  --toggle-ink: #e1f9f5;
   position: relative;
   z-index: 1;
   overflow: hidden;
-  border: 1px solid #4a747b;
+  border: 1px solid #39616a;
   border-radius: 13px;
   background: #18252ef9;
   box-shadow: 0 5px 15px #03080d42;
@@ -1208,7 +1213,7 @@ html.win7-ulw-mode .floating-side-menu {
   gap: min(4px, 1vw);
 }
 
-.codex-stack-header button::before {
+.codex-stack-header .codex-stack-thread::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -1216,15 +1221,29 @@ html.win7-ulw-mode .floating-side-menu {
   pointer-events: none;
 }
 
-.codex-stack-panel:not([data-native-hover]) .codex-stack-header button:hover:not([data-pointer-activated])::before,
-.codex-stack-header button[data-header-hover]:not([data-pointer-activated])::before {
-  background: var(--codex-highlight, #294349);
+.codex-stack-panel:not([data-native-hover]) .codex-stack-header .codex-stack-thread:hover:not(:active, [data-pointer-activated])::before,
+.codex-stack-header .codex-stack-thread[data-header-hover]:not(:active, [data-pointer-activated])::before {
+  background: var(--codex-highlight);
+}
+
+.codex-stack-panel .codex-stack-header .codex-stack-thread:active::before {
+  background: #06102442;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .codex-stack-header .codex-stack-thread::before {
+    transition: background-color 95ms ease;
+  }
+  .codex-stack-header .codex-stack-thread:active::before { transition-duration: 35ms; }
+  .codex-stack-header .codex-stack-thread:active > :not(.codex-mode-bg) {
+    position: relative;
+    top: 1px;
+  }
 }
 
 .codex-popup-panel {
   height: 100%;
   color: #eaf7f6;
-  animation: codex-popup-rise .18s ease-out both;
 }
 
 .codex-popup-list {
@@ -1265,11 +1284,6 @@ html.win7-ulw-mode .floating-side-menu {
   border-radius: 6px;
   background: #492d36;
   font-size: 12px;
-}
-
-@keyframes codex-popup-rise {
-  from { transform: translateY(5px); opacity: .45; }
-  to { transform: translateY(0); opacity: 1; }
 }
 
 .codex-stack-thread {
@@ -1427,25 +1441,60 @@ html.win7-ulw-mode .floating-side-menu {
 
 .codex-stack-toggle {
   display: flex;
-  align-items: center;
-  gap: min(6px, 1.5vw);
   height: 27px;
   margin-right: min(8px, 2vw);
-  padding: 0 min(8px, 2vw);
+  padding: 0;
   border: 0;
   border-radius: 8px;
-  background: #2b4148;
-  color: #cae7e5;
+  background: transparent;
+  font-family: system-ui, sans-serif;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
   cursor: pointer;
 }
 
-.codex-stack-panel:not([data-native-hover]) .codex-stack-toggle:hover,
-.codex-stack-toggle[data-header-hover] { background: #385760; }
 .codex-stack-toggle[hidden] { display: none; }
+/* Only move the paint. WebKit must hit the same button through mouseup. */
+.codex-toggle-face {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: min(6px, 1.5vw);
+  padding: 0 min(8px, 2vw);
+  pointer-events: none;
+  border-radius: inherit;
+  color: var(--toggle-text);
+  background: var(--toggle-base);
+}
+.codex-stack-panel:not([data-native-hover]) .codex-stack-toggle:hover .codex-toggle-face,
+.codex-stack-toggle[data-header-hover] .codex-toggle-face,
+.codex-stack-toggle:focus-visible .codex-toggle-face {
+  color: var(--toggle-ink);
+  background: var(--toggle-hover);
+  --toggle-arrow: currentColor;
+}
+.codex-stack-panel .codex-stack-header .codex-stack-toggle:is(:active, [data-pressed]) .codex-toggle-face {
+  background: var(--toggle-down);
+  color: var(--toggle-ink);
+  box-shadow: inset 0 1px 3px #030c2138;
+  --toggle-arrow: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .codex-toggle-face { transition: background-color 100ms, color 100ms, box-shadow 100ms, transform 95ms; }
+  .codex-stack-toggle:is(:active, [data-pressed]) .codex-toggle-face {
+    transition-duration: 45ms;
+    transform: translateY(1px) scale(.955);
+  }
+}
+/* Keep the left edge still during a press, even with proportional system digits. */
+.codex-stack-count {
+  min-width: 0.75em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
 .codex-stack-chevron {
+  color: var(--toggle-arrow);
   width: 6px;
   height: 6px;
   margin-bottom: -3px;
@@ -1460,9 +1509,11 @@ html.win7-ulw-mode .floating-side-menu {
   z-index: 2;
   inset: calc(100% + 7px) 0 auto;
   padding: 8px 10px;
-  border: 1px solid #507d83;
+  border: 1px solid #344d55;
   border-radius: 9px;
-  background: #202f39;
+  background: #1c2a33;
+  color: #d5e4e7;
+  box-shadow: 0 3px 10px #050d172e;
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -1470,7 +1521,6 @@ html.win7-ulw-mode .floating-side-menu {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .codex-popup-panel { animation: none; }
   .codex-stack-thread[data-status="running"] .codex-stack-title {
     color: #bdf4e9;
   }
@@ -1536,8 +1586,8 @@ html.win7-ulw-mode .floating-side-menu {
   --quota-divider-opacity: 0;
 }
 
-.codex-stack-panel:not([data-native-hover]):has(.codex-stack-header button:hover:not([data-pointer-activated])),
-.codex-stack-panel:has(.codex-stack-header button[data-header-hover]:not([data-pointer-activated])) {
+.codex-stack-panel:not([data-native-hover]):has(.codex-stack-header .codex-stack-thread:hover:not([data-pointer-activated])),
+.codex-stack-panel:has(.codex-stack-header .codex-stack-thread[data-header-hover]:not([data-pointer-activated])) {
   --quota-divider-opacity: 0;
 }
 

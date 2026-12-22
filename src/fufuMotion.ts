@@ -32,6 +32,7 @@ type Tap = { vk: number; id: string; bias: number; at: number; heldAt: number; a
 type Point = { x: number; y: number };
 type CursorTarget = Point & { movedAt: number };
 const GRUMPY_DURATION_MS = 2370;
+const PET_RELEASE_MS = 420;
 const MASH_WINDOW_MS = 450;
 const MASH_KEY_COUNT = 10;
 const MASH_RESET_MS = 950;
@@ -77,6 +78,7 @@ export interface FufuPose {
   mouthOpen: number;
   blush: number;
   happy: boolean;
+  petRelease?: number;
   celebrating: boolean;
   bobAmount: number;
   reading?: { reach: number; scan: number; kind: CompanionReadingKind };
@@ -89,6 +91,13 @@ export interface FufuPose {
   errorFace?: number;
   errorElapsedMs?: number;
   errorLean?: number;
+}
+
+const blend = (from: number, to: number, speed: number, dt: number) => to + (from - to) * Math.exp(-speed * dt);
+interface MotionFrame extends FufuPose {
+  typing: boolean;
+  usingInput: boolean;
+  expressionCover: number;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -148,12 +157,21 @@ export class FufuMotion {
   private wagPhase = 0;
   private wagSpeed = 0.0042;
   private happyWag = 0;
+  private lastLowPetAt = -Infinity;
+  private lastQuotaLidAt = -Infinity;
+  private lowPet = 0;
+
+  public get transitioningLowPet(): boolean {
+    return this.lowPet > 0 && this.lowPet < 1;
+  }
   private readonly hairFlex = [0, 0];
   private mouthOpen = 0;
   private mouseX = 0.5;
   private lastKeyAt = -Infinity;
   private privacy = false;
-  private grumpy: { at: number; kind: 'wake' | 'typing' } | null = null;
+  private grumpy: {
+    at: number; kind: 'wake' | 'typing'; lastFrame: number; phase: number; scale?: number;
+  } | null = null;
   private lastMashAt = -Infinity;
 
   public clearKeys(): void {
@@ -173,6 +191,9 @@ export class FufuMotion {
     if (this.privacy === active) return;
     this.privacy = active;
     if (active) {
+      this.lastLowPetAt = -Infinity;
+      this.lastQuotaLidAt = -Infinity;
+      this.lowPet = 0;
       this.clearGrumpy();
       this.clearKeys();
       this.buttons.clear();
@@ -183,7 +204,7 @@ export class FufuMotion {
 
   public showGrumpy(now: number, kind: 'wake' | 'typing'): void {
     if (this.privacy || this.isGrumpy(now)) return;
-    this.grumpy = { at: now, kind };
+    this.grumpy = { at: now, kind, lastFrame: now, phase: 0 };
   }
 
   public isGrumpy(now: number): boolean {
@@ -341,7 +362,16 @@ export class FufuMotion {
     dt: number, now: number, petEnergy: number, heldMouse: ReadonlySet<FufuButton>, is108 = false, cursor?: CursorTarget,
     sleep = 0, starEyes = 0, tailWagRateScale = 1, quota?: QuotaContext,
   ): FufuPose {
-    const blend = (from: number, to: number, speed: number) => to + (from - to) * Math.exp(-speed * dt);
+    const pose = this.beginFrame(dt, now, petEnergy, heldMouse, is108, cursor, sleep, starEyes, quota?.motion.isLow);
+    return this.finishFrame(pose, dt, tailWagRateScale, quota);
+  }
+
+  // The desktop fills in the reactions that actually made it onto this frame
+  // before we blend in the low-quota expression and advance the ponytails.
+  public beginFrame(
+    dt: number, now: number, petEnergy: number, heldMouse: ReadonlySet<FufuButton>, is108: boolean,
+    cursor: CursorTarget | undefined, sleep: number, starEyes: number, lowQuota = false,
+  ): MotionFrame {
     const pet = !this.privacy && petEnergy > 0.25;
     if (pet || (this.grumpy && now - this.grumpy.at >= GRUMPY_DURATION_MS)) this.clearGrumpy();
     const grumpy = this.grumpy;
@@ -351,7 +381,7 @@ export class FufuMotion {
     const startled = fromWake ? ease(sinceGrumpy / 105) * (1 - ease((sinceGrumpy - 180) / 240)) : 0;
     const annoyed = ease((sinceGrumpy - (fromWake ? 240 : 60)) / 270) * grumpyFade;
     const wakeEyeClose = fromWake ? 0.5 * grumpyFade : 0;
-    this.expression.update(dt, now, pet, this.privacy);
+    this.expression.update(dt, now, pet, this.privacy, lowQuota);
     for (const button of this.buttons.keys()) {
       if (!heldMouse.has(button)) this.buttons.delete(button);
     }
@@ -367,7 +397,7 @@ export class FufuMotion {
     if (click && now - click.at < 155 && click.at >= clickAt) button = click.button;
     for (const [i, candidate] of FUFU_MOUSE_BUTTONS.entries()) {
       const goal = candidate === button ? 1 : 0;
-      const weight = blend(this.mouseClickWeights[i], goal, 36);
+      const weight = blend(this.mouseClickWeights[i], goal, 36, dt);
       this.mouseClickWeights[i] = Math.abs(weight - goal) < 0.008 ? goal : weight;
     }
     const mouse = !this.privacy && !pet && (button !== null || now - this.lastMouseMove < AVATAR_MOUSE_HOLD_MS);
@@ -412,7 +442,7 @@ export class FufuMotion {
         conflicts(right, tap, side) ? right?.reach ?? 0 : 0,
       );
       const strand = scaleTap(tap, ease(1 - occupied / 0.34));
-      this.hairFlex[index] = blend(this.hairFlex[index], strand ? strand.flex * strand.reach * 0.48 : 0, 20);
+      this.hairFlex[index] = blend(this.hairFlex[index], strand ? strand.flex * strand.reach * 0.48 : 0, 20, dt);
       return strand && { ...strand, flex: this.hairFlex[index] };
     };
     const leftPonytail = clearStrand(leftPonytailTap, -1, 0);
@@ -424,61 +454,102 @@ export class FufuMotion {
     const key = now - this.lastLookAt < AVATAR_GAZE_HOLD_MS ? newest?.id ?? null : heldTap?.id ?? null;
     const canLook = !this.privacy && !pet && !fromWake && sleep < 0.5;
     const keyAt = key ? this.lastLookAt : -Infinity;
+    // The stroke that made Fufu close her eyes is not a new gaze target.
     const lookPointer = canLook && cursor && now - cursor.movedAt < AVATAR_GAZE_HOLD_MS
-      && cursor.movedAt > keyAt ? cursor : null;
+      && cursor.movedAt > keyAt && (!lowQuota || cursor.movedAt > this.lastLowPetAt) ? cursor : null;
     const typing = now - this.lastKeyAt < AVATAR_TYPING_HOLD_MS || left !== null || right !== null || leftPonytail !== null || rightPonytail !== null;
     this.body.update(dt, now, is108, typing, mouse, this.heldMouseX ?? this.mouseX, this.privacy, this.lastPrivacyKey);
-    this.cover = blend(this.cover, this.privacy ? 1 : 0, 26);
+    this.cover = blend(this.cover, this.privacy ? 1 : 0, 26, dt);
     const mood = this.expression.mood;
     const delight = pet || mood === 2;
-    this.smile = blend(this.smile, this.privacy ? 0 : delight ? 1 : mood === 1 ? 0.34 : 0, 9);
-    this.eyeSmile = blend(this.eyeSmile, !this.privacy && (pet || mood > 0) ? 1 : 0, 14);
-    this.mouthOpen = blend(this.mouthOpen, delight && !this.privacy ? 0.9 : 0, 13);
-    // TODO: Adapt the legacy random idle gestures to Fufu's face and twin tails.
+    if (!lowQuota) this.lastLowPetAt = -Infinity;
+    else if (pet) this.lastLowPetAt = now;
+    // One reversible phase keeps the head, mouth and opening lids together.
+    // The arms settle a little earlier, without holding off real input.
+    const returning = lowQuota && !pet && this.lowPet > 0;
+    this.lowPet = lowQuota && !this.privacy ? clamp(this.lowPet + dt * (pet ? 1 / .14 : -1000 / PET_RELEASE_MS), 0, 1) : 0;
+    const petRelease = returning ? 1 - ease((1 - this.lowPet) * PET_RELEASE_MS / 340) : 0;
+    if (returning) {
+      this.eyeSmile = ease(this.lowPet);
+      this.smile = this.eyeSmile;
+      this.mouthOpen = .9 * this.smile;
+    } else {
+      this.smile = blend(this.smile, this.privacy ? 0 : delight ? 1 : mood === 1 ? 0.34 : 0, 9, dt);
+      this.eyeSmile = blend(this.eyeSmile, !this.privacy && (pet || mood > 0) ? 1 : 0, 14, dt);
+      this.mouthOpen = blend(this.mouthOpen, delight && !this.privacy ? 0.9 : 0, 13, dt);
+    }
     const blink = mood === 0 && now < this.expression.blinkUntil
       ? Math.sin(Math.PI * (this.expression.blinkUntil - now) / AVATAR_BLINK_MS) : 0;
-    const q = this.privacy ? undefined : quota?.motion.frame(now, quota, sleep,
-      pet || !!grumpy || mood > 0 || this.eyeSmile > .03 || starEyes > 0, mouse || this.hasHeldInput);
-    // A refill borrows the happy wag without changing mood, petting, or key contact.
-    const rebound = q?.rebound ?? 0;
-    const lowHair = (q?.hair ?? 0) * (1 - rebound);
-    this.happyWag = blend(this.happyWag, Math.max(Number(pet), rebound), 7);
     const awake = 1 - sleep;
     const regularMouthOpen = this.mouthOpen * awake * (fromWake ? 1 - grumpyFade : 1);
-    const regularRate = avatarWagRate(false, this.expression.heat, typing);
-    const happyRate = avatarWagRate(true, this.expression.heat, typing) * 0.78;
-    const wagRate = pet ? happyRate : regularRate + (happyRate - regularRate) * rebound;
-    this.wagSpeed = blend(this.wagSpeed, wagRate * (1 - .55 * lowHair) * awake * tailWagRateScale + 0.0017 * sleep, 5);
-    this.wagPhase = (this.wagPhase + this.wagSpeed * dt * 1000) % (Math.PI * 2);
-    const leftWagAmplitude = 0.075 - this.happyWag * 0.009;
-    const rightWagAmplitude = (0.095 + this.expression.heat * 0.048) * (1 - this.happyWag) + 0.075 * this.happyWag;
     const breathing = this.body.breath(now) * awake + Math.sin(now * 0.0017) * 1.8 * sleep;
-    const wagAmount = (1 - 0.79 * sleep) * (1 - .60 * lowHair);
-    const wag = (amplitude: number, phase: number, tap: FufuTapPose | null) => {
-      const resting = Math.sin(this.wagPhase + phase) * amplitude * wagAmount;
-      if (annoyed === 0) return resting;
-      const shake = Math.sin(sinceGrumpy * 0.024 + phase) * 0.16;
-      const strength = annoyed * (1 - ease(tap?.reach ?? 0));
-      return resting + (shake - resting) * strength;
-    };
-    const pose: FufuPose = {
-      now, left, right, leftPonytail, rightPonytail,
+    return {
+      now, left, right, leftPonytail, rightPonytail, typing, usingInput: mouse || this.hasHeldInput,
+      expressionCover: Math.max(pet ? 1 : returning ? this.lowPet : this.eyeSmile, fromWake ? grumpyFade : annoyed, starEyes),
       lookKey: canLook && !lookPointer ? key : null, lookPointer, mouseHeld, mouseReach,
       mouseClickWeights: this.mouseClickWeights.slice(),
       handSway: clamp(mouseReach - this.handFollow, -0.55, 0.55) * 0.52,
       shift: this.body.shift / FUFU_ART_UNITS, tilt: this.body.tilt, bob: breathing / FUFU_ART_UNITS,
       bobAmount: this.body.bob,
-      leftWag: wag(leftWagAmplitude, 1.5, leftPonytail),
-      rightWag: wag(rightWagAmplitude, 0, rightPonytail),
+      leftWag: 0, rightWag: 0,
       cover: this.cover, sleep, annoyed, startled, starEyes,
       eyeClose: this.privacy ? 1 : Math.max(sleep, wakeEyeClose, blink, this.eyeSmile, this.smile * 0.19) * (1 - starEyes),
       eyeSmile: this.privacy ? 0 : this.eyeSmile * awake,
       smile: this.privacy ? 0 : this.smile * awake,
       mouthOpen: this.privacy ? 0 : regularMouthOpen + (FUFU_STAR_MOUTH_OPEN - regularMouthOpen) * starEyes,
-      blush: this.expression.blush, happy: pet, celebrating: delight && !grumpy && !this.privacy && sleep < 0.1,
+      blush: this.expression.blush, happy: pet, petRelease, celebrating: delight && !grumpy && !this.privacy && sleep < 0.1,
     };
+  }
+
+  public finishFrame(pose: MotionFrame, dt: number, tailWagRateScale: number, quota?: QuotaContext): FufuPose {
+    const { now, sleep, happy: pet, typing, annoyed, leftPonytail, rightPonytail } = pose;
+    const awake = 1 - sleep;
+    const lowQuota = quota?.motion.isLow ?? false;
+    const q = this.privacy ? undefined : quota?.motion.frame(now, quota, sleep, pose.expressionCover, pose.usingInput,
+      Math.max(pose.completionLight ?? 0, pose.errorFace ?? 0, pose.sweat?.strength ?? 0,
+        pose.dizzy?.expression ?? 0, pose.update?.exclusive ? 1 : 0));
+    // A refill borrows the happy wag without changing mood, petting, or key contact.
+    const rebound = q?.rebound ?? 0;
+    const lowHair = (q?.hair ?? 0) * (1 - rebound);
+    this.happyWag = blend(this.happyWag, Math.max(Number(pet), rebound), 7, dt);
+    const regularRate = avatarWagRate(false, this.expression.heat, typing && !lowQuota);
+    const happyRate = avatarWagRate(true, this.expression.heat, typing) * 0.78;
+    const wagRate = pet ? happyRate : regularRate + (happyRate - regularRate) * rebound;
+    this.wagSpeed = blend(this.wagSpeed, wagRate * (1 - .55 * lowHair) * awake * tailWagRateScale + 0.0017 * sleep, 5, dt);
+    this.wagPhase = (this.wagPhase + this.wagSpeed * dt * 1000) % (Math.PI * 2);
+    const leftWagAmplitude = 0.075 - this.happyWag * 0.009;
+    const rightWagAmplitude = (0.095 + this.expression.heat * 0.048) * (1 - this.happyWag) + 0.075 * this.happyWag;
+    const wagAmount = (1 - 0.79 * sleep) * (1 - .60 * lowHair);
+    const grumpy = this.grumpy;
+    if (grumpy) {
+      // Integrate the rate so a quota change mid-shake never rewinds the tails.
+      const scale = lowQuota && grumpy.kind === 'typing' ? .5 : 1;
+      grumpy.scale = blend(grumpy.scale ?? scale, scale, 12, dt);
+      grumpy.phase += (now - grumpy.lastFrame) * .024 * grumpy.scale;
+      grumpy.lastFrame = now;
+    }
+    const wag = (amplitude: number, phase: number, tap: FufuTapPose | null) => {
+      const resting = Math.sin(this.wagPhase + phase) * amplitude * wagAmount;
+      if (!grumpy || annoyed === 0) return resting;
+      const shake = Math.sin(grumpy.phase + phase) * .16 * (grumpy.scale ?? 1);
+      const strength = annoyed * (1 - ease(tap?.reach ?? 0));
+      return resting + (shake - resting) * strength;
+    };
+    pose.leftWag = wag(leftWagAmplitude, 1.5, leftPonytail);
+    pose.rightWag = wag(rightWagAmplitude, 0, rightPonytail);
     if (q) {
       pose.quota = q;
+      if (lowQuota && grumpy?.kind === 'typing') q.mashLid = annoyed;
+      if (this.lowPet && !q.transition && !sleep && !annoyed && !pose.startled && !pose.starEyes
+          && !pose.dizzy && !pose.sweat && !pose.completionLight && !pose.errorTrouble) {
+        q.petLid = this.lowPet;
+      }
+      // Don't reveal a blink that started behind an animated eyelid.
+      if (q.petLid || q.mashLid) {
+        this.lastQuotaLidAt = now;
+        this.expression.blinkUntil = 0;
+      }
+      if (q.eyes && !q.transition) q.eyes *= ease((now - this.lastQuotaLidAt) / 600);
       pose.eyeClose = Math.max(pose.eyeClose, q.eyes);
       pose.eyeSmile = Math.max(pose.eyeSmile, q.cheer);
       pose.smile = Math.max(pose.smile, q.cheer);
@@ -528,13 +599,17 @@ export class FufuContactTrack<P> {
 export class FufuEyeTracking {
   public readonly offset = { x: 0, y: 0 };
 
-  public update(dt: number, target: Point | null): void {
+  public update(dt: number, target: Point | null, restY = 0, animatedRest = false): void {
     const x = target ? Math.tanh(target.x / 92) : 0;
     const y = target ? Math.tanh(target.y / 116) : 0;
     const diagonal = Math.sqrt(1 + 0.36 * x * x * y * y);
     const step = avatarGazeBlend(dt, target !== null);
     this.offset.x += (0.32 * x / diagonal - this.offset.x) * step;
-    this.offset.y += ((y > 0 ? 0.245 : 0.22) * y / diagonal - this.offset.y) * step;
+    const goalY = target ? (y > 0 ? 0.245 : 0.22) * y / diagonal : restY;
+    // A moving resting pose already has its own easing. Filtering it again
+    // leaves the pupil moving after the head has stopped.
+    if (!target && animatedRest) this.offset.y = restY;
+    else this.offset.y += (goalY - this.offset.y) * step;
   }
 }
 

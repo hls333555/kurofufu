@@ -1,4 +1,4 @@
-import type { QuotaPose } from './quotaMotion';
+import { ease, type QuotaPose } from './quotaMotion';
 import type { AvatarPoint } from './desktopAvatar';
 import partsUrl from './assets/fufu/parts.webp';
 
@@ -58,6 +58,14 @@ export function drawFufuEye(
   ctx: CanvasRenderingContext2D, art: HTMLImageElement, side: -1 | 1, gaze: AvatarPoint, close: number, eyeSmile: number,
   starEyes = 0, q?: QuotaPose,
 ): void {
+  if (q && (q.petLid || q.mashLid)) {
+    // Reveal the iris through one moving lid instead of dissolving the smile
+    // into a vertically squashed open eye.
+    ctx.save();
+    drawOpenEye(ctx, art, side, gaze, 0, q);
+    ctx.restore();
+    return;
+  }
   const stitched = Math.min(1, Math.max(0, (close - 0.64) / 0.26));
   if (stitched < 1) {
     ctx.save();
@@ -87,12 +95,29 @@ function drawOpenEye(ctx: CanvasRenderingContext2D, art: HTMLImageElement, side:
   const x = (eye.x - eye.center) * sx;
   const y = (eye.y - centerY) * sy;
   ctx.save();
-  const low = q?.fatigue ?? 0;
+  const angry = !!q?.mashLid;
+  const opening = q ? 1 - (q.petLid || q.mashLid) : 1;
+  const low = opening < 1 ? 1 : q?.fatigue ?? 0;
   const tired = q ? low * (1 - (q.task ? .21 : 0) - .23 * q.rally) : 0;
   const h = tired * (.43 + .11 * (q?.nod ?? 0) + (q?.breath ?? 0) + side * .026);
   const lidY = h - .34;
   const edge = (v: number) => lidY + v * .099 * tired;
-  if (low > 0) {
+  // Keep one lash over a full-size iris, arched after a smile or slanted after mashing.
+  const arc = opening === 1 ? 0 : 1 - ease(opening, 0, angry ? 1 : .68);
+  const aperture = opening === 1 ? 1 : ease(opening, angry ? 0 : .20, 1);
+  const lid = (open: number, closed: number) => open + (closed - open) * arc;
+  const inner = lid(edge(-1) + .02, angry ? .136 : .004);
+  const center = lid(lidY + .091, angry ? .045 : -.303);
+  const outer = lid(edge(.9) + .004, angry ? -.045 : .048);
+  if (opening < 1) {
+    ctx.scale(side, 1);
+    ctx.beginPath();
+    ctx.moveTo(lid(-.615, -.51), inner);
+    ctx.quadraticCurveTo(lid(-.1, 0), center, lid(.69, .51), outer);
+    ctx.quadraticCurveTo(lid(-.1, 0), center + aperture * 1.03, lid(-.615, -.51), inner);
+    ctx.clip();
+    ctx.scale(side, 1);
+  } else if (low > 0) {
     ctx.beginPath();
     ctx.moveTo(-side * .7, edge(-1));
     ctx.quadraticCurveTo(0, lidY + .115 * tired - .034, side * .7, edge(.83));
@@ -162,12 +187,15 @@ function drawOpenEye(ctx: CanvasRenderingContext2D, art: HTMLImageElement, side:
     ctx.scale(side, 1);
     ctx.fillStyle = '#3b2d34';
     ctx.beginPath();
-    ctx.moveTo(-.615, edge(-1) + .02);
-    ctx.quadraticCurveTo(-.1, lidY + .091, .69, edge(.9) + .004);
-    ctx.quadraticCurveTo(.73, edge(.9) - .07, .59, edge(.84) - .118);
-    ctx.quadraticCurveTo(.03, lidY - .089, -.53, edge(-1) - .075);
-    ctx.quadraticCurveTo(-.65, edge(-1) - .073, -.615, edge(-1) + .02);
+    ctx.moveTo(lid(-.615, -.51), inner);
+    ctx.quadraticCurveTo(lid(-.1, 0), center, lid(.69, .51), outer);
+    const thickness = angry ? .135 : .092;
+    ctx.quadraticCurveTo(lid(.73, .60), outer - lid(.074, thickness / 2),
+      lid(.59, .51), lid(edge(.84) - .118, outer - thickness));
+    ctx.quadraticCurveTo(lid(.03, 0), center - lid(.18, thickness), lid(-.53, -.51), inner - lid(.095, thickness));
+    ctx.quadraticCurveTo(lid(-.65, -.60), inner - lid(.093, thickness / 2), lid(-.615, -.51), inner);
     ctx.fill();
+    ctx.globalAlpha *= aperture;
     ctx.beginPath();
     ctx.moveTo(.32, edge(.35) - .086);
     ctx.lineTo(.45, edge(.35) - .192);
@@ -216,7 +244,7 @@ export function drawFufuMouth(ctx: CanvasRenderingContext2D, smile: number, open
 }
 
 export function drawTiredMouth(ctx: CanvasRenderingContext2D, q: QuotaPose, smile: number, open: number): void {
-  const pout = q.loss * (1 - q.cheer);
+  const pout = q.mashLid ? 1 : q.loss * (1 - q.cheer);
   ctx.strokeStyle = '#512e39';
   ctx.lineWidth = .065;
   ctx.lineCap = 'round';
@@ -241,19 +269,24 @@ export function drawTiredMouth(ctx: CanvasRenderingContext2D, q: QuotaPose, smil
     ctx.stroke();
     return;
   }
-  if (pout < 1) {
+  // Keep a single lip contour as an open smile shrinks into the tired pout.
+  const grin = !q.transition && open > .11 ? 1 - pout : 0;
+  if (pout < 1 && !grin) {
     ctx.save();
     ctx.globalAlpha *= 1 - pout;
     drawFufuMouth(ctx, smile, open);
     ctx.restore();
+    ctx.globalAlpha *= pout;
   }
-  ctx.globalAlpha *= pout;
   const y = .097 - (q.task ? .071 : 0) + q.breath + .184 * q.sigh;
-  const w = .205 + (q.task ? .03 : 0) + .07 * q.sigh;
+  const w = (.205 + (q.task ? .03 : 0) + .07 * q.sigh) * (1 - grin) + (.43 + .08 * open) * grin;
+  const edge = .045 * (1 - grin) - .085 * open * grin;
+  const upper = (-.03 - .22 * y) * (1 - grin) + (.017 - .085 * open) * grin;
+  const lower = (.14 + open * .26) * grin;
   ctx.beginPath();
-  ctx.moveTo(-w, .045);
-  ctx.bezierCurveTo(-w * .7, -.03 - .22 * y, w * .67, -.025 - .22 * y, w, .05);
-  ctx.bezierCurveTo(w * .91, y * 1.08, -w * .88, y * 1.15, -w, .045);
+  ctx.moveTo(-w, edge);
+  ctx.bezierCurveTo(-w * .7, upper, w * .67, upper + .005, w, edge + .005);
+  ctx.bezierCurveTo(w * .91, y * 1.08 * (1 - grin) + lower, -w * .88, y * 1.15 * (1 - grin) + lower, -w, edge);
   ctx.closePath();
   ctx.fillStyle = '#e59896';
   ctx.fill();
