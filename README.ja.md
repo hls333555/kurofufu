@@ -18,13 +18,13 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 [ダウンロード](https://github.com/hls333555/kurofufu/releases/latest) · [ブラウザ体験版をローカルで起動](#playground)
 
-## v1.8.1 の主な変更
+## v1.8.2 の主な変更
 
-2 種類のキーボードとマウスをミントと白の配色に統一しました。押したキーやボタンは深い青緑色で表示されます。Windows、macOS、Linux では、予備の更新先で適切なパッケージが見つからない場合に自動で再試行します。Codex がログを圧縮した後でも、完了した会話を手動で未読にすると一覧に再表示されます。
+セッション一覧の開閉が滑らかになり、先頭のセッションが切り替わる瞬間も展開ボタンが反応しやすくなりました。Codex のローカル履歴を参照し、終了後も実行中と表示されるセッションの状態を補正します。macOS では、初めて一覧を閉じる際の遅延と、再起動後の位置ずれを修正しました。
 
 ## AI 連携
 
-**セッションのモード表示（Codex のみ）**。「AI 連携モード」でセッション一覧を表示すると、先頭のカードと展開した一覧で Ultra と Persistent を見分けられます。青い稲妻は直近に検出した Fast 設定を示し、どちらのモードでも表示されます。既存の Codex フックを設定し直す必要はありません。
+**セッションのモード表示（Codex のみ）**。「AI 連携モード」でセッション一覧を表示すると、先頭のカードと展開した一覧で Ultra と Persistent を見分けられます。実行中の Persistent セッションには ∞ が表示され、Fast も有効な場合は青と紫のグラデーションに変わります。それ以外のセッションでは青い稲妻が Fast を示します。既存の Codex フックを設定し直す必要はありません。
 
 **AI 連携モード（ベータ版）**。デスクトップ設定で有効にし、「AI に設定を任せる」で Codex に接続したら、Codex でフックを信頼してください。実行中・完了・エラーのセッションを一覧で確認し、クリックで該当のセッションを開けます。Fufu はタスクの進捗に合わせて反応し、アニメーションを OBS に表示できます。通知音も設定できます。今回の動作確認は Codex のみです。
 
@@ -32,7 +32,7 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 **照会の許可**。許可すると、通常は毎分、この端末の Codex アクセストークンとアカウント ID を HTTPS で `chatgpt.com` に送信します。再起動やアカウントの切り替え後も許可は有効です。「残りの利用枠を表示」をオフにすると許可を取り消せます。取り消しを保存できなかった場合は、再起動前に「再保存」を選んでください。一時的な通信障害時は、最長 2 分間、前回取得した残量を表示します。API キーの使用中は照会を停止し、許可が有効な場合は ChatGPT で再ログインすると自動で再開します。
 
-[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.8.1 リリースノート](.github/release-notes/v1.8.1.md)
+[AI 連携の接続ガイド](docs/ai-integration.md) · [v1.8.2 リリースノート](.github/release-notes/v1.8.2.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.8.webp"><img src="docs/fufu-ai-integration-v1.8.webp" width="420" alt="Codex のサンプルセッションに合わせて Fufu が読み取り、入力、コマンド実行、完了の動きを見せる AI 連携デモ" /></a>
@@ -50,13 +50,13 @@ KuroFufu は KuroCat をフォークし、独自に開発を続けているプ�
 
 ## 📥 ダウンロードと対応環境
 
-インストーラーとリリースノートは [KuroFufu v1.8.1](https://github.com/hls333555/kurofufu/releases/tag/v1.8.1) に掲載されます。下記の手順でソースからビルドすることもできます。
+インストーラーとリリースノートは [KuroFufu v1.8.2](https://github.com/hls333555/kurofufu/releases/tag/v1.8.2) に掲載されます。下記の手順でソースからビルドすることもできます。
 
 | プラットフォーム | 現行リリースワークフローの成果物 |
 | --- | --- |
-| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-1.8.1-x64-setup.exe) |
-| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-macos-arm64.app.tar.gz) |
-| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.1/KuroFufu-v1.8.1-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
+| Windows x64 | [Windows インストーラー](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-1.8.2-x64-setup.exe) |
+| macOS Apple シリコン（macOS 11 以降） | [Apple シリコン用 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-v1.8.2-macos-arm64.dmg) · [アプリアーカイブ](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-v1.8.2-macos-arm64.app.tar.gz) |
+| Linux x86_64／ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-v1.8.2-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-v1.8.2-linux-arm64.deb)。利用可能な AppImage はリリースページに掲載されます。グローバル入力は X11 が優先され、evdev の利用には入力デバイスの読み取り権限が必要です。 |
 
 macOS でキーボードとマウスに反応させるには「システム設定 → プライバシーとセキュリティ」で「アクセシビリティ」と「入力監視」を許可してください。アドホック署名のテスト版を上書きすると、再度許可を求められることがあります。[デスクトップ版のリリースワークフロー](.github/workflows/release.yml)
 
@@ -137,7 +137,7 @@ GitHub が 3 プラットフォームをビルドし、Windows と Linux のパ�
 
 ## 📈 リリースと開発状況
 
-現在のソースバージョンは **1.8.1** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
+現在のソースバージョンは **1.8.2** です。[Releases](https://github.com/hls333555/kurofufu/releases) と[コミット履歴](https://github.com/hls333555/kurofufu/commits/main/)から変更を確認できます。
 
 ## ☕ フィードバックと応援
 
