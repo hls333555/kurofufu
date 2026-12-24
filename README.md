@@ -18,9 +18,9 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 [下载安装](https://github.com/hls333555/kurofufu/releases/latest) · [本地网页试玩](#playground)
 
-## v1.8.2 重点更新
+## v1.8.3 重点更新
 
-会话列表展开和收起更流畅，置顶切换时点按展开按钮也更可靠。Fufu 会根据 Codex 的本机记录校正已结束会话的状态。macOS 上还修复了首次收起列表卡顿和重启后位置偏移的问题。
+Codex 额度查询中断或受限时，Fufu 会保留上次查到的剩余额度。把鼠标移到变暗的额度条上，就能看到上次成功查询的时间。本版也修复了额度恢复动画漏播、会话完成提示误触发，以及 macOS 更新时桌宠跳闪的问题。
 
 ## AI 联动
 
@@ -30,9 +30,9 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 **Codex 订阅额度**。接入 Codex 后，在 Fufu 头顶或「系统设置 → AI 联动模式 → 显示剩余额度」中点「允许查询」。Fufu 会显示订阅提供的 5 小时或每周剩余额度，悬停可查看重置倒计时。即使没有会话或关闭会话列表，额度条也能独立显示。额度不足和恢复时，Fufu 会给出相应反馈。
 
-**查询与授权**。允许后，Fufu 通常每分钟将本机 Codex 的访问令牌和账号 ID 通过 HTTPS 发往 `chatgpt.com` 查询额度。授权在重启和切换账号后仍有效。关闭「显示剩余额度」即可撤销，若保存失败，请在重启前点「重试保存」。短暂断网时，悬停可看到两分钟内的上次有效结果。API Key 模式下暂停查询，切回 ChatGPT 登录后按已有授权自动恢复。
+**查询与授权**。允许后，Fufu 通常每分钟将本机 Codex 的访问令牌和账号 ID 通过 HTTPS 发往 `chatgpt.com` 查询额度。授权在重启和切换账号后仍有效。关闭「显示剩余额度」即可撤销，若保存失败，请在重启前点「重试保存」。查询中断时，只要本机仍能确认是同一账号，Fufu 就会显示各周期上次查到的额度，直到查询恢复或对应周期重置。缓存只保留在内存中。API Key 模式下暂停查询，切回 ChatGPT 登录后按已有授权自动恢复。
 
-[AI 联动接入说明](docs/ai-integration.md) · [v1.8.2 更新说明](.github/release-notes/v1.8.2.md)
+[AI 联动接入说明](docs/ai-integration.md) · [v1.8.3 更新说明](.github/release-notes/v1.8.3.md)
 
 <p align="center">
   <a href="docs/fufu-ai-integration-v1.8.webp"><img src="docs/fufu-ai-integration-v1.8.webp" width="420" alt="示例 Codex 会话驱动 Fufu 阅读、打字、运行命令和完成反馈" /></a>
@@ -50,13 +50,13 @@ KuroFufu 是基于 KuroCat 持续开发的独立 fork。[KuroCat 原仓库](http
 
 ## 📥 下载与平台
 
-安装包和版本说明见 [KuroFufu v1.8.2](https://github.com/hls333555/kurofufu/releases/tag/v1.8.2)。也可以按下文步骤从源码构建。
+安装包和版本说明见 [KuroFufu v1.8.3](https://github.com/hls333555/kurofufu/releases/tag/v1.8.3)。也可以按下文步骤从源码构建。
 
 | 平台 | 当前发布工作流的产物 |
 | --- | --- |
-| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-1.8.2-x64-setup.exe) |
-| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-v1.8.2-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-v1.8.2-macos-arm64.app.tar.gz) |
-| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-v1.8.2-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.2/KuroFufu-v1.8.2-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
+| Windows x64 | [Windows 安装程序](https://github.com/hls333555/kurofufu/releases/download/v1.8.3/KuroFufu-1.8.3-x64-setup.exe) |
+| macOS Apple 芯片（macOS 11 及以上） | [Apple 芯片 DMG](https://github.com/hls333555/kurofufu/releases/download/v1.8.3/KuroFufu-v1.8.3-macos-arm64.dmg) · [应用归档](https://github.com/hls333555/kurofufu/releases/download/v1.8.3/KuroFufu-v1.8.3-macos-arm64.app.tar.gz) |
+| Linux x86_64 与 ARM64 | [x86_64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.3/KuroFufu-v1.8.3-linux-amd64.deb) · [ARM64 .deb](https://github.com/hls333555/kurofufu/releases/download/v1.8.3/KuroFufu-v1.8.3-linux-arm64.deb)；可用的 AppImage 也列在版本页。全局监听优先走 X11，evdev 回退取决于设备读取权限。 |
 
 macOS 全局键鼠联动需要在「系统设置 → 隐私与安全性」授予「辅助功能」和「输入监控」。覆盖安装临时签名的测试包后，macOS 可能要求重新授权。[桌面发布工作流](.github/workflows/release.yml)
 
@@ -137,7 +137,7 @@ GitHub 构建三端并把 Windows、Linux 包加入 Release 草稿。脚本只�
 
 ## 📈 版本与项目进展
 
-当前源码版本为 **1.8.2**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
+当前源码版本为 **1.8.3**。版本发布和功能变动见 [Releases](https://github.com/hls333555/kurofufu/releases) 与 [提交历史](https://github.com/hls333555/kurofufu/commits/main/)。
 
 ## ☕ 反馈与支持
 
