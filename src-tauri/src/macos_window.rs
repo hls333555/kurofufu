@@ -211,7 +211,19 @@ pub fn place(window: &WebviewWindow, preferred: Option<&str>) -> bool {
     .unwrap_or(false)
 }
 
-pub fn resize_pinned(window: &WebviewWindow, width: f64, height: f64) {
+fn anchored_frame(frame: NSRect, size: NSSize, lift: f64) -> NSRect {
+    // AppKit uses bottom-left screen coordinates, in points. Only the
+    // temporary work-area correction should ever move the bottom edge.
+    NSRect::new(
+        NSPoint::new(
+            frame.origin.x + frame.size.width - size.width,
+            frame.origin.y + lift,
+        ),
+        size,
+    )
+}
+
+pub fn resize_anchored(window: &WebviewWindow, width: f64, height: f64, lift: f64) {
     let window = window.clone();
     let _ = window.clone().run_on_main_thread(move || {
         let preferred = window
@@ -223,18 +235,18 @@ pub fn resize_pinned(window: &WebviewWindow, width: f64, height: f64) {
             .clone();
         let _ = with_native_window(&window, |mtm, native| {
             let size = NSSize::new(width, height);
-            let mut frame = native.frame();
-            let connected = displays(mtm);
-            if let Some(display) = preferred
+            let old = native.frame();
+            let frame = preferred
                 .as_deref()
-                .and_then(|id| target_display(&connected, Some(id)))
-            {
-                frame = bottom_right_frame(display.visible_frame, size);
-            } else {
-                frame.origin.x += frame.size.width - size.width;
-                frame.size = size;
+                .and_then(|id| {
+                    let connected = displays(mtm);
+                    target_display(&connected, Some(id))
+                        .map(|display| bottom_right_frame(display.visible_frame, size))
+                })
+                .unwrap_or_else(|| anchored_frame(old, size, lift));
+            if frame != old {
+                native.setFrame_display(frame, true);
             }
-            native.setFrame_display(frame, true);
         });
     });
 }
@@ -411,6 +423,19 @@ pub fn handle_display_menu(app: &AppHandle, item_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn banners_keep_the_pet_anchored_except_for_temporary_work_area_lift() {
+        let mut frame = NSRect::new(NSPoint::new(170.0, 250.0), NSSize::new(277.0, 329.0));
+        for height in [378.0, 329.0, 290.0, 313.0, 329.0, 378.0, 329.0] {
+            frame = anchored_frame(frame, NSSize::new(277.0, height), 0.0);
+            assert_eq!(frame.origin, NSPoint::new(170.0, 250.0));
+            assert_eq!(frame.size.height, height);
+        }
+        let shifted = anchored_frame(frame, NSSize::new(300.0, 378.0), -20.0);
+        assert_eq!(shifted.origin, NSPoint::new(147.0, 230.0));
+        assert_eq!(anchored_frame(shifted, frame.size, 20.0), frame);
+    }
 
     #[test]
     fn corners_use_global_appkit_coordinates() {

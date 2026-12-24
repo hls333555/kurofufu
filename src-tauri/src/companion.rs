@@ -441,9 +441,8 @@ fn normalize(value: Value, provider: Option<&str>, name: Option<&str>) -> Option
             "permissionrequest" | "permissiondenied" | "notification" | "waiting" => {
                 Status::Waiting
             }
-            "stop" | "turncompleted" => match field(&["status"]) {
-                Some("error" | "failed") => Status::Error,
-                Some("aborted" | "interrupted" | "cancelled") => Status::Idle,
+            "stop" | "turncompleted" => match reported_status.as_str() {
+                "aborted" | "interrupted" | "canceled" => Status::Idle,
                 _ => Status::Done,
             },
             "sessionend" | "interrupt" | "turncancelled" => Status::Idle,
@@ -849,7 +848,22 @@ fn track_codex_activity(
             error_at,
         },
     );
+    // Remember even an orphan Stop so late tool messages cannot resurrect
+    // its turn. Only publish the first transition from running to completed.
+    if event.status == Status::Done && !changed {
+        return None;
+    }
     Some(changed)
+}
+
+fn filter_codex_completion(event: &mut Event, is_user: impl FnOnce(&str) -> Option<bool>) {
+    if event.source == Source::Codex
+        && event.status == Status::Done
+        && (!valid_codex_id(&event.session) || is_user(&event.session) != Some(true))
+    {
+        // End any prior work without creating a checkmark, a sound or a lamp.
+        event.status = Status::Idle;
+    }
 }
 
 fn apply_hook(event: Event, now: Instant, revision: u64) -> bool {
@@ -989,7 +1003,14 @@ fn poll_restored_turns(
     mut on_completion: impl FnMut(Event),
 ) {
     turns.retain_mut(|turn| {
-        let ending = turn.ending();
+        let ending = turn.ending().map(|status| match status {
+            // The rollout already verified a user thread on startup, but
+            // it may have been archived since. Check outside both locks.
+            Some(Status::Done) if codex_unread::is_user_thread(&turn.session) == Some(false) => {
+                Some(Status::Idle)
+            }
+            other => other,
+        });
         let mut activity = CODEX_ACTIVITY.lock().unwrap();
         if !activity.get(&turn.session).is_some_and(|entry| {
             entry.running && entry.turn_id.as_deref() == Some(turn.turn_id.as_str())
@@ -1233,9 +1254,10 @@ fn sync(app: &AppHandle, enabled: bool) -> io::Result<()> {
                     }
                     for outcome in outcome_rx.try_iter() {
                         // Hooks and startup recovery are applied on this same worker.
-                        let Some(event) = outcome.into_event(&CODEX_ACTIVITY.lock().unwrap()) else {
+                        let Some(mut event) = outcome.into_event(&CODEX_ACTIVITY.lock().unwrap()) else {
                             continue;
                         };
+                        filter_codex_completion(&mut event, codex_unread::is_user_thread);
                         revision += 1;
                         if apply_hook(event, Instant::now(), revision) {
                             next_expiry = publish(&app);
@@ -1300,8 +1322,11 @@ fn sync(app: &AppHandle, enabled: bool) -> io::Result<()> {
                     let _ = stream.set_nonblocking(false);
                     let _ = stream.set_write_timeout(Some(TIMEOUT));
                     let code = match read_event(&mut stream) {
-                        Ok(Some((event, hook_delivery))) => {
+                        Ok(Some((mut event, hook_delivery))) => {
                             confirm_codex_hook(&app, &event, hook_delivery);
+                            if hook_delivery {
+                                filter_codex_completion(&mut event, codex_unread::is_user_thread);
+                            }
                             revision += 1;
                             if apply_hook(event, Instant::now(), revision) {
                                 next_expiry = publish(&app);
@@ -1720,6 +1745,18 @@ mod tests {
     }
 
     #[test]
+    fn canceled_stops_never_announce_completion() {
+        for status in ["cancelled", "Canceled", "Interrupted", "aborted"] {
+            let event = normalize(
+                json!({"session_id": "chat", "status": status}),
+                Some("codex"),
+                Some("Stop"),
+            ).unwrap();
+            assert_eq!(event.status, Status::Idle);
+        }
+    }
+
+    #[test]
     fn codex_chat_ignores_old_turn_endings_and_late_tool_results() {
         let mut activity = BTreeMap::new();
         let mut completed = BTreeMap::new();
@@ -1730,16 +1767,18 @@ mod tests {
                 &codex_hook(hook, "chat", turn, ts),
             )
         };
-        assert_eq!(deliver("Stop", "unseen", 1), Some(false));
+        assert_eq!(deliver("Stop", "unseen", 1), None);
+        assert_eq!(deliver("PreToolUse", "unseen", 2), None);
         assert_eq!(deliver("UserPromptSubmit", "turn-1", 2), Some(false));
         assert_eq!(deliver("UserPromptSubmit", "turn-2", 3), Some(false));
         assert_eq!(deliver("Stop", "turn-1", 4), None);
         assert_eq!(deliver("Stop", "turn-2", 5), Some(true));
         assert_eq!(deliver("PostToolUse", "turn-2", 6), None);
         assert_eq!(deliver("PreToolUse", "turn-2", 6), None);
-        assert_eq!(deliver("Stop", "turn-2", 7), Some(false));
+        assert_eq!(deliver("Stop", "turn-2", 7), None);
         assert_eq!(deliver("PreToolUse", "turn-3", 8), Some(true));
         assert_eq!(deliver("Interrupt", "turn-3", 9), Some(false));
+        assert_eq!(deliver("Stop", "turn-3", 10), None);
         assert!(codex_thread_statuses(&activity, &completed, 9).is_empty());
         let prompt = codex_hook("UserPromptSubmit", "chat", "", 10);
         track_codex_activity(&mut activity, &mut completed, &prompt);

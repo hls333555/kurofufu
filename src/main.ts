@@ -1023,8 +1023,6 @@ async function bootstrap(): Promise<void> {
     syncAgentSessionVisibility();
   });
   engine.setFufuAppearance(FUFU_SKIN.id, FUFU_SKIN);
-  engine.start();
-  windowContentReady();
 
   // Hide Windows-only desktop shortcut button on macOS
   if (/Mac/i.test(navigator.platform) || /Macintosh/i.test(navigator.userAgent)) {
@@ -1074,6 +1072,9 @@ async function bootstrap(): Promise<void> {
   } catch (err) {
     console.error('Failed to load settings:', err);
   }
+  // The very first visible frame must use the restored layout and scale.
+  if (!active3d) engine.start();
+  windowContentReady();
 
   await listen<UpdateProgressEvent>('kuro-update-status', (ev) => {
     handleUpdateProgressEvent(ev.payload, false);

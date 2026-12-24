@@ -105,7 +105,13 @@ export class QuotaMotion {
       else this.depleted.delete(window.minutes);
     }
     const low = this.isLow;
-    if (this.initialized && previous !== low) {
+    // The old warning may already have expired while awaiting a new cycle.
+    // Celebrate a confirmed recovery once, without bringing the red lights back.
+    if (sample.recoveredAfterReset && !previous && !low) {
+      this.transition = 'refill';
+      this.started = undefined;
+      this.deferred = true;
+    } else if (this.initialized && previous !== low) {
       const reversedBeforeStart = this.transition && this.started === undefined;
       this.transition = reversedBeforeStart ? undefined : low ? 'low' : 'refill';
       this.started = undefined;

@@ -1618,6 +1618,10 @@ html.win7-ulw-mode .floating-side-menu {
   background: #374a57;
 }
 
+.agent-quota[data-cached] .quota-track > span {
+  opacity: .72;
+}
+
 .quota-track > span {
   display: block;
   height: 100%;
@@ -1691,6 +1695,17 @@ html.win7-ulw-mode .floating-side-menu {
 
 #agent-quota-tip header > :nth-child(2),
 #agent-quota-tip b { text-align: center; }
+
+#agent-quota-tip header > span:has(small) {
+  line-height: 12px;
+}
+
+#agent-quota-tip header small {
+  display: block;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 11px;
+}
 
 #agent-quota-tip header > :last-child,
 #agent-quota-tip time { text-align: right; }

@@ -12,11 +12,13 @@ export interface QuotaWindow {
 export interface AgentQuota {
   epoch: number;
   cached?: boolean;
+  sampledAtMs?: number;
   validUntilMs?: number;
   provider: string;
   windows: QuotaWindow[];
   /** Local motion event only. Omitted from tooltip and native samples. */
   forgottenPeriods?: number[];
+  recoveredAfterReset?: boolean;
 }
 
 export interface QuotaTip {
@@ -25,6 +27,9 @@ export interface QuotaTip {
 }
 
 const QUOTA_POLL_MS = 10_000;
+// The last successful query can precede reset by a minute. Give a delayed
+// replacement its own comparison window without extending the visible quota.
+const RESET_COMPARISON_MS = 120_000;
 // Ignore a quick pass across the bar without delaying a deliberate hover.
 const QUOTA_HOVER_MS = 150;
 const names = new Map([['codex', 'Codex']]);
@@ -60,7 +65,7 @@ export class AgentQuotaBar {
   private quota: AgentQuota | null = null;
   private sample: AgentQuota | null = null;
   private epoch?: number;
-  private lastRemaining = new Map<number, { remaining: number; until: number }>();
+  private lastRemaining = new Map<number, { remaining: number; until: number; reset: number }>();
   private nextExpiry = Infinity;
   private latest: AgentQuota | null = null;
   private refreshTimer?: number;
@@ -77,7 +82,10 @@ export class AgentQuotaBar {
     private readonly onSample: (quota: AgentQuota | null) => void,
   ) {
     void listen<number>('kuro-quota-invalidated', ({ payload }) => {
-      if (this.provider && this.epoch === payload) this.accept(null);
+      if (this.provider && this.epoch === payload) {
+        this.lastRemaining.clear();
+        this.accept(null);
+      }
     }).catch(() => {});
     this.button.type = 'button';
     this.button.className = 'agent-quota';
@@ -113,7 +121,10 @@ export class AgentQuotaBar {
   private async refresh(generation: number): Promise<void> {
     // A suspended webview can resume after the deadline but before its timer.
     if (this.nextExpiry <= Date.now()) this.accept(this.latest);
-    const data = await invoke<AgentQuota | null>('get_agent_quota').catch(() => null);
+    // An IPC rejection is a missed poll. A resolved null explicitly withdraws
+    // the quota. Consult the live state so invalidation during the call wins.
+    const data = await invoke<AgentQuota | null>('get_agent_quota').catch(() =>
+      this.latest && { ...this.latest, cached: true });
     if (generation !== this.generation) return;
     this.accept(data);
     const windows = this.sample?.windows ?? [];
@@ -126,34 +137,41 @@ export class AgentQuotaBar {
     window.clearTimeout(this.expiryTimer);
     const now = Date.now();
     const until = data?.validUntilMs ?? 0;
-    if (data && data.provider === this.provider && Number.isFinite(until) && until > now) {
-      this.latest = data;
-      if (data.epoch !== this.epoch) {
-        this.epoch = data.epoch;
-        this.lastRemaining.clear();
+    const valid = data && data.provider === this.provider && Number.isFinite(until) && until > now;
+    if (data && (data.epoch !== this.epoch || data.provider !== this.provider)) this.lastRemaining.clear();
+    // Only a period actually observed up to its scheduled reset can bridge a
+    // gap. Never keep the old bar, tooltip, or warning past their own deadline.
+    const forgottenPeriods: number[] = [];
+    for (const [minutes, last] of this.lastRemaining) {
+      if (valid && last.until > now) continue;
+      forgottenPeriods.push(minutes);
+      if (last.reset > last.until || now < last.reset || now >= last.reset + RESET_COMPARISON_MS) {
+        this.lastRemaining.delete(minutes);
       }
+    }
+    if (valid) {
+      this.latest = data;
+      this.epoch = data.epoch;
       const windows = data.windows.filter(w => w.resetsAt * 1000 > now);
       this.sample = windows.length ? { ...data, windows } : null;
-      const forgottenPeriods: number[] = [];
+      const recoveredAfterReset = windows.some(w => {
+        const last = this.lastRemaining.get(w.minutes);
+        return last && last.reset <= now && last.remaining <= LOW_QUOTA_PERCENT && w.remaining > LOW_QUOTA_PERCENT;
+      });
       this.nextExpiry = Math.min(until, ...windows.map(w => w.resetsAt * 1000));
       // A successful sibling period must never extend a missing period's lifetime.
       for (const [minutes, last] of this.lastRemaining) {
-        if (last.until <= now) {
-          forgottenPeriods.push(minutes);
-          this.lastRemaining.delete(minutes);
-        } else if (!windows.some(w => w.minutes === minutes)) {
+        if (last.until > now && !windows.some(w => w.minutes === minutes)) {
           this.nextExpiry = Math.min(this.nextExpiry, last.until);
         }
       }
       this.expiryTimer = window.setTimeout(() => this.accept(data), this.nextExpiry - now);
-      this.onSample({ ...data, windows, forgottenPeriods });
+      this.onSample({ ...data, windows, forgottenPeriods, recoveredAfterReset });
     } else {
       this.nextExpiry = Infinity;
       this.latest = null;
       this.sample = null;
-      this.epoch = undefined;
-      // No trustworthy response. Forget warning and animation state as well as the bar.
-      this.lastRemaining.clear();
+      if (!this.lastRemaining.size) this.epoch = undefined;
       this.onSample(null);
     }
     // Settings changes are laid out by the parent in one pass. Only an
@@ -169,6 +187,7 @@ export class AgentQuotaBar {
     this.key = key;
     this.quota = quota;
     this.button.hidden = !quota;
+    this.button.toggleAttribute('data-cached', !!quota?.cached);
     this.root.classList.toggle('has-quota', Boolean(quota));
     if (!quota) {
       this.hover(false);
@@ -188,7 +207,9 @@ export class AgentQuotaBar {
         const fill = document.createElement('span');
         fill.style.width = w.remaining + '%';
         const from = this.lastRemaining.get(w.minutes)?.remaining;
-        this.lastRemaining.set(w.minutes, { remaining: w.remaining, until: quota.validUntilMs! });
+        this.lastRemaining.set(w.minutes, {
+          remaining: w.remaining, until: quota.validUntilMs!, reset: w.resetsAt * 1000,
+        });
         if (from !== undefined && w.remaining > from) {
           fill.style.setProperty('--quota-start', from + '%');
           fill.classList.add('quota-refill');

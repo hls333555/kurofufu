@@ -205,7 +205,7 @@ fn resize_window_anchored_bottom_right(
         .display_id
         .is_some()
     {
-        macos_window::resize_pinned(win, new_w, new_h);
+        macos_window::resize_anchored(win, new_w, new_h, 0.0);
         return None;
     }
     #[cfg(windows)]
@@ -250,6 +250,7 @@ fn resize_window_anchored_bottom_right(
 
     let old_pos = win.outer_position().ok();
     let old_size = win.outer_size().ok();
+    #[cfg(not(target_os = "macos"))]
     let _ = win.set_size(Size::Logical(LogicalSize::new(new_w, new_h)));
 
     if let (Some(pos), Some(sz)) = (old_pos, old_size) {
@@ -262,6 +263,14 @@ fn resize_window_anchored_bottom_right(
         );
         #[cfg(all(not(windows), not(target_os = "macos")))]
         let (new_x, new_y) = (new_x.max(0), new_y.max(0));
+        // AppKit's setContentSize keeps the top edge fixed. Committing that
+        // intermediate frame moves the keyboard by the entire banner height.
+        #[cfg(target_os = "macos")]
+        {
+            let lift = (pos.y + sz.height as i32) - (new_y + new_ph);
+            macos_window::resize_anchored(win, new_w, new_h, f64::from(lift) / sf);
+        }
+        #[cfg(not(target_os = "macos"))]
         if new_x != pos.x || new_y != pos.y {
             let _ = win.set_position(PhysicalPosition::new(new_x, new_y));
         }
@@ -271,6 +280,8 @@ fn resize_window_anchored_bottom_right(
             *win.state::<AppState>().prompt_lift.lock().unwrap());
         return Some((new_x, new_y));
     }
+    #[cfg(target_os = "macos")]
+    macos_window::resize_anchored(win, new_w, new_h, 0.0);
     None
 }
 

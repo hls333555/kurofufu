@@ -75,6 +75,7 @@ const SIGNALS: Partial<Record<CompanionPhase, readonly number[]>> = {
 export class AgentCompanion {
   private reactions: Reaction[] = [];
   private seenRevisions = new Set<number>();
+  private completedThrough = -1;
   private enabled = false;
   private sound = false;
   private privacy = false;
@@ -128,6 +129,7 @@ export class AgentCompanion {
     if (!enabled) {
       this.pendingEnter = null;
       this.seenRevisions.clear();
+      this.completedThrough = -1;
       this.resetBursts();
       this.clearResults();
       this.target.clearCompanionKeys();
@@ -174,13 +176,26 @@ export class AgentCompanion {
 
   public receive(statuses: CompanionStatus[], silent = false): void {
     if (!Array.isArray(statuses)) return;
+    // Startup and OBS reconnects can attach to a newly started listener.
+    if (silent) {
+      this.seenRevisions.clear();
+      this.completedThrough = -1;
+    }
     const now = performance.now();
     this.reactions = statuses.slice(0, 4)
       .filter((row) => COMPANION_PHASES.includes(row?.status) && Number.isFinite(row.ttlMs) && row.ttlMs > 0)
       .map((row) => ({ ...row, expiresAt: now + row.ttlMs }));
     const current = this.reactions[0];
+    // Revisions increase for the lifetime of the listener. A retained done
+    // can outlive the 64-entry cache during tool bursts. Compare against the
+    // previous batch so multiple new results in a newest-first snapshot work.
+    const completedBefore = this.completedThrough;
     for (const row of this.reactions) {
       if (this.seenRevisions.has(row.revision)) continue;
+      if (row.status === 'done') {
+        if (row.revision <= completedBefore) continue;
+        this.completedThrough = Math.max(this.completedThrough, row.revision);
+      }
       if (this.seenRevisions.size >= 64) this.seenRevisions.delete(this.seenRevisions.values().next().value!);
       this.seenRevisions.add(row.revision);
       if (silent || !this.enabled || this.privacy) continue;

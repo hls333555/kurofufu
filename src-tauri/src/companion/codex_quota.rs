@@ -9,6 +9,7 @@ use std::fs::{self, File};
 use std::hash::{BuildHasher, RandomState};
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 use zeroize::Zeroizing;
@@ -16,8 +17,15 @@ use zeroize::Zeroizing;
 // Never use a model provider, webview input, or configurable base URL here.
 const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const REFRESH_MS: u64 = 60_000;
-const MAX_SAMPLE_AGE_MS: u64 = 2 * REFRESH_MS;
+const LOGIN_CHECK_TTL_MS: u64 = 2 * REFRESH_MS;
+const RESET_GRACE_SECONDS: u64 = 120;
 const MAX_BYTES: u64 = 256 * 1024;
+
+// A replacement reader must not reuse a previous login's animation history.
+fn next_epoch() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,7 +60,8 @@ struct Tokens<'a> {
 struct Usage {
     account_id: Option<String>,
     plan_type: Option<String>,
-    rate_limit: Limits,
+    rate_limit: Option<Limits>,
+    error: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -76,13 +85,27 @@ struct Snapshot {
 }
 
 fn parse_usage(body: &[u8], account: &str, now_ms: u64) -> Result<Snapshot, Failure> {
-    let usage: Usage = serde_json::from_slice(body).map_err(|_| Failure::Unavailable)?;
+    // A gateway can end a nominally successful response early or return
+    // non-JSON. Treat that like an interrupted read, never as a new sample.
+    let usage: Usage = serde_json::from_slice(body).map_err(|err| {
+        if err.is_eof() || err.is_syntax() {
+            Failure::Temporary
+        } else {
+            Failure::Unavailable
+        }
+    })?;
     if usage.account_id.as_deref().is_some_and(|id| id != account) {
         return Err(Failure::Login);
     }
+    if usage.error.is_some() {
+        return Err(Failure::Unavailable);
+    }
     // The order varies by plan. Never infer a second window, use credits as
     // quota, or fall back to a model-specific/third-party bucket.
-    let limits = usage.rate_limit;
+    let limits = usage.rate_limit.ok_or(Failure::Temporary)?;
+    if limits.primary_window.is_none() && limits.secondary_window.is_none() {
+        return Err(Failure::Temporary);
+    }
     let mut windows = Vec::new();
     let mut reset_pending = false;
     for w in [limits.primary_window, limits.secondary_window]
@@ -98,7 +121,7 @@ fn parse_usage(body: &[u8], account: &str, now_ms: u64) -> Result<Snapshot, Fail
         // Reset responses can lag the clock for one period. Keep its sibling.
         if w.reset_at <= now_ms / 1000 {
             // A stale response right on the boundary is not a logout.
-            reset_pending |= now_ms / 1000 - w.reset_at < MAX_SAMPLE_AGE_MS / 1000;
+            reset_pending |= now_ms / 1000 - w.reset_at < RESET_GRACE_SECONDS;
             continue;
         }
         windows.push(Window {
@@ -183,7 +206,7 @@ fn check_status(
     match status {
         200 => Ok(()),
         401 | 403 => Err(Failure::Login),
-        408 | 500..=599 => Err(Failure::Temporary),
+        204 | 408 | 500..=599 => Err(Failure::Temporary),
         429 => {
             let seconds = retry_after
                 .and_then(|h| h.to_str().ok())
@@ -262,6 +285,7 @@ pub(super) struct CodexQuota {
     epoch: u64,
     plan: Option<String>,
     windows: Vec<Window>,
+    sampled_at_ms: u64,
     valid_until_ms: u64,
     temporary_failures: u8,
     last_attempt: u64,
@@ -285,7 +309,7 @@ impl CodexQuota {
     fn reset(&mut self, login: Option<Stamp>) {
         *self = Self {
             login,
-            epoch: self.epoch + 1,
+            epoch: next_epoch(),
             ..Self::default()
         };
     }
@@ -314,7 +338,7 @@ impl CodexQuota {
         now_ms: u64,
         read_stamp: impl Fn() -> Option<Stamp>,
         query: impl FnOnce(&mut u64) -> Result<Snapshot, Failure>,
-        on_change: impl FnOnce(u64),
+        on_change: impl Fn(u64),
     ) -> Option<Quota> {
         let current = read_stamp();
         if current != self.login || now_ms < self.last_attempt {
@@ -344,13 +368,14 @@ impl CodexQuota {
                 Ok(snapshot) => {
                     if let Some(plan) = snapshot.plan {
                         if self.plan.as_ref().is_some_and(|old| *old != plan) {
-                            self.epoch += 1;
+                            self.epoch = next_epoch();
                         }
                         self.plan = Some(plan);
                     }
                     self.failure = None;
                     if !snapshot.windows.is_empty() {
-                        self.valid_until_ms = now_ms.saturating_add(MAX_SAMPLE_AGE_MS);
+                        self.sampled_at_ms = now_ms;
+                        self.valid_until_ms = now_ms.saturating_add(LOGIN_CHECK_TTL_MS);
                     }
                     let delay = if snapshot.reset_pending {
                         self.retry_delay()
@@ -372,6 +397,10 @@ impl CodexQuota {
                         // Keep Retry-After even if the displayed snapshot expires first.
                         Failure::RateLimited => {}
                         _ => {
+                            if matches!(failure, Failure::Login | Failure::ApiKey) {
+                                on_change(self.epoch);
+                                self.epoch = next_epoch();
+                            }
                             self.valid_until_ms = 0;
                             self.windows.clear();
                             if failure == Failure::Login {
@@ -383,14 +412,24 @@ impl CodexQuota {
                 }
             }
         }
+        self.windows.retain(|w| w.resets_at > now_ms / 1000);
+        // The local login was verified above, including during HTTP backoff.
+        // Renew only permission to show this account's last known values.
+        // Neither their measurement time nor the server's reset times move.
+        if matches!(self.failure, Some(Failure::Temporary | Failure::RateLimited))
+            && !self.windows.is_empty()
+            && self.valid_until_ms.saturating_sub(now_ms) < REFRESH_MS
+        {
+            self.valid_until_ms = now_ms.saturating_add(LOGIN_CHECK_TTL_MS);
+        }
         if now_ms >= self.valid_until_ms {
             self.windows.clear();
             return None;
         }
         // An empty, unexpired sample keeps only this login's comparison baseline.
-        self.windows.retain(|w| w.resets_at > now_ms / 1000);
         Some(Quota {
             provider: "codex".into(),
+            sampled_at_ms: self.sampled_at_ms,
             valid_until_ms: self.valid_until_ms,
             cached: self.failure.is_some(),
             epoch: self.epoch,
@@ -462,9 +501,13 @@ mod tests {
             malformed["rate_limit"]["primary_window"][key] = json!(value);
             invalid(&malformed);
         }
-        body["rate_limit"] = json!({});
-        invalid(&body);
-        body["rate_limit"] = json!(null);
+        for missing in [json!({}), json!(null)] {
+            body["rate_limit"] = missing;
+            let bytes = serde_json::to_vec(&body).unwrap();
+            assert_eq!(parse_usage(&bytes, "test", NOW).unwrap_err(), Failure::Temporary);
+            assert_eq!(parse_usage(&bytes, "other", NOW).unwrap_err(), Failure::Login);
+        }
+        body["error"] = json!({"message": "denied"});
         invalid(&body);
         assert_eq!(
             bounded(std::io::repeat(0)).err(),
@@ -524,6 +567,29 @@ mod tests {
             .unwrap();
         assert_eq!(next.epoch, first.epoch);
         assert_eq!(next.windows[1].remaining, 97.);
+    }
+
+    #[test]
+    fn login_failure_and_reader_replacement_break_reset_comparisons() {
+        let mut cache = CodexQuota::default();
+        let stamp = || session(1);
+        let query = |_: &mut u64| parse_usage(PLUS, "test", NOW);
+        let before = cache.refresh(NOW, stamp, query).unwrap();
+        let invalidated = Cell::new(None);
+        assert!(cache
+            .refresh_notifying(
+                NOW + REFRESH_MS,
+                stamp,
+                |_| Err(Failure::Login),
+                |epoch| invalidated.set(Some(epoch)),
+            )
+            .is_none());
+        assert_eq!(invalidated.get(), Some(before.epoch));
+        let after = cache.refresh(NOW + 360_000, stamp, query).unwrap();
+        let replacement = CodexQuota::default().refresh(NOW, stamp, query).unwrap();
+        assert_ne!(before.epoch, after.epoch);
+        assert_ne!(before.epoch, replacement.epoch);
+        assert_ne!(after.epoch, replacement.epoch);
     }
 
     #[test]
@@ -684,6 +750,30 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_refresh_keeps_only_verified_unexpired_windows_until_retry() {
+        let stamp = || session(1);
+        for body in [
+            b"".as_slice(),
+            br#"{"rate_limit":{"primary_window":"#,
+            b"<html>Gateway unavailable</html>",
+            br#"{"account_id":"test","rate_limit":null}"#,
+            br#"{"account_id":"test","rate_limit":{}}"#,
+        ] {
+            let mut cache = CodexQuota::default();
+            let first = cache.refresh(NOW, stamp, |_| parse_usage(PLUS, "test", NOW)).unwrap();
+            let t = NOW + REFRESH_MS;
+            let held = cache.refresh(t, stamp, |_| parse_usage(body, "test", t)).unwrap();
+            assert!(held.cached);
+            assert_eq!(held.windows, first.windows);
+            assert_eq!(held.valid_until_ms, first.valid_until_ms);
+            assert_eq!(cache.next_attempt, t + 10_000);
+            let fresh = cache.refresh(t + 10_000, stamp, |_| parse_usage(PLUS, "test", t + 10_000)).unwrap();
+            assert!(!fresh.cached);
+            assert_eq!(fresh.epoch, first.epoch);
+        }
+    }
+
+    #[test]
     fn one_timeout_preserves_the_bar_and_retry_replaces_the_snapshot() {
         let mut cache = CodexQuota::default();
         let stamp = || session(1);
@@ -719,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn transient_failures_cannot_extend_age_cross_accounts_or_override_retry_after() {
+    fn transient_failures_keep_same_login_until_reset_and_respect_retry_after() {
         for limited in [false, true] {
             let mut cache = CodexQuota::default();
             let stamp = || session(1);
@@ -748,10 +838,20 @@ mod tests {
                 cache.refresh(t + 40000, stamp, response).unwrap();
                 assert_eq!(cache.next_attempt, t + 100000);
             }
-            assert!(cache
+            let held = cache
                 .refresh(t + 60000, stamp, |_| panic!("backoff"))
-                .is_none());
-            assert!(cache.refresh(t + 60001, || session(2), response).is_none());
+                .unwrap();
+            assert!(held.cached);
+            assert_eq!(held.windows, partial.windows);
+            let later = cache.refresh(t + 360000, stamp, |delay| {
+                assert!(!limited, "Retry-After is still active");
+                response(delay)
+            }).unwrap();
+            assert!(later.cached);
+            assert_eq!(later.windows, partial.windows);
+            assert_eq!(later.sampled_at_ms, NOW);
+            assert!(later.valid_until_ms > t + 360000);
+            assert!(cache.refresh(t + 360001, || session(2), response).is_none());
         }
         let mut cache = CodexQuota::default();
         cache

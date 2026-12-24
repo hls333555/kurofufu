@@ -129,6 +129,25 @@ test('unsupported phases leave the pose alone and completion lights up the star-
   expect(await desktop.locator('html').getAttribute('data-floating-agent-status')).toBeNull();
 });
 
+test('a completed turn cannot light up again after a burst of other sessions', async ({ desktop }) => {
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
+  const done = { ...status('done', 1, 7000), sessionKey: 1 };
+  await emit(desktop, 'kuro-companion', [done]);
+  await desktop.clock.runFor(350);
+  expect((await pose(desktop)).completionLight).toBe(1);
+  await desktop.clock.runFor(2800);
+  await desktop.evaluate(({ done, reading }) => {
+    for (let revision = 2; revision < 70; revision++) {
+      window.desktopTest.emit('kuro-companion', [{ ...reading, revision, sessionKey: 2 }, done]);
+    }
+  }, { done, reading: status('reading', 2) });
+  await desktop.clock.runFor(350);
+  expect((await pose(desktop)).completionLight).toBeUndefined();
+  await emit(desktop, 'kuro-companion', [{ ...done, revision: 70, sessionKey: 2 }]);
+  await desktop.clock.runFor(350);
+  expect((await pose(desktop)).completionLight).toBe(1);
+});
+
 test('completion survives subsequent work and each completion revision plays once', async ({ desktop }) => {
   await desktop.evaluate(() => window.desktopTest.patchSettings({ companionEnabled: true }));
   const done = { ...status('done', 2), sessionKey: 41 };
@@ -2823,7 +2842,69 @@ test('agent quota switches windows and dismisses details on provider, visibility
   expect(await calls(desktop, 'open_codex_thread')).toEqual([]);
 });
 
-test('a temporary quota failure keeps the row stable only up to the original deadline', async ({ desktop }) => {
+test('a rejected quota IPC keeps the last bar until recovery but an explicit withdrawal clears it', async ({ desktop }) => {
+  await desktop.evaluate(() => {
+    window.desktopTest.quota = { provider: 'codex', epoch: 4, windows: [
+      { minutes: 10080, remaining: 67, resetsAt: Date.now() / 1000 + 600 },
+    ] };
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
+    const bridge = Reflect.get(window, '__TAURI_INTERNALS__');
+    const invoke = bridge.invoke.bind(bridge);
+    let fail = true;
+    bridge.invoke = (command: string, args: unknown) => {
+      if (command === 'get_agent_quota' && fail) {
+        fail = false;
+        return Promise.reject(new Error('IPC interrupted'));
+      }
+      return invoke(command, args);
+    };
+  });
+  await emit(desktop, 'kuro-codex-threads', [{ id: 'one', title: '工作中', status: 'running' }]);
+  const bar = desktop.locator('.agent-quota');
+  const panel = desktop.locator('.codex-stack-panel');
+  await expect(bar).toHaveAccessibleName(/每周 67%/);
+  await bar.hover();
+  await desktop.clock.runFor(200);
+  const reports = (await calls(desktop, 'set_codex_stack_bounds')).length;
+  await desktop.clock.fastForward(9800);
+  await expect(bar).toHaveAccessibleName(/上次剩余.*每周 67%/);
+  expect((await calls(desktop, 'set_agent_quota_tip')).at(-1)?.args.content).toMatchObject({ quota: { cached: true } });
+  await expect(panel).toHaveCSS('height', '60px');
+  await desktop.clock.fastForward(10000);
+  await expect(bar).toHaveAccessibleName('Codex 剩余额度 · 每周 67%');
+  await expect(bar.locator('.quota-refill')).toHaveCount(0);
+  expect(await calls(desktop, 'set_codex_stack_bounds')).toHaveLength(reports);
+  await desktop.evaluate(() => { window.desktopTest.quota = null; });
+  await desktop.clock.fastForward(10000);
+  await expect(bar).toBeHidden();
+  await expect(panel).toHaveCSS('height', '44px');
+});
+
+test('a late IPC failure cannot revive invalidated or expired quota', async ({ desktop }) => {
+  for (const reason of ['expired', 'invalidated'] as const) {
+    await desktop.evaluate(ttl => {
+      window.desktopTest.quota = { provider: 'codex', epoch: 7, validUntilMs: Date.now() + ttl,
+        windows: [{ minutes: 10080, remaining: 41, resetsAt: Date.now() / 1000 + 600 }] };
+      window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true, showAgentQuota: true });
+    }, reason === 'invalidated' ? 120_000 : 15_000);
+    const bar = desktop.locator('.agent-quota');
+    await expect(bar).toBeVisible();
+    await desktop.evaluate(() => {
+      window.desktopTest.quota = new Promise((_, reject) => {
+        window.setTimeout(() => reject(new Error('late IPC failure')), 17_000);
+      });
+    });
+    await desktop.clock.fastForward(10_000);
+    if (reason === 'invalidated') await emit(desktop, 'kuro-quota-invalidated', 7);
+    else await desktop.clock.fastForward(5100);
+    await expect(bar).toBeHidden();
+    await desktop.clock.fastForward(reason === 'invalidated' ? 7000 : 1900);
+    await expect(bar).toBeHidden();
+    await desktop.evaluate(() => window.desktopTest.patchSettings({ showAgentQuota: false }));
+  }
+});
+
+test('quota hides once the backend stops confirming the login', async ({ desktop }) => {
   await desktop.evaluate(() => {
     window.desktopTest.quota = { provider: 'codex', epoch: 4, validUntilMs: Date.now() + 15000,
       windows: [{ minutes: 10080, remaining: 18, resetsAt: Math.floor(Date.now() / 1000) + 600 }] };
@@ -2844,6 +2925,38 @@ test('a temporary quota failure keeps the row stable only up to the original dea
   await desktop.clock.fastForward(5000);
   await expect(bar).toBeHidden();
   expect(await calls(desktop, 'get_agent_quota')).toHaveLength(3);
+});
+
+test('a long outage keeps the last value while login checks succeed and removes reset periods', async ({ desktop }) => {
+  const start = await desktop.evaluate(() => Date.now());
+  const windows = [
+    { minutes: 300, remaining: 34, resetsAt: start / 1000 + 155 },
+    { minutes: 10080, remaining: 18, resetsAt: start / 1000 + 600 },
+  ];
+  const initial = { provider: 'codex', epoch: 4, sampledAtMs: start, validUntilMs: start + 120000, windows };
+  await desktop.evaluate(data => {
+    window.desktopTest.quota = data;
+    window.desktopTest.patchSettings({ companionEnabled: true, allowCodexQuotaHttp: true });
+  }, initial);
+  const bar = desktop.locator('.agent-quota');
+  for (let i = 1; i <= 36; ++i) {
+    await desktop.evaluate(data => { window.desktopTest.quota = data; }, {
+      ...initial, cached: true, validUntilMs: start + i * 10000 + 120000,
+    });
+    await desktop.clock.fastForward(10000);
+    await expect(bar).toBeVisible();
+  }
+  await expect(bar.locator('.quota-track')).toHaveCount(1);
+  await expect(bar).toHaveAccessibleName('Codex 剩余额度 · 上次剩余 · 每周 18%');
+  await expect(bar.locator('.quota-track > span')).toHaveCSS('opacity', '0.72');
+  await desktop.evaluate(data => { window.desktopTest.quota = data; }, {
+    ...initial, sampledAtMs: start + 370000, validUntilMs: start + 490000,
+    windows: [{ ...windows[1], remaining: 12 }],
+  });
+  await desktop.clock.fastForward(10000);
+  await expect(bar).toHaveAccessibleName('Codex 剩余额度 · 每周 12%');
+  await expect(bar.locator('.quota-track > span')).toHaveCSS('opacity', '1');
+  await expect(bar.locator('.quota-refill')).toHaveCount(0);
 });
 
 test('quota tooltip localizes reset times and clears both rows on dismissal', async ({ desktop }) => {
@@ -2884,6 +2997,11 @@ test('quota tooltip localizes reset times and clears both rows on dismissal', as
   await expect(tip.locator('time')).toHaveText(['2小时 5分钟', '23小时 59分钟']);
   await emit(desktop, 'kuro-agent-quota-tip', { language: 'zh-CN', quota: { provider: 'codex', windows, cached: true } });
   await expect(tip.locator('header > *')).toHaveText(['Codex', '上次剩余', '距重置']);
+  const sampledAtMs = await desktop.evaluate(() => new Date(2026, 11, 23, 20, 57).getTime());
+  await emit(desktop, 'kuro-agent-quota-tip', { language: 'zh-CN', quota: { provider: 'codex', windows, cached: true, sampledAtMs } });
+  await expect(tip.locator('header small')).toHaveText('12/23 20:57');
+  expect(await tip.locator('header small').evaluate(el =>
+    el.getBoundingClientRect().bottom <= el.closest('header')!.getBoundingClientRect().bottom)).toBe(true);
   await emit(desktop, 'kuro-agent-quota-tip', null);
   await expect(tip).toBeHidden();
 });

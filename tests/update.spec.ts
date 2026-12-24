@@ -100,6 +100,36 @@ const release = {
   assetSize: 1000, assetName: 'KuroFufu.app.tar.gz', downloadUrl: 'https://example.invalid/package',
 };
 const offer = { stage: 'available', info: release };
+
+test('update banner resizes keep the last keyboard frame anchored between renders', async ({ desktop }) => {
+  await desktop.evaluate(() => window.desktopTest.patchSettings({ scale: .66, companionEnabled: true }));
+  const resize = async (height: number) => {
+    await desktop.setViewportSize({ width: 277, height });
+    await expect.poll(() => desktop.evaluate(() =>
+      document.querySelector<HTMLCanvasElement>('#pet-canvas')!.height)).toBe(height);
+  };
+  const keyboard = () => desktop.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('#pet-canvas')!;
+    const pixels = c.getContext('2d')!.getImageData(0, c.height - 80, c.width, 80).data;
+    let opaque = 0;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 200) opaque++;
+    return opaque;
+  });
+  await resize(378);
+  await emit(desktop, 'kuro-update-status', offer);
+  await desktop.clock.runFor(900);
+  await desktop.locator('#btn-toast-install').click();
+  await desktop.clock.runFor(300);
+  const before = await keyboard();
+  expect(before).toBeGreaterThan(5000);
+  // No RAF between the native resize and the next compositor paint.
+  for (const height of [329, 378, 329]) {
+    await resize(height);
+    expect(await keyboard()).toBe(before);
+  }
+  await desktop.evaluate(() => window.dispatchEvent(new Event('resize')));
+  expect(await keyboard()).toBe(before);
+});
 const reading = { status: 'reading', source: 'Codex', ttlMs: 90000, revision: 1 };
 
 test('an invisible banner and a falling plug cannot start a download', async ({ desktop }) => {
@@ -375,6 +405,33 @@ test('a stale menu snapshot cannot replace the preferred installer', async ({ de
   expect(await calls(desktop, 'plugin:event|emit_to')).toContainEqual(expect.objectContaining({
     args: expect.objectContaining({ event: 'kuro-install-request', payload: release }),
   }));
+});
+
+test('update restart waits for saved settings before showing the first frame', async ({ desktop }) => {
+  await desktop.evaluate(() => localStorage.setItem('kurofufu_installing_version', '1.1.0'));
+  await desktop.addInitScript(() => {
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState !== 'interactive') return;
+      const bridge = Reflect.get(window, '__TAURI_INTERNALS__');
+      const invoke = bridge.invoke.bind(bridge);
+      bridge.invoke = async (command: string, args: unknown) => {
+        if (command !== 'get_settings') return invoke(command, args);
+        const settings = await invoke(command, args);
+        await new Promise<void>(resolve => { bridge.resumeSettings = resolve; });
+        return { ...settings, scale: .66 };
+      };
+    });
+  });
+  await desktop.reload();
+  await expect.poll(() => desktop.evaluate(() =>
+    typeof Reflect.get(window, '__TAURI_INTERNALS__').resumeSettings)).toBe('function');
+  await desktop.clock.runFor(250);
+  expect(await desktop.evaluate(() => document.body.style.opacity)).toBe('0');
+  expect(await desktop.evaluate(() => window.desktopFrames ?? 0)).toBe(0);
+  await desktop.evaluate(() => Reflect.get(window, '__TAURI_INTERNALS__').resumeSettings());
+  await expect(desktop.locator('#update-toast')).toHaveText(/已更新至 v1.1.0/);
+  await desktop.clock.runFor(250);
+  expect(await desktop.evaluate(() => window.desktopFrames ?? 0)).toBeGreaterThan(0);
 });
 
 test('only a matching installed version produces a one-shot receipt on the next launch', async ({ desktop }) => {

@@ -38,6 +38,14 @@ function render(content: QuotaTip | null): void {
   heading.textContent = quotaAgentName(content.quota.provider);
   const remaining = document.createElement('span');
   remaining.textContent = t(content.quota.cached ? 'companion.quota_cached' : 'companion.quota_left');
+  const { cached, sampledAtMs } = content.quota;
+  if (cached && sampledAtMs && Number.isFinite(sampledAtMs)) {
+    const at = new Date(sampledAtMs);
+    const stamp = document.createElement('small');
+    const two = (n: number) => String(n).padStart(2, '0');
+    stamp.textContent = `${two(at.getMonth() + 1)}/${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+    remaining.append(stamp);
+  }
   const resetLabel = document.createElement('span');
   resetLabel.textContent = t('companion.quota_resets');
   summary.append(heading, remaining, resetLabel);

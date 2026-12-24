@@ -1127,8 +1127,25 @@ export class KuroFufuEngine {
     const dpr = Math.max(window.devicePixelRatio || 1, 1);
     const cssW = Math.max(1, this.embedded ? (this.canvas.clientWidth || 420) : window.innerWidth);
     const cssH = Math.max(1, this.embedded ? (this.canvas.clientHeight || 440) : window.innerHeight);
-    this.canvas.width = Math.round(cssW * dpr);
-    this.canvas.height = Math.round(cssH * dpr);
+    const width = Math.round(cssW * dpr);
+    const height = Math.round(cssH * dpr);
+    const canvas = this.canvas;
+    // Setting either dimension clears the bitmap, even on a duplicate resize.
+    // Keep the bottom-aligned frame through a banner change without advancing
+    // the animation a second time or reading pixels back to the CPU.
+    if (canvas.id === 'pet-canvas' && width === canvas.width && height !== canvas.height
+        && canvas.height > 0 && (this.rafId !== null || this.idleFrameTimer !== null)) {
+      const frame = document.createElement('canvas');
+      frame.width = width;
+      frame.height = Math.min(height, canvas.height);
+      frame.getContext('2d')?.drawImage(canvas, 0, frame.height - canvas.height);
+      canvas.height = height;
+      this.ctx.drawImage(frame, 0, height - frame.height);
+      frame.width = frame.height = 0;
+    } else {
+      if (width !== canvas.width) canvas.width = width;
+      if (height !== canvas.height) canvas.height = height;
+    }
     this.wakeRendering();
   }
 

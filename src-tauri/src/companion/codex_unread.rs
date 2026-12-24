@@ -319,6 +319,26 @@ fn read_local_threads(
     Ok(threads)
 }
 
+// Stop hooks also fire for temporary tasks that never enter the user's
+// chat list. Check the same metadata as the list, even for very short turns
+// that start and finish between two observer polls. No title is required.
+fn lookup_user_thread(connection: &Connection, id: &str) -> rusqlite::Result<bool> {
+    let threads = read_local_threads(connection, &BTreeSet::from([id.to_owned()]))?;
+    Ok(matches!(threads.get(id), Some(LocalThread::User(_))))
+}
+
+pub(super) fn is_user_thread(id: &str) -> Option<bool> {
+    let verified = super::codex_home()
+        .and_then(|home| state_database(&sqlite_home(&home)))
+        .and_then(|path| open_read_only(&path).ok())
+        .and_then(|db| lookup_user_thread(&db, id).ok());
+    verified.or_else(|| {
+        // A busy database can fall back to the observer's confirmed identity.
+        unread().lock().unwrap().threads.get(id)
+            .map(|thread| matches!(thread, LocalThread::User(_)))
+    })
+}
+
 fn read_receipts(connection: &Connection) -> rusqlite::Result<Vec<Receipt>> {
     // The empty turn ID is Codex's explicit mark-unread value. A real turn ID means auto-unread.
     let mut query = connection.prepare(
@@ -1033,6 +1053,43 @@ mod tests {
             ("chat", "turn-2", 300)
         );
         assert!(read_new_image_views(&db, &mut cursor).unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_user_threads_publish_a_completion_from_codex_hooks() {
+        use super::super::{apply, filter_codex_completion, normalize, track_codex_activity};
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            r#"CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, thread_source TEXT, source TEXT, archived INTEGER);
+             INSERT INTO threads VALUES ('chat', NULL, 'user', 'vscode', 0),
+               ('review', NULL, 'guardian_review', 'vscode', 0),
+               ('child', NULL, NULL, '{"subagent":"review"}', 0),
+               ('archive', 'Old chat', 'user', 'vscode', 1);"#,
+        ).unwrap();
+        let mut activity = BTreeMap::new();
+        let mut completed = BTreeMap::new();
+        let mut sessions = BTreeMap::new();
+        for id in ["missing", "review", "child", "archive", "chat"] {
+            for (at, phase) in [(1, "UserPromptSubmit"), (2, "Stop")] {
+                let mut event = normalize(
+                    serde_json::json!({"session_id": id, "turn_id": "t", "ts": at}),
+                    Some("codex"), Some(phase),
+                ).unwrap();
+                filter_codex_completion(&mut event, |key| {
+                    assert_eq!(phase, "Stop");
+                    Some(lookup_user_thread(&db, key).unwrap())
+                });
+                let changed = track_codex_activity(&mut activity, &mut completed, &event);
+                assert_eq!(changed, Some(at == 2 && id == "chat"));
+                assert!(apply(&mut sessions, event, std::time::Instant::now(), at));
+            }
+            assert!(!activity[id].running);
+            assert_eq!(completed.contains_key(id), id == "chat");
+            assert_eq!(
+                sessions[&(super::super::Source::Codex, id.to_owned())].state.status,
+                if id == "chat" { Status::Done } else { Status::Idle }
+            );
+        }
     }
 
     #[test]

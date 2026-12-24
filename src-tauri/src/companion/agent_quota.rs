@@ -21,7 +21,10 @@ pub(crate) struct Quota {
     #[serde(default)]
     pub epoch: u64,
     pub provider: String,
-    // Absolute deadline from the last successful fetch, never extended by retries.
+    // Only a successful usage response changes this timestamp.
+    #[serde(default)]
+    pub sampled_at_ms: u64,
+    // Stop displaying if the local reader can no longer confirm this login.
     #[serde(default)]
     pub valid_until_ms: u64,
     #[serde(default)]

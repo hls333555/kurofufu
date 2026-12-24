@@ -245,6 +245,82 @@ test('quota reset keeps only a brief comparison baseline for a single period', a
   expect((await pose(desktop)).quota?.transition).toBe('refill');
 });
 
+test('weekly reset survives an empty query while Fufu is reading and animates just once', async ({ desktop }) => {
+  const initial = sample(null, 8);
+  initial.windows[0].resetsAt = await desktop.evaluate(() => Date.now() / 1000 + 5);
+  await enable(desktop, initial);
+  await emit(desktop, 'kuro-companion', [{
+    status: 'reading', revision: 1, source: 'Codex', ttlMs: 180000, readingKind: 'image',
+  }]);
+  await desktop.evaluate(() => { window.desktopTest.quota = null; });
+  await desktop.clock.fastForward(5000);
+  const bar = desktop.locator('.agent-quota');
+  await expect(bar).toBeHidden();
+  await update(desktop, sample(null, 100));
+  await desktop.clock.runFor(1100);
+  await expect(bar.locator('.quota-refill')).toHaveCount(1);
+  expect(await bar.locator('.quota-refill').evaluate(el =>
+    (el as HTMLElement).style.getPropertyValue('--quota-start'))).toBe('8%');
+  expect(await pose(desktop)).toMatchObject({
+    reading: { kind: 'image' }, quota: { transition: 'refill', cheer: 1, rebound: 1, alarm: 0 },
+  });
+  await update(desktop, sample(null, 100), 8900);
+  await desktop.clock.runFor(1100);
+  await expect(bar.locator('.quota-refill')).toHaveCount(0);
+  expect((await pose(desktop)).quota).toBeUndefined();
+});
+
+test('a five-hour reset outlasting the display deadline still refills without reviving red lights', async ({ desktop }) => {
+  const initial = sample(0, 70);
+  initial.windows[0].resetsAt = await desktop.evaluate(() => Date.now() / 1000 + 55);
+  await enable(desktop, initial);
+  await emit(desktop, 'kuro-codex-threads', [{ id: 'a', title: '工作中', status: 'running' }]);
+  await update(desktop, sample(null, 70), 55_000);
+  await update(desktop, sample(null, 70), 66_000);
+  await desktop.clock.runFor(150);
+  expect((await pose(desktop)).quota).toBeUndefined();
+  await update(desktop, sample(100, 70));
+  await desktop.clock.runFor(300);
+  await expect(desktop.locator('.quota-period[data-minutes="300"] .quota-refill')).toHaveCount(1);
+  expect((await pose(desktop)).quota).toMatchObject({ transition: 'refill', battery: 1, alarm: 0 });
+});
+
+test('a reset while following the mouse fills the bar first and celebrates when free', async ({ desktop }) => {
+  const initial = sample(null, 19);
+  initial.windows[0].resetsAt = await desktop.evaluate(() => Date.now() / 1000 + 5);
+  await enable(desktop, initial);
+  await desktop.evaluate(() => { window.desktopTest.quota = null; });
+  await desktop.clock.fastForward(5000);
+  await desktop.clock.fastForward(9800);
+  await emit(desktop, 'kuro-input', { kind: 'mouseMove', nx: .8, ny: .5 });
+  await update(desktop, sample(null, 100), 200);
+  await desktop.clock.runFor(200);
+  await expect(desktop.locator('.agent-quota .quota-refill')).toHaveCount(1);
+  expect((await pose(desktop)).quota?.transition).toBeUndefined();
+  await desktop.clock.runFor(1650);
+  expect((await pose(desktop)).quota).toMatchObject({ transition: 'refill', cheer: 1, alarm: 0 });
+});
+
+for (const reason of ['account', 'deadline', 'privacy', 'invalidation'] as const) {
+  test(`a pending reset is forgotten after ${reason}`, async ({ desktop }) => {
+    const initial = sample(null, 8);
+    initial.windows[0].resetsAt = await desktop.evaluate(() => Date.now() / 1000 + 5);
+    await enable(desktop, initial);
+    await desktop.evaluate(() => { window.desktopTest.quota = null; });
+    await desktop.clock.fastForward(5000);
+    if (reason === 'privacy') {
+      await emit(desktop, 'kuro-privacy', true);
+      await emit(desktop, 'kuro-privacy', false);
+    }
+    if (reason === 'invalidation') await emit(desktop, 'kuro-quota-invalidated', 1);
+    await update(desktop, sample(null, 100, reason === 'account' ? 2 : 1), reason === 'deadline' ? 120_000 : 10_000);
+    await desktop.clock.runFor(200);
+    await expect(desktop.locator('.agent-quota')).toHaveAccessibleName(/100%/);
+    await expect(desktop.locator('.agent-quota .quota-refill')).toHaveCount(0);
+    expect((await pose(desktop)).quota).toBeUndefined();
+  });
+}
+
 test('a missing quota period expires independently without a false refill', async ({ desktop }) => {
   await enable(desktop, sample(9, 80));
   await update(desktop, sample(null, 80));
